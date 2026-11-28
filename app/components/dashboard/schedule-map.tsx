@@ -161,7 +161,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
 
   // ---- Booking actions (same flows as the Upcoming list / Gaming Stations map) ----
   const [endSlot, setEndSlot] = useState<any | null>(null)
-  const [meals, setMeals] = useState<{ bookingId: string; name: string } | null>(null)
+  const [meals, setMeals] = useState<{ bookingId: string; name: string; station?: string } | null>(null)
   const afterAction = () => { setOpenId(null); void refreshLanding(true); void refreshConsoles(true) }
   const actions = useBookingActionHost(vendorId, afterAction)
   const clockMs = (ms: number) => showClock(istClockOf(ms))
@@ -206,7 +206,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <ActionButton rule={rules.meals} onClick={() => { onClose(); setMeals({ bookingId: String(st.bookingId), name: st.player || "Guest" }) }}><UtensilsCrossed className="h-3.5 w-3.5" />Add meal / snacks</ActionButton>
+              <ActionButton rule={rules.meals} onClick={() => { onClose(); setMeals({ bookingId: String(st.bookingId), name: st.player || "Guest", station: st.code }) }}><UtensilsCrossed className="h-3.5 w-3.5" />Add meal / snacks</ActionButton>
               <ActionButton rule={rules.end} tone="danger" onClick={() => { onClose(); setEndSlot(normalizeLiveSlot(st.liveSlot)) }}><Power className="h-3.5 w-3.5" />{rules.due ? "End & collect" : "End session"}</ActionButton>
               {b && <ActionButton rule={{ enabled: true, reason: "" }} className="col-span-2" onClick={() => { onClose(); actions.details({ booking: b, code: st.code, name: st.fullName, live: true }) }}><Eye className="h-3.5 w-3.5" />Details</ActionButton>}
             </div>
@@ -453,7 +453,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
       )}
 
       {actions.host}
-      {meals && <MealDetailsModal isOpen onClose={() => setMeals(null)} bookingId={meals.bookingId} customerName={meals.name} initialMode="add" vendorId={vendorId ? String(vendorId) : undefined} />}
+      {meals && <MealDetailsModal isOpen onClose={() => setMeals(null)} bookingId={meals.bookingId} customerName={meals.name} stationLabel={meals.station} initialMode="add" vendorId={vendorId ? String(vendorId) : undefined} />}
       {endSlot && (
         <ExtraBookingOverlay showOverlay setShowOverlay={open => { if (!open) setEndSlot(null) }} selectedSlot={endSlot} vendorId={vendorId}
           setRefreshSlots={() => afterAction()} setSelectedSlot={setEndSlot}
