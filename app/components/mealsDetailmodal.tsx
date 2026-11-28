@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 // components/MealDetailsModal.tsx - Complete responsive version
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   X, ChefHat, Loader2, Plus, Minus, Search,
@@ -10,6 +11,13 @@ import {
   CheckCircle2, Users, User, Phone
 } from 'lucide-react';
 import { BOOKING_URL, DASHBOARD_URL } from '@/src/config/env';
+
+/** Account settings section that renders the cafe payment settings (Self QR & Wallet). */
+const PAYMENT_SETTINGS_HREF = '/account?section=self-qr-wallet';
+
+const isSeparateFoodCheckout = (data: { code?: unknown; message?: unknown }) =>
+  data?.code === 'separate_food_checkout' ||
+  (typeof data?.message === 'string' && /separate (store checkout|food vendor)/i.test(data.message));
 
 interface MealDetail {
   id: number;
@@ -200,6 +208,8 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
   const [isLoadingMenu, setIsLoadingMenu] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [menuError, setMenuError] = useState('');
+  // Set when the cafe's food is paid to a separate vendor, so staff can't bill it.
+  const [foodVendorBlocked, setFoodVendorBlocked] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
   const [menuSearch, setMenuSearch] = useState('');
 
@@ -211,6 +221,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
       setMenuSearch('');
       setError('');
       setMenuError('');
+      setFoodVendorBlocked(false);
       setSuccessMessage('');
       setSquadDetails(null);
       setSquadMembers([]);
@@ -299,6 +310,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
     
     setIsLoadingMenu(true);
     setMenuError('');
+    setFoodVendorBlocked(false);
     
     try {
       
@@ -369,6 +381,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
     if (selectedMeals.length === 0) return;
 
     setIsSubmitting(true);
+    setFoodVendorBlocked(false);
     try {
       
       const response = await fetch(`${BOOKING_URL}/api/booking/${bookingId}/add-meals`, {
@@ -392,6 +405,11 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
+        if (isSeparateFoodCheckout(errorData)) {
+          setMenuError('');
+          setFoodVendorBlocked(true);
+          return;
+        }
         throw new Error(errorData.message || `HTTP ${response.status}: ${response.statusText}`);
       }
 
@@ -750,6 +768,20 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                       <div className="flex flex-col items-center justify-center gap-3 py-12 text-muted-foreground">
                         <Loader2 className="h-5 w-5 animate-spin" />
                         <p className="text-sm">Loading menu…</p>
+                      </div>
+                    )}
+
+                    {foodVendorBlocked && (
+                      <div role="status" className="mb-3 flex gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-3">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <p className="text-sm font-medium text-foreground">Food is paid to a separate vendor at this cafe</p>
+                          <p className="text-xs text-muted-foreground">
+                            Payment settings say a separate food vendor collects for food, so staff can&apos;t add it to the gamer&apos;s gaming bill.
+                            To bill food here, set Food payment collection to &ldquo;Cafe collects payment&rdquo;.
+                          </p>
+                          <Link href={PAYMENT_SETTINGS_HREF} onClick={onClose} className={cn(buttonVariants({ variant: "outline" }), "mt-1 h-8")}>Open payment settings</Link>
+                        </div>
                       </div>
                     )}
 
