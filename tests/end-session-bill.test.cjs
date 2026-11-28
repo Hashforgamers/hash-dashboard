@@ -1,0 +1,31 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript')
+const mod={exports:{}}
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../lib/end-session-bill.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{module:mod,exports:mod.exports,Math,Number})
+const m=mod.exports
+
+test('a bill with paise shows every amount with 2 decimals, exactly what is charged',()=>{
+  const fmt=m.billFormatter([100,166.04,0])
+  assert.equal(fmt(100),'₹100.00');assert.equal(fmt(166.04),'₹166.04');assert.equal(fmt(166.04+0),'₹166.04')
+  // the collect total equals the sum of the lines, paise for paise
+  assert.equal(m.toPaise(166.04)+m.toPaise(0),16604)
+  assert.equal(fmt(-10),'−₹10.00')
+})
+test('a whole-rupee bill stays whole; float noise never adds paise',()=>{
+  const fmt=m.billFormatter([100,166,0.1+0.2-0.3])
+  assert.equal(fmt(166),'₹166');assert.equal(fmt(1250),'₹1,250')
+  assert.equal(m.toPaise(0.1+0.2),30)
+})
+test('session strip: booked vs extra',()=>{
+  const s=m.sessionStrip(90,313)
+  assert.equal(s.booked,90);assert.equal(s.extra,223);assert.equal(s.played,313)
+  assert.equal(s.bookedPct+s.extraPct,100)
+  const early=m.sessionStrip(60,40)
+  assert.equal(early.extra,0);assert.equal(early.unused,20)
+})
+test('primary action: collect with exact amount, or End session when nothing is due',()=>{
+  const fmt=m.billFormatter([166.04])
+  assert.equal(m.collectLabel(166.04,'cash',fmt),'Collect ₹166.04 & end')
+  assert.equal(m.collectLabel(166.04,'credit',fmt),'Add ₹166.04 to credit & end')
+  assert.equal(m.collectLabel(166.04,'upi_qr',fmt),'Show QR for ₹166.04')
+  assert.equal(m.collectLabel(0.001,'cash',fmt),'End session')
+})
