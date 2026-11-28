@@ -2,10 +2,11 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 // components/MealDetailsModal.tsx - Complete responsive version
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  X, ChefHat, Loader2, IndianRupee, Package, Plus, Minus, 
-  ShoppingCart, Save, UtensilsCrossed, Eye, PlusCircle, AlertTriangle,
+  X, ChefHat, Loader2, Plus, Minus, Search,
+  Save, UtensilsCrossed, Eye, PlusCircle, AlertTriangle,
   CheckCircle2, Users, User, Phone
 } from 'lucide-react';
 import { BOOKING_URL, DASHBOARD_URL } from '@/src/config/env';
@@ -32,6 +33,9 @@ interface MealItem {
   description: string;
   is_active: boolean;
   images: MealImage[];
+  /** null / missing = stock not tracked for this item */
+  stock_quantity?: number | null;
+  is_low_stock?: boolean;
 }
 
 interface MealCategory {
@@ -103,6 +107,8 @@ interface MealDetailsModalProps {
   hasExistingMeals?: boolean;
   vendorId?: string;
   targetMember?: TargetMember | null;
+  /** Station code shown next to the gamer's name (e.g. "PC 03"). */
+  stationLabel?: string;
 }
 
 // ✅ Image caching utility
@@ -142,8 +148,8 @@ const CachedImage: React.FC<{
 
   if (error) {
     return (
-      <div className={`flex items-center justify-center bg-emerald-900/20 ${className}`}>
-        <ChefHat className="text-emerald-500 w-6 h-6 sm:w-8 sm:h-8" />
+      <div className={`flex items-center justify-center bg-muted/40 ${className}`}>
+        <ChefHat className="text-muted-foreground/60 w-6 h-6 sm:w-8 sm:h-8" />
       </div>
     );
   }
@@ -151,8 +157,8 @@ const CachedImage: React.FC<{
   return (
     <div className={`relative ${className}`}>
       {!loaded && (
-        <div className="absolute inset-0 flex items-center justify-center bg-emerald-900/20">
-          <Loader2 className="animate-spin text-emerald-500 w-4 h-4 sm:w-6 sm:h-6" />
+        <div className="absolute inset-0 flex items-center justify-center bg-muted/40">
+          <Loader2 className="animate-spin text-muted-foreground/60 w-4 h-4 sm:w-6 sm:h-6" />
         </div>
       )}
       <img
@@ -176,6 +182,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
   hasExistingMeals = false,
   vendorId,
   targetMember = null,
+  stationLabel,
 }) => {
   // State for existing meals
   const [mealDetails, setMealDetails] = useState<MealDetail[]>([]);
@@ -194,12 +201,14 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [menuError, setMenuError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  const [menuSearch, setMenuSearch] = useState('');
 
   // Reset state when modal opens
   useEffect(() => {
     if (isOpen) {
       setMode(initialMode);
       setSelectedMeals([]);
+      setMenuSearch('');
       setError('');
       setMenuError('');
       setSuccessMessage('');
@@ -485,183 +494,143 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
   const unattributedMealTotal = Math.max(0, Number(getTotalMealCost()) - Number(attributedMealTotal));
   const memberConsoleMap = Array.isArray(squadDetails?.member_console_map) ? squadDetails.member_console_map : [];
 
+
   if (!isOpen) return null;
 
-  return (
+  const activeCategory = categories.find((c) => c.id === selectedCategory) || null;
+  const search = menuSearch.trim().toLowerCase();
+  // Searching looks across every category; otherwise show the picked one.
+  const visibleItems: Array<{ item: MealItem; categoryName: string }> = search
+    ? categories.flatMap((c) => (c.menus || [])
+        .filter((m) => `${m.name} ${m.description || ''}`.toLowerCase().includes(search))
+        .map((m) => ({ item: m, categoryName: c.name })))
+    : (activeCategory?.menus || []).map((m) => ({ item: m, categoryName: activeCategory?.name || '' }));
+  const selectedInCategory = (cat: MealCategory) =>
+    selectedMeals.filter((meal) => (cat.menus || []).some((m) => m.id === meal.menu_item_id)).reduce((s, m) => s + m.quantity, 0);
+  const targetLabel = activeTargetMember ? (activeTargetMember.name || `Player ${activeTargetMember.member_position || ""}`) : '';
+  const showModeToggle = hasExistingMeals || mealDetails.length > 0;
+
+  // Portal to <body> so the dialog always sits above the app shell (sidebar / top bar),
+  // whichever container opened it.
+  const portal = (node: React.ReactNode) => (typeof document === 'undefined' ? node : createPortal(node, document.body));
+
+  return portal(
     <AnimatePresence>
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[1200] flex items-end justify-center p-0 sm:items-center sm:p-4 bg-black/60 backdrop-blur-sm"
+        className="fixed inset-0 z-[1200] flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
         onClick={(e) => e.target === e.currentTarget && onClose()}
       >
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 20 }}
+          initial={{ opacity: 0, scale: 0.98, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className="relative flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden rounded-none shadow-xl bg-muted sm:h-auto sm:max-h-[95vh] sm:max-w-6xl sm:rounded-lg"
+          exit={{ opacity: 0, scale: 0.98, y: 12 }}
+          transition={{ duration: 0.16 }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={mode === 'view' ? 'Meal details' : 'Add more meals'}
+          className="meal-selector-modal workspace-ui dashboard-typography relative flex h-[100dvh] w-full flex-col overflow-hidden rounded-none sm:h-[min(720px,calc(100dvh-32px))] sm:max-w-5xl sm:rounded-xl"
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Header - Responsive */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-3 sm:p-4 border-b border-border bg-emerald-900/20 flex-shrink-0 gap-3 sm:gap-0">
-            <div className="flex items-center gap-2 sm:gap-3">
-              <div className="p-1.5 sm:p-2 bg-emerald-600 rounded-lg">
-                <ChefHat className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
-              </div>
-              <div>
-                <h3 className="text-base sm:text-lg font-semibold text-white">
-                  {mode === 'view' ? 'Meal Details' : 'Add More Meals'}
-                </h3>
-                <p className="text-xs sm:text-sm text-muted-foreground">
-                  {customerName}
-                </p>
-                {activeTargetMember && (
-                  <p className="text-xs sm:text-xs text-primary">
-                    Target: {activeTargetMember.name || `Player ${activeTargetMember.member_position || ""}`}
-                  </p>
-                )}
-              </div>
+          {/* Header */}
+          <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3 sm:px-5">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-muted/50 text-muted-foreground">
+              <UtensilsCrossed className="h-4 w-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="t-section-title truncate text-foreground">{mode === 'view' ? 'Meal details' : 'Add more meals'}</h2>
+              <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                <span className="inline-flex min-w-0 items-center gap-1 text-xs"><User className="h-3 w-3 shrink-0" /><span className="truncate text-xs font-medium text-foreground">{customerName}</span></span>
+                {stationLabel && <span className="dash-chip bg-muted text-foreground">{stationLabel}</span>}
+                {targetLabel && <span className="dash-chip bg-primary/10 text-primary">For {targetLabel}</span>}
+                {bookingId && <span className="text-xs tabular-nums">#{bookingId}</span>}
+              </p>
             </div>
-            
-            {/* Controls Row - Responsive */}
-            <div className="flex items-center justify-between sm:justify-end gap-2">
-              {/* Success Message */}
-              {successMessage && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.8 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  className="flex items-center gap-1 px-2 py-1 bg-emerald-100 text-emerald-700 rounded text-xs sm:text-sm"
-                >
-                  <CheckCircle2 className="w-3 h-3 sm:w-4 sm:h-4" />
-                  <span className="hidden sm:inline">{successMessage}</span>
-                  <span className="sm:hidden">Added!</span>
-                </motion.div>
-              )}
 
-              {/* Mode Toggle Buttons */}
-              {(hasExistingMeals || mealDetails.length > 0) && (
-                <div className="flex bg-muted rounded-lg p-0.5 sm:p-1">
-                  <motion.button
-                    whileHover={{ scale: 1.05 }}
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => setMode('view')}
-                    className={`px-2 sm:px-3 py-1 sm:py-1.5 rounded text-xs sm:text-sm font-medium transition-all duration-200 flex items-center gap-1 ${
-                      mode === 'view' 
-                        ? 'bg-muted text-emerald-600 shadow-sm' 
-                        : 'text-muted-foreground hover:text-emerald-600'
-                    }`}
-                  >
-                    <Eye className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
-                    <span className="hidden sm:inline">View</span>
-                  </motion.button>
-                  <motion.button
-                    whileHover={{ scale: 1.05 }}
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => setMode('add')}
-                    className={`px-2 sm:px-3 py-1 sm:py-1.5 rounded text-xs sm:text-sm font-medium transition-all duration-200 flex items-center gap-1 ${
-                      mode === 'add' 
-                        ? 'bg-muted text-primary shadow-sm' 
-                        : 'text-muted-foreground hover:text-primary'
-                    }`}
-                  >
-                    <PlusCircle className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
-                    <span className="hidden sm:inline">Add</span>
-                  </motion.button>
-                </div>
-              )}
-              
-              {/* Add Food button for mobile when no existing meals */}
-              {!hasExistingMeals && mode === 'view' && mealDetails.length === 0 && (
-                <motion.button
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.95 }}
-                  onClick={() => setMode('add')}
-                  className="px-3 py-1.5 bg-primary hover:bg-primary text-white rounded-lg text-xs sm:text-sm font-medium transition-colors flex items-center gap-1.5"
-                >
-                  <Plus className="w-3 h-3 sm:w-4 sm:h-4" />
-                  <span>Add Food</span>
-                </motion.button>
-              )}
-              
-              <button
-                onClick={onClose}
-                className="p-1 sm:p-1.5 hover:bg-muted rounded-full transition-colors"
-              >
-                <X className="w-4 h-4 sm:w-5 sm:h-5 text-muted-foreground" />
-              </button>
-            </div>
-          </div>
+            {successMessage && (
+              <span className="hidden items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300 md:inline-flex">
+                <CheckCircle2 className="h-3.5 w-3.5" /><span className="text-xs">{successMessage}</span>
+              </span>
+            )}
 
-          {/* Content - Responsive */}
-          <div className="flex-1 overflow-hidden">
+            {showModeToggle && (
+              <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-1" role="radiogroup" aria-label="Meal view">
+                {([['view', Eye, 'Ordered'], ['add', PlusCircle, 'Add']] as const).map(([key, Icon, label]) => (
+                  <button key={key} type="button" role="radio" aria-checked={mode === key} onClick={() => setMode(key)}
+                    className={cn("inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors",
+                      mode === key ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/40" : "text-muted-foreground hover:text-foreground")}>
+                    <Icon className="h-3.5 w-3.5" /><span className="hidden text-xs sm:inline">{label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <button type="button" onClick={onClose} aria-label="Close"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+              <X className="h-4 w-4" />
+            </button>
+          </header>
+
+          {/* Body: only this area scrolls */}
+          <div className="flex min-h-0 flex-1 overflow-hidden">
             {mode === 'view' ? (
-              /* View Mode - Show existing meals */
-              <div className="p-3 sm:p-4 h-full overflow-y-auto">
+              <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
                 {!loading && !error && isSquadBooking && (
-                  <div className="mb-4 rounded-lg border p-3 border-primary bg-primary/20">
-                    <div className="mb-2 flex items-center gap-2 text-primary">
-                      <Users className="h-4 w-4" />
-                      <span className="text-sm font-semibold">Squad Booking • {squadPlayerCount} Players</span>
+                  <section className="mb-4 rounded-xl border border-border bg-muted/20 p-3">
+                    <div className="mb-2 flex items-center gap-2">
+                      <Users className="h-4 w-4 text-muted-foreground" />
+                      <span className="text-sm font-medium text-foreground">Squad booking</span>
+                      <span className="dash-chip bg-muted text-foreground">{squadPlayerCount} players</span>
                     </div>
                     {squadMembers.length > 0 && (
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {squadMembers
                           .sort((a, b) => (a.member_position || 0) - (b.member_position || 0))
-                          .map((member) => (
-                            <div
-                              key={`${member.id || member.member_position || 0}-${member.phone_snapshot || member.name_snapshot || ''}`}
-                              className="rounded-md border p-2 border-primary bg-muted/40"
-                            >
-                              <div className="flex items-center gap-1 text-xs font-medium text-foreground">
-                                <User className="h-3.5 w-3.5" />
-                                <span>{member.name_snapshot || `Player ${member.member_position || ''}`}</span>
-                                {member.is_captain && (
-                                  <span className="rounded px-1.5 py-0.5 text-xs bg-primary/40 text-primary">
-                                    Captain
-                                  </span>
+                          .map((member) => {
+                            const mappedConsole = memberConsoleMap.find((entry) => Number(entry?.member_position || 0) === Number(member.member_position || 0));
+                            const consoleLabel = String(mappedConsole?.console_label || "").trim();
+                            return (
+                              <div
+                                key={`${member.id || member.member_position || 0}-${member.phone_snapshot || member.name_snapshot || ''}`}
+                                className="rounded-lg border border-border bg-card px-3 py-2"
+                              >
+                                <div className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                                  <User className="h-3.5 w-3.5 text-muted-foreground" />
+                                  <span className="truncate text-sm">{member.name_snapshot || `Player ${member.member_position || ''}`}</span>
+                                  {member.is_captain && <span className="dash-chip bg-primary/10 text-primary">Captain</span>}
+                                  {consoleLabel && <span className="dash-chip ml-auto bg-muted text-foreground">{consoleLabel}</span>}
+                                </div>
+                                {member.phone_snapshot && (
+                                  <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+                                    <Phone className="h-3 w-3" />
+                                    <span className="text-xs tabular-nums">{member.phone_snapshot}</span>
+                                  </div>
                                 )}
                               </div>
-                              {member.phone_snapshot && (
-                                <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-                                  <Phone className="h-3.5 w-3.5" />
-                                  <span>{member.phone_snapshot}</span>
-                                </div>
-                              )}
-                              {(() => {
-                                const mappedConsole = memberConsoleMap.find((entry) => Number(entry?.member_position || 0) === Number(member.member_position || 0));
-                                const consoleLabel = String(mappedConsole?.console_label || "").trim();
-                                if (!consoleLabel) return null;
-                                return (
-                                  <div className="mt-1 text-xs text-primary">
-                                    PC: {consoleLabel}
-                                  </div>
-                                );
-                              })()}
-                            </div>
-                          ))}
+                            );
+                          })}
                       </div>
                     )}
                     {memberMealSummary.length > 0 && (
-                      <div className="mt-3 rounded-md border p-2 border-primary bg-card">
-                        <div className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold text-primary">
-                          <span>Who Was Served What</span>
-                          <span>Attributed: ₹{attributedMealTotal.toFixed(2)}</span>
+                      <div className="mt-3 rounded-lg border border-border bg-card p-3">
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <span className="t-label">Who was served what</span>
+                          <span className="text-xs tabular-nums text-muted-foreground">Attributed ₹{attributedMealTotal.toFixed(2)}</span>
                         </div>
                         <div className="space-y-2">
                           {memberMealSummary.map((entry, idx) => (
-                            <div key={`ledger-summary-${idx}`} className="rounded border px-2 py-1.5 text-xs border-primary/60 bg-primary/20">
+                            <div key={`ledger-summary-${idx}`} className="rounded-md bg-muted/30 px-2.5 py-2 text-xs">
                               <div className="flex items-center justify-between gap-2">
-                                <span className="font-medium text-foreground">
-                                  {entry.member_name || `Player ${entry.member_position || ""}`}
-                                </span>
-                                <span className="text-primary">₹{Number(entry.total || 0).toFixed(2)}</span>
+                                <span className="text-xs font-medium text-foreground">{entry.member_name || `Player ${entry.member_position || ""}`}</span>
+                                <span className="text-xs font-semibold tabular-nums text-foreground">₹{Number(entry.total || 0).toFixed(2)}</span>
                               </div>
-                              <div className="mt-1 space-y-1 text-xs text-foreground">
+                              <div className="mt-1 space-y-0.5 text-muted-foreground">
                                 {(entry.meals || []).map((meal, mealIdx) => (
                                   <div key={`ledger-summary-${idx}-meal-${mealIdx}`} className="flex items-center justify-between">
-                                    <span>{meal.name || "Item"} x{Number(meal.quantity || 0)}</span>
-                                    <span>₹{Number(meal.total || 0).toFixed(2)}</span>
+                                    <span className="text-xs">{meal.name || "Item"} × {Number(meal.quantity || 0)}</span>
+                                    <span className="text-xs tabular-nums">₹{Number(meal.total || 0).toFixed(2)}</span>
                                   </div>
                                 ))}
                               </div>
@@ -669,389 +638,238 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                           ))}
                         </div>
                         {unattributedMealTotal > 0.01 && (
-                          <div className="mt-2 rounded border px-2 py-1.5 text-xs border-amber-700 bg-amber-950/30 text-amber-200">
+                          <p className="mt-2 rounded-md bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-300">
                             Unassigned meals: ₹{unattributedMealTotal.toFixed(2)} (added without selecting a squad member)
-                          </div>
+                          </p>
                         )}
                       </div>
                     )}
-                  </div>
+                  </section>
                 )}
 
                 {loading && (
-                  <div className="flex flex-col items-center justify-center py-8">
-                    <Loader2 className="w-6 h-6 sm:w-8 sm:h-8 animate-spin text-emerald-600 mb-3" />
-                    <p className="text-xs sm:text-sm text-muted-foreground">Loading meal details…</p>
+                  <div className="flex flex-col items-center justify-center gap-3 py-12 text-muted-foreground">
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <p className="text-sm">Loading meal details…</p>
                   </div>
                 )}
 
                 {error && (
-                  <div className="flex flex-col items-center justify-center py-8 text-red-600">
-                    <Package className="w-6 h-6 sm:w-8 sm:h-8 mb-3" />
-                    <p className="text-xs sm:text-sm text-center px-4">{error}</p>
-                    <button
-                      onClick={fetchMealDetails}
-                      className={cn(buttonVariants({ variant: "success", size: "sm" }), "mt-3")}
-                    >
-                      Retry
-                    </button>
+                  <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+                    <AlertTriangle className="h-5 w-5 text-red-300" />
+                    <p className="max-w-sm text-sm text-red-200">{error}</p>
+                    <button onClick={fetchMealDetails} className={cn(buttonVariants({ variant: "outline" }), "h-8")}>Retry</button>
                   </div>
                 )}
 
                 {!loading && !error && mealDetails.length === 0 && (
-                  <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
-                    <UtensilsCrossed className="w-10 h-10 sm:w-12 sm:h-12 mb-3 opacity-50" />
-                    <p className="text-base sm:text-lg font-medium mb-2">No meals ordered yet</p>
-                    <p className="text-xs sm:text-sm mb-4 text-center px-4">This customer hasn't added any meals to their booking.</p>
-                    <motion.button
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.95 }}
-                      onClick={() => setMode('add')}
-                      className="px-4 sm:px-6 py-2 bg-primary hover:bg-primary text-white rounded-lg font-medium transition-colors flex items-center gap-2 text-sm"
-                    >
-                      <Plus className="w-4 h-4" />
-                      Add Meals Now
-                    </motion.button>
+                  <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+                    <span className="mb-1 grid h-11 w-11 place-items-center rounded-xl border border-border bg-muted/50 text-muted-foreground"><UtensilsCrossed className="h-5 w-5" /></span>
+                    <p className="t-body-strong text-foreground">No meals ordered yet</p>
+                    <p className="text-xs text-muted-foreground">Add food or drinks and they go on this session’s bill.</p>
+                    <button onClick={() => setMode('add')} className={cn(buttonVariants(), "ui-action-primary mt-2 h-9 gap-1.5 px-4")}>
+                      <Plus className="h-4 w-4" />Add meals
+                    </button>
                   </div>
                 )}
 
                 {!loading && !error && mealDetails.length > 0 && (
-                  <div className="space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between text-xs sm:text-sm text-muted-foreground mb-3 gap-2">
-                      <span>{getTotalItems()} items • Booking ID: {bookingId}</span>
+                  <section className="overflow-hidden rounded-xl border border-border">
+                    <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
+                      <span className="text-xs text-muted-foreground">{getTotalItems()} items ordered</span>
                     </div>
-
-                    {/* Meal Items - Responsive Grid */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-3">
+                    <ul>
                       {mealDetails.map((meal, index) => (
-                        <motion.div
-                          key={meal.id || index}
-                          initial={{ opacity: 0, y: 10 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ delay: index * 0.1 }}
-                          className="bg-emerald-900/20 rounded-lg p-3 border border-emerald-800"
-                        >
-                          <div className="space-y-2">
-                            <div className="flex justify-between items-start">
-                              <h4 className="font-medium text-emerald-200 text-sm sm:text-base line-clamp-2">
-                                {meal.menu_item_name}
-                              </h4>
-                              <span className="font-semibold text-emerald-600 text-sm sm:text-base ml-2">
-                                ₹{meal.total_price}
-                              </span>
-                            </div>
-                            <p className="text-xs text-emerald-400">
+                        <li key={meal.id || index} className="flex items-center gap-3 border-b border-border px-4 py-2.5 last:border-0">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium text-foreground">{meal.menu_item_name}</p>
+                            <p className="truncate text-xs text-muted-foreground">
                               {meal.category_name}
+                              {isSquadBooking && <> · {(mealToMemberLabels[String(meal.menu_item_name || "").trim().toLowerCase()] || []).join(", ") || "Not tagged"}</>}
                             </p>
-                            <div className="flex items-center justify-between text-xs text-emerald-300">
-                              <span>₹{meal.unit_price} × {meal.quantity}</span>
-                            </div>
-                            {isSquadBooking && (
-                              <div className="text-xs text-emerald-200">
-                                <span className="font-medium">Served to:</span>{" "}
-                                {(mealToMemberLabels[String(meal.menu_item_name || "").trim().toLowerCase()] || []).join(", ") || "Not tagged"}
-                              </div>
-                            )}
                           </div>
-                        </motion.div>
-                      ))}
-                    </div>
-
-                    {/* Total */}
-                    <div className="border-t border-emerald-600 pt-3 mt-4">
-                      <div className="flex justify-between items-center">
-                        <span className="font-semibold text-white text-sm sm:text-base">Total Meal Cost:</span>
-                        <div className="flex items-center gap-1">
-                          <IndianRupee className="w-4 h-4 text-emerald-600" />
-                          <span className="font-semibold text-lg sm:text-xl text-emerald-600">
-                            {getTotalMealCost()}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Add More Button */}
-                    <motion.button
-                      whileHover={{ scale: 1.02 }}
-                      whileTap={{ scale: 0.98 }}
-                      onClick={() => setMode('add')}
-                      className="dashboard-btn-primary w-full py-2.5 sm:py-3 font-medium flex items-center justify-center gap-2 text-sm sm:text-base"
-                    >
-                      <Plus className="w-4 h-4" />
-                      Add More Meals
-                    </motion.button>
-                  </div>
-                )}
-              </div>
-            ) : (
-              /* Add Mode - Show available menu items */
-              <div className="flex h-full overflow-hidden">
-                {/* Sidebar with categories - Hidden on mobile, shown as dropdown */}
-                <div className="hidden sm:block">
-                  <aside className="w-48 lg:w-56 overflow-auto border-r p-3 border-border bg-muted h-full">
-                    <h3 className="mb-3 text-xs font-semibold text-muted-foreground uppercase">
-                      Categories
-                    </h3>
-                    {isLoadingMenu && (
-                      <div className="flex items-center justify-center py-4">
-                        <Loader2 className="w-4 h-4 animate-spin text-primary" />
-                      </div>
-                    )}
-                    {categories.length === 0 && !isLoadingMenu && (
-                      <p className="text-muted-foreground text-xs">No categories</p>
-                    )}
-                    <ul className="space-y-1">
-                      {categories.map((category) => (
-                        <li key={category.id}>
-                          <button
-                            className={`block w-full rounded-lg p-2 text-left transition-colors duration-200 ${
-                              selectedCategory === category.id
-                                ? "bg-emerald-900 text-emerald-300"
-                                : "hover:bg-emerald-900/30"
-                            }`}
-                            onClick={() => setSelectedCategory(category.id)}
-                          >
-                            <div className="flex justify-between items-center">
-                              <span className="font-medium text-sm">{category.name}</span>
-                              <span className="rounded-full px-1.5 py-0.5 text-xs font-semibold bg-muted text-muted-foreground">
-                                {category.menu_count}
-                              </span>
-                            </div>
-                            {category.description && (
-                              <p className="mt-1 text-xs line-clamp-2 text-muted-foreground">
-                                {category.description}
-                              </p>
-                            )}
-                          </button>
+                          <span className="text-xs tabular-nums text-muted-foreground">₹{meal.unit_price} × {meal.quantity}</span>
+                          <span className="w-20 text-right text-sm font-semibold tabular-nums text-foreground">₹{meal.total_price}</span>
                         </li>
                       ))}
                     </ul>
-                  </aside>
-                </div>
+                  </section>
+                )}
+              </div>
+            ) : (
+              <>
+                {/* Category rail (desktop) */}
+                <aside className="hidden w-52 shrink-0 flex-col overflow-y-auto border-r border-border p-3 sm:flex" aria-label="Categories">
+                  <p className="t-label mb-2 px-2">Categories</p>
+                  {isLoadingMenu && <div className="flex justify-center py-4"><Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /></div>}
+                  {categories.length === 0 && !isLoadingMenu && <p className="px-2 text-xs text-muted-foreground">No categories</p>}
+                  <ul className="space-y-0.5">
+                    {categories.map((category) => {
+                      const active = !search && selectedCategory === category.id;
+                      const picked = selectedInCategory(category);
+                      return (
+                        <li key={category.id}>
+                          <button type="button" onClick={() => { setSelectedCategory(category.id); setMenuSearch(''); }}
+                            aria-current={active ? 'true' : undefined}
+                            className={cn("flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors",
+                              active ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground")}>
+                            <span className="min-w-0 flex-1 truncate text-sm font-medium">{category.name}</span>
+                            {picked > 0 && <span className="dash-chip bg-primary/15 text-primary">{picked}</span>}
+                            <span className="text-xs tabular-nums text-muted-foreground">{category.menu_count ?? category.menus?.length ?? 0}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </aside>
 
-                {/* Main content area */}
-                <section className="flex-1 overflow-auto p-3 sm:p-4">
-                  {/* Mobile Category Selector */}
-                  <div className="sm:hidden mb-4">
-                    <label className="block text-xs font-semibold text-muted-foreground mb-2 uppercase">
-                      Select Category
-                    </label>
-                    <select
-                      value={selectedCategory || ''}
-                      onChange={(e) => setSelectedCategory(Number(e.target.value))}
-                      className="w-full p-2 border border-border rounded-lg bg-muted text-sm"
-                    >
-                      <option value="">Choose a category...</option>
-                      {categories.map((category) => (
-                        <option key={category.id} value={category.id}>
-                          {category.name} ({category.menu_count} items)
-                        </option>
-                      ))}
-                    </select>
+                <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+                  <div className="shrink-0 space-y-2 border-b border-border px-4 py-3">
+                    <div className="relative">
+                      <Search data-search-icon aria-hidden />
+                      <input data-search-input type="search" value={menuSearch} onChange={(e) => setMenuSearch(e.target.value)}
+                        placeholder="Search the menu" aria-label="Search the menu"
+                        className="w-full border border-transparent bg-[var(--ws-fill)] text-foreground" />
+                    </div>
+                    {/* Category chips (mobile) */}
+                    {categories.length > 0 && (
+                      <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 sm:hidden">
+                        {categories.map((category) => (
+                          <button key={category.id} type="button" onClick={() => { setSelectedCategory(category.id); setMenuSearch(''); }}
+                            className={cn("h-8 shrink-0 rounded-full border px-3 text-xs font-medium",
+                              !search && selectedCategory === category.id ? "border-primary/40 bg-primary/15 text-primary" : "border-border text-muted-foreground")}>
+                            {category.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
-                  {/* New meals summary - Responsive */}
-                  {selectedMeals.length > 0 && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="bg-primary/20 rounded-lg p-3 sm:p-4 border border-primary mb-4"
-                    >
-                      <div className="flex items-center gap-2 mb-3">
-                        <ShoppingCart className="w-4 h-4 text-primary" />
-                        <h4 className="font-medium text-primary text-sm sm:text-base">
-                          Adding to Order ({totalNewItems} items)
-                        </h4>
+                  <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                    {isLoadingMenu && (
+                      <div className="flex flex-col items-center justify-center gap-3 py-12 text-muted-foreground">
+                        <Loader2 className="h-5 w-5 animate-spin" />
+                        <p className="text-sm">Loading menu…</p>
                       </div>
-                      <div className="space-y-2">
-                        {selectedMeals.map(meal => (
-                          <div key={meal.menu_item_id} className="flex justify-between items-center text-xs sm:text-sm">
-                            <span className="text-primary">
-                              {meal.name} × {meal.quantity}
-                            </span>
-                            <span className="font-medium text-primary">
-                              ₹{meal.total}
-                            </span>
-                          </div>
-                        ))}
-                        <div className="pt-2 border-t border-primary flex justify-between items-center">
-                          <span className="font-semibold text-primary text-sm">
-                            Additional Total:
-                          </span>
-                          <span className="font-semibold text-primary">₹{totalNewMealsPrice}</span>
-                        </div>
+                    )}
+
+                    {menuError && (
+                      <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2">
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-red-300" />
+                        <p className="min-w-0 flex-1 text-sm text-red-200">{menuError}</p>
+                        <button onClick={fetchAvailableMenuItems} className={cn(buttonVariants({ variant: "outline" }), "h-8")}>Retry</button>
                       </div>
-                    </motion.div>
-                  )}
+                    )}
 
-                  {isLoadingMenu && (
-                    <div className="flex flex-col items-center justify-center py-8">
-                      <Loader2 className="w-6 h-6 sm:w-8 sm:h-8 animate-spin text-primary mb-3" />
-                      <p className="text-xs sm:text-sm text-muted-foreground">Loading menu items…</p>
-                    </div>
-                  )}
+                    {!isLoadingMenu && !menuError && categories.length === 0 && (
+                      <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+                        <span className="mb-1 grid h-11 w-11 place-items-center rounded-xl border border-border bg-muted/50 text-muted-foreground"><UtensilsCrossed className="h-5 w-5" /></span>
+                        <p className="t-body-strong text-foreground">No menu items available</p>
+                        <p className="text-xs text-muted-foreground">Add items under Food &amp; Extras to sell them here.</p>
+                      </div>
+                    )}
 
-                  {menuError && (
-                    <div className="flex flex-col items-center justify-center py-8 text-red-600">
-                      <AlertTriangle className="w-6 h-6 sm:w-8 sm:h-8 mb-3" />
-                      <p className="text-xs sm:text-sm text-center px-4">{menuError}</p>
-                      <button
-                        onClick={fetchAvailableMenuItems}
-                        className={cn(buttonVariants({ variant: "default", size: "sm" }), "mt-3")}
-                      >
-                        Retry
-                      </button>
-                    </div>
-                  )}
+                    {!isLoadingMenu && categories.length > 0 && visibleItems.length === 0 && (
+                      <p className="py-12 text-center text-sm text-muted-foreground">{search ? `Nothing matches “${menuSearch.trim()}”.` : 'No items in this category.'}</p>
+                    )}
 
-                  {!isLoadingMenu && !menuError && categories.length === 0 && (
-                    <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
-                      <UtensilsCrossed className="w-6 h-6 sm:w-8 sm:h-8 mb-3 opacity-50" />
-                      <p className="text-xs sm:text-sm">No menu items available</p>
-                    </div>
-                  )}
-
-                  {/* Menu items grid - Responsive */}
-                  {!isLoadingMenu && !menuError && categories.length > 0 && selectedCategory && (
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
-                      {categories
-                        .find((c) => c.id === selectedCategory)
-                        ?.menus?.map((item) => {
+                    {!isLoadingMenu && categories.length > 0 && visibleItems.length > 0 && (
+                      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
+                        {visibleItems.map(({ item, categoryName }) => {
                           const quantity = getMealQuantity(item.id);
-                          const categoryName = categories.find(c => c.id === selectedCategory)?.name || "";
-
+                          const outOfStock = item.stock_quantity != null && Number(item.stock_quantity) <= 0;
+                          const low = !outOfStock && Boolean(item.is_low_stock);
                           return (
-                            <motion.div
+                            <article
                               key={item.id}
-                              layout
-                              className={`min-w-0 rounded-lg border-2 shadow-sm bg-muted ${
-                                quantity > 0
-                                  ? "border-emerald-500 shadow-emerald-200"
-                                  : "border-border"
-                              }`}
-                              whileHover={{ y: -2 }}
+                              className={cn("flex min-w-0 flex-col overflow-hidden rounded-xl border bg-muted/20 transition-colors",
+                                quantity > 0 ? "border-primary/50 bg-primary/[0.06]" : "border-border hover:border-white/10",
+                                outOfStock && "opacity-60")}
                             >
-                              {/* Image Container - Responsive */}
-                              <div className="relative h-20 w-full overflow-hidden rounded-t-lg sm:h-32">
-                                {item.images.length > 0 ? (
-                                  <CachedImage
-                                    src={item.images[0].image_url}
-                                    alt={item.name}
-                                    className="h-full w-full"
-                                  />
+                              <div className="relative aspect-[4/3] w-full overflow-hidden bg-muted/40">
+                                {item.images?.length > 0 ? (
+                                  <CachedImage src={item.images[0].image_url} alt={item.name} className={cn("h-full w-full", outOfStock && "grayscale")} />
                                 ) : (
-                                  <div className="flex h-full w-full items-center justify-center bg-emerald-900/20">
-                                    <ChefHat className="text-emerald-500 w-6 h-6 sm:w-8 sm:h-8" />
-                                  </div>
+                                  <div className="flex h-full w-full items-center justify-center text-muted-foreground/50"><ChefHat className="h-6 w-6" /></div>
                                 )}
-                                {quantity > 0 && (
-                                  <div className="absolute right-1 sm:right-2 top-1 sm:top-2 rounded-lg bg-emerald-600 px-1.5 sm:px-2 py-0.5 sm:py-1 text-xs font-semibold text-white">
-                                    {quantity}
-                                  </div>
-                                )}
+                                {outOfStock && <span className="dash-chip absolute left-2 top-2 bg-black/70 text-red-300">Out of stock</span>}
+                                {low && <span className="dash-chip absolute left-2 top-2 bg-black/70 text-amber-300">Low · {item.stock_quantity} left</span>}
                               </div>
-
-                              {/* Card Content - Responsive */}
-                              <div className="p-2 sm:p-3">
-                                <h3 className="mb-1 truncate font-semibold text-xs text-foreground sm:text-sm sm:line-clamp-2">
-                                  {item.name}
-                                </h3>
-                                {item.description && (
-                                  <p className="mb-2 hidden text-xs line-clamp-2 text-muted-foreground sm:mb-3 sm:block">
-                                    {item.description}
-                                  </p>
-                                )}
-                                
-                                {/* Price and Controls - Responsive */}
-                                <div className="flex items-center justify-between">
-                                  <div className="flex items-center space-x-1 text-emerald-600">
-                                    <IndianRupee className="h-3 w-3 sm:h-4 sm:w-4" />
-                                    <span className="text-xs font-semibold sm:text-base">{item.price}</span>
-                                  </div>
-                                  <div className="flex items-center space-x-1 sm:space-x-2">
-                                    <button
-                                      onClick={() => updateMealQuantity(item, quantity - 1, categoryName)}
-                                      disabled={quantity === 0}
-                                      className={cn(buttonVariants({ variant: "destructive", size: "icon-sm" }), "disabled:cursor-not-allowed sm:w-7")}
-                                    >
-                                      <Minus className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
+                              <div className="flex flex-1 flex-col p-3">
+                                <p className="truncate text-sm font-medium text-foreground" title={item.name}>{item.name}</p>
+                                {search && <p className="truncate text-xs text-muted-foreground">{categoryName}</p>}
+                                <p className="mt-0.5 line-clamp-2 min-h-[32px] text-xs text-muted-foreground">{item.description || ' '}</p>
+                                <div className="mt-auto flex items-center justify-between gap-2 pt-2.5">
+                                  <span className="text-sm font-semibold tabular-nums text-foreground">₹{item.price}</span>
+                                  {quantity > 0 ? (
+                                    <div className="inline-flex h-8 items-center rounded-lg border border-primary/40 bg-primary/10" role="group" aria-label={`${item.name} quantity`}>
+                                      <button type="button" onClick={() => updateMealQuantity(item, quantity - 1, categoryName)} aria-label={`Remove one ${item.name}`}
+                                        className="grid h-full w-8 place-items-center rounded-l-lg text-foreground hover:bg-primary/15">
+                                        <Minus className="h-3.5 w-3.5" />
+                                      </button>
+                                      <span className="min-w-[20px] text-center text-sm font-semibold tabular-nums text-primary" aria-live="polite">{quantity}</span>
+                                      <button type="button" onClick={() => updateMealQuantity(item, quantity + 1, categoryName)} aria-label={`Add one more ${item.name}`}
+                                        className="grid h-full w-8 place-items-center rounded-r-lg text-foreground hover:bg-primary/15">
+                                        <Plus className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button type="button" disabled={outOfStock} onClick={() => updateMealQuantity(item, 1, categoryName)}
+                                      aria-label={outOfStock ? `${item.name} is out of stock` : `Add ${item.name}`}
+                                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-muted/40 px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60">
+                                      {outOfStock ? <span className="text-xs">Unavailable</span> : <><Plus className="h-3.5 w-3.5" /><span className="text-xs">Add</span></>}
                                     </button>
-                                    <span className="min-w-[14px] text-center text-xs font-semibold text-foreground sm:min-w-[20px] sm:text-sm">
-                                      {quantity}
-                                    </span>
-                                    <button
-                                      onClick={() => updateMealQuantity(item, quantity + 1, categoryName)}
-                                      className={cn(buttonVariants({ variant: "success", size: "icon-sm" }), "sm:w-7")}
-                                    >
-                                      <Plus className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
-                                    </button>
-                                  </div>
+                                  )}
                                 </div>
-                                
-                                {/* Subtotal - Responsive */}
-                                {quantity > 0 && (
-                                  <motion.p
-                                    layout
-                                    className="mt-1 text-right text-xs font-semibold text-emerald-700 sm:mt-2 sm:text-sm"
-                                  >
-                                    Subtotal: ₹{(quantity * item.price).toFixed(2)}
-                                  </motion.p>
-                                )}
                               </div>
-                            </motion.div>
+                            </article>
                           );
                         })}
-                    </div>
-                  )}
+                      </div>
+                    )}
+                  </div>
                 </section>
-              </div>
+              </>
             )}
           </div>
 
-          {/* Footer - Submit button for add mode - Responsive */}
-          {mode === 'add' && selectedMeals.length > 0 && (
-            <div className="p-3 sm:p-4 border-t border-border bg-muted/50 flex-shrink-0">
-              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center mb-3 gap-2">
-                <div>
-                  <p className="text-xs sm:text-sm text-muted-foreground">
-                    Adding {totalNewItems} item{totalNewItems !== 1 ? 's' : ''} to booking
-                  </p>
-                  <p className="font-semibold text-white text-sm sm:text-base">
-                    Additional Cost: ₹{totalNewMealsPrice}
-                  </p>
-                </div>
-                <button
-                  onClick={() => setSelectedMeals([])}
-                  className="text-xs text-red-600 hover:text-red-700 underline self-start sm:self-center"
-                >
-                  Clear All
-                </button>
+          {/* Sticky footer */}
+          {mode === 'add' ? (
+            <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border bg-card px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-muted-foreground">
+                  {totalNewItems > 0 ? `${totalNewItems} item${totalNewItems !== 1 ? 's' : ''} selected` : 'Nothing selected yet'}
+                  {totalNewItems > 0 && (
+                    <button type="button" onClick={() => setSelectedMeals([])} className="ml-2 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">Clear</button>
+                  )}
+                </p>
+                <p className="t-num-lg text-foreground">₹{totalNewMealsPrice}</p>
               </div>
-              <motion.button
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
+              <button type="button" onClick={onClose} className={cn(buttonVariants({ variant: "ghost" }), "h-10 px-4")}>Cancel</button>
+              <button
+                type="button"
                 onClick={handleSubmitAdditionalMeals}
-                disabled={isSubmitting}
-                className={`w-full py-2.5 sm:py-3 rounded-lg font-medium transition-all flex items-center justify-center gap-2 text-sm sm:text-base ${
-                  isSubmitting
-                    ? 'bg-muted cursor-not-allowed'
-                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                }`}
+                disabled={isSubmitting || selectedMeals.length === 0}
+                className={cn(buttonVariants(), "ui-action-primary h-10 min-w-[180px] gap-2 px-5")}
               >
                 {isSubmitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Adding to Order…
-                  </>
+                  <><Loader2 className="h-4 w-4 animate-spin" />Adding to bill…</>
                 ) : (
-                  <>
-                    <Save className="w-4 h-4" />
-                    Add ₹{totalNewMealsPrice} to Order
-                  </>
+                  <><Save className="h-4 w-4" />{selectedMeals.length > 0 ? `Add ₹${totalNewMealsPrice} to bill` : 'Add to bill'}</>
                 )}
-              </motion.button>
-            </div>
-          )}
+              </button>
+            </footer>
+          ) : (!loading && !error && mealDetails.length > 0) ? (
+            <footer className="flex shrink-0 items-center gap-3 border-t border-border bg-card px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-muted-foreground">Meals total</p>
+                <p className="t-num-lg text-foreground">₹{getTotalMealCost()}</p>
+              </div>
+              <button type="button" onClick={() => setMode('add')} className={cn(buttonVariants(), "ui-action-primary h-10 gap-2 px-5")}>
+                <Plus className="h-4 w-4" />Add more meals
+              </button>
+            </footer>
+          ) : null}
         </motion.div>
       </motion.div>
     </AnimatePresence>

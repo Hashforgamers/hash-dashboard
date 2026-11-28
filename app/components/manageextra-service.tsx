@@ -1,14 +1,8 @@
 "use client"
 import { cn } from "@/lib/utils";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useActionFeedback } from "../hooks/use-action-feedback";
 import React, { useEffect, useState } from "react"
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
 import {
   Dialog,
   DialogContent,
@@ -26,15 +20,18 @@ import {
 } from "@/components/ui/select"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { motion, AnimatePresence } from "framer-motion"
+import { motion } from "framer-motion"
 import {
-  Plus, Trash2, Loader2, UtensilsCrossed, Coffee,
-  LayoutGrid, Table as TableIcon, IndianRupee, Sparkles, FolderPlus
+  Plus, Trash2, Loader2, UtensilsCrossed, Coffee, CupSoda, Cookie,
+  LayoutGrid, List, IndianRupee, FolderPlus, MoreHorizontal, Package, Layers, AlertTriangle, ImageOff,
 } from 'lucide-react'
 import Image from "next/image"
 import { jwtDecode } from "jwt-decode"
-import clsx from "clsx"
-import styles from "./extra-services.module.css"
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { PageHeader } from "./page-header"
+import { EmptyState, GhostIconButton, Pill, SearchField, Segmented, StatChip, formatInr } from "./catalog/catalog-ui"
 import { DASHBOARD_URL } from "@/src/config/env"
 import { useModuleCache } from "@/app/hooks/useModuleCache"
 import { useIsMobile } from "@/components/ui/use-mobile"
@@ -87,13 +84,69 @@ const API_BASE = `${DASHBOARD_URL}/api`
 
 const getCategoryIcon = (categoryName: string) => {
   const name = categoryName.toLowerCase()
-  if (name.includes('food') || name.includes('snack')) {
-    return <UtensilsCrossed className="icon-lg text-amber-400" />
+  if (name.includes('drink') || name.includes('beverage') || name.includes('juice') || name.includes('shake')) return CupSoda
+  if (name.includes('coffee') || name.includes('tea')) return Coffee
+  if (name.includes('snack') || name.includes('chips') || name.includes('dessert')) return Cookie
+  return UtensilsCrossed
+}
+
+/** null stock means the cafe does not track stock for the item. */
+type StockState = "untracked" | "out" | "low" | "in"
+const stockState = (item: ExtraServiceMenu): StockState => {
+  if (item.stock_quantity == null) return "untracked"
+  if (item.stock_quantity <= 0) return "out"
+  return item.is_low_stock ? "low" : "in"
+}
+
+/** Stock pill + quick "update inventory" button. */
+function StockControl({ item, onAdjust }: { item: ExtraServiceMenu; onAdjust: () => void }) {
+  const state = stockState(item)
+  const unit = item.stock_unit || "units"
+  const tone = {
+    out: "text-red-300", low: "text-amber-300", in: "text-foreground", untracked: "text-muted-foreground",
+  }[state]
+  const dot = { out: "bg-red-400", low: "bg-amber-400", in: "bg-emerald-400", untracked: "bg-muted-foreground/60" }[state]
+  return (
+    <div className={cn("inline-flex h-8 items-center overflow-hidden rounded-lg border bg-muted/30",
+      state === "out" ? "border-red-500/30" : state === "low" ? "border-amber-500/30" : "border-border")}>
+      <span className={cn("flex items-center gap-1.5 whitespace-nowrap pl-2.5 pr-2 text-xs font-medium tabular-nums", tone)}>
+        <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dot)} />
+        {state === "untracked" ? <span className="text-xs">Not tracked</span>
+          : state === "out" ? <span className="text-xs">Out of stock</span>
+          : <span className="text-xs">{item.stock_quantity} {unit}{state === "low" && <span className="ml-1.5 text-xs font-semibold">· Low</span>}</span>}
+      </span>
+      <button type="button" onClick={onAdjust} aria-label={`Update inventory for ${item.name}`} title="Update inventory"
+        className="grid h-full w-8 place-items-center border-l border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50">
+        <Plus className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  )
+}
+
+/** Active / Inactive pill that toggles the item's status. */
+function StatusToggle({ item, busy, onToggle }: { item: ExtraServiceMenu; busy: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" onClick={onToggle} disabled={busy}
+      title={item.is_active ? "Click to deactivate" : "Click to activate"}
+      aria-pressed={item.is_active}
+      className={cn("inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+        item.is_active ? "bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20" : "bg-muted text-muted-foreground hover:text-foreground")}>
+      {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", item.is_active ? "bg-emerald-400" : "bg-muted-foreground/60")} />}
+      <span className="text-xs">{item.is_active ? "Active" : "Inactive"}</span>
+    </button>
+  )
+}
+
+/** Item photo, or a quiet placeholder when the item has none. */
+function ItemImage({ src, name, sizes, small }: { src?: string | null; name: string; sizes: string; small?: boolean }) {
+  if (!src) {
+    return (
+      <div className="flex h-full w-full items-center justify-center text-muted-foreground/50">
+        {small ? <UtensilsCrossed className="h-4 w-4" /> : <ImageOff className="h-6 w-6" />}
+      </div>
+    )
   }
-  if (name.includes('drink') || name.includes('beverage')) {
-    return <Coffee className="icon-lg text-primary" />
-  }
-  return <UtensilsCrossed className="icon-lg text-primary" />
+  return <Image alt={name} src={src} fill sizes={sizes} className="object-cover" />
 }
 
 /* ------------------------------------------------------------------ */
@@ -464,6 +517,9 @@ export default function ManageExtraServices() {
   }, [isClient, deepLinkReady, isMobile, defaultViewMode, pathname, router, searchParams])
 
   const totalItems = categories.reduce((sum, cat) => sum + cat.items.length, 0)
+  const allItems = categories.flatMap(cat => cat.items)
+  const lowCount = allItems.filter(item => stockState(item) === "low").length
+  const outCount = allItems.filter(item => stockState(item) === "out").length
   const search = catalogSearch.trim().toLowerCase()
   const visibleCategories = categories.map(category => ({
     ...category,
@@ -474,440 +530,245 @@ export default function ManageExtraServices() {
     buttonVariants()
   const secondaryButtonClass =
     buttonVariants({ variant: "outline" })
-  const iconButtonClass =
-    buttonVariants({ variant: "soft-success", size: "icon-sm" })
-  const destructiveIconButtonClass =
-    buttonVariants({ variant: "soft-danger", size: "icon-sm" })
 
   /* ---------------------------------------------------------------
      SSR GUARD
   --------------------------------------------------------------- */
   if (!isClient) {
     return (
-      <div className="w-full space-y-4 px-1 pb-2 sm:px-2">
-        <div className="flex items-center justify-center py-12">
-          <Loader2 className="w-8 h-8 animate-spin text-primary" />
-        </div>
+      <div className="feature-page-content flex items-center justify-center py-12">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     )
   }
+
+  const ready = Boolean(vendorId) && !loading && !error
 
   /* ---------------------------------------------------------------
      RENDER
   --------------------------------------------------------------- */
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      className={`${styles.root} dashboard-module dashboard-typography flex w-full flex-col gap-3 pb-2`}
-    >
+    <>
       {feedback}
-      <section className={styles.overview} aria-label="Service overview">
-        <div className={styles.toolbar}>
-          <input className={styles.search} type="search" aria-label="Search service catalog"
-            placeholder="Search items or categories" value={catalogSearch}
-            onChange={event => setCatalogSearch(event.target.value)} />
-          <span className={styles.summary}>{totalItems} items</span>
-          <button onClick={() => setShowCategoryDlg(true)} disabled={loading || !vendorId} className={primaryButtonClass}>
-            <Plus className="h-4 w-4" /> New category
-          </button>
-        </div>
-      </section>
+      <PageHeader
+        title="Food & Extras"
+        description="Menu, prices and stock for the snacks and drinks you sell at the desk."
+        actions={
+          <Button type="button" className="ui-action-primary h-9 gap-1.5 px-4" onClick={() => setShowCategoryDlg(true)} disabled={loading || !vendorId}>
+            <FolderPlus className="h-4 w-4" />New category
+          </Button>
+        }
+        toolbar={
+          <>
+            <SearchField className="w-full sm:w-[320px]" value={catalogSearch} onChange={setCatalogSearch}
+              label="Search service catalog" placeholder="Search items or categories" />
+            {ready && categories.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 sm:ml-auto" aria-label="Catalog summary">
+                <StatChip icon={Package} value={totalItems} label={totalItems === 1 ? "item" : "items"} />
+                <StatChip icon={Layers} value={categories.length} label={categories.length === 1 ? "category" : "categories"} />
+                <StatChip value={lowCount} label="low stock" tone={lowCount > 0 ? "warning" : "neutral"} />
+                <StatChip value={outCount} label="out of stock" tone={outCount > 0 ? "danger" : "neutral"} />
+              </div>
+            )}
+          </>
+        }
+      />
 
-      <div className="w-full pr-1">
-        {/* ✅ Error State */}
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-4 text-destructive">
-            <p className="body-text font-medium">Error: {error}</p>
-            <button
-              className={`${secondaryButtonClass} mt-2 border-destructive text-destructive`}
-              onClick={() => { setError(null); if (vendorId) fetchCategories(true) }}
-              disabled={!vendorId}
-            >
-              Try Again
-            </button>
-          </div>
-        )}
-
-        {/* ✅ Auth Loading */}
-        {!vendorId && !error && (
-          <div className="flex items-center justify-center py-12 gap-3 text-muted-foreground">
-            <Loader2 className="w-6 h-6 animate-spin" />
-            <p className="body-text-muted">Loading authentication…</p>
-          </div>
-        )}
-
-        {/* ✅ Main Content */}
-        {vendorId && (
-          loading ? (
-            <div className="flex items-center justify-center py-12 gap-3 text-muted-foreground">
-              <Loader2 className="w-8 h-8 animate-spin text-primary" />
-              <p className="body-text-muted">Loading categories…</p>
-            </div>
-          ) : !Array.isArray(categories) || categories.length === 0 ? (
-            <div className="gaming-panel flex flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-border py-8">
-              <UtensilsCrossed className="w-12 h-12 text-muted-foreground/30" />
-              <h3 className="section-title text-muted-foreground/60">No categories yet</h3>
-              <p className="body-text-muted">Create your first category to get started</p>
-              <button className={`${primaryButtonClass} mt-2`} onClick={() => setShowCategoryDlg(true)}>
-                <Plus className="icon-md" />
-                Create First Category
+      <div className="feature-page-content feature-page-content-scroll">
+        <div className="dashboard-module dashboard-typography flex w-full flex-col gap-3 pb-2">
+          {error && (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-3">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-red-300" />
+              <p className="min-w-0 flex-1 text-sm text-red-200">{error}</p>
+              <button
+                className={cn(secondaryButtonClass, "h-8")}
+                onClick={() => { setError(null); if (vendorId) fetchCategories(true) }}
+                disabled={!vendorId}
+              >
+                Try again
               </button>
             </div>
-          ) : (
-            <div className="space-y-3 pb-2">
-            {visibleCategories.length === 0 && <div className={styles.empty} role="status">No matching items.
-              <button type="button" onClick={() => setCatalogSearch("")}>Clear search</button>
-            </div>}
-            {visibleCategories.map((cat, i) => {
-              if (!cat?.id) return null
-              const mode = getViewMode(cat.id)
-              const resolvedMode: 'grid' | 'table' = isMobile ? 'grid' : mode
-              const isDeletingCat = deletingCategoryId === cat.id
+          )}
 
-              return (
-                <motion.div
-                  key={cat.id}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.05 * i }}
-                >
-                  <Card className={styles.category}>
-                    {/* ✅ Category Header with view toggle */}
-                    <CardHeader className={styles.categoryHeader}>
-                      <div className="flex items-center justify-between gap-3 flex-wrap">
-                        {/* Left: Icon + Name */}
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <div className={styles.categoryIcon}>
-                            {getCategoryIcon(cat.name)}
+          {!vendorId && !error && (
+            <div className="flex items-center justify-center gap-3 py-12 text-muted-foreground">
+              <Loader2 className="h-5 w-5 animate-spin" />
+              <p className="text-sm">Loading your cafe…</p>
+            </div>
+          )}
+
+          {vendorId && (
+            loading ? (
+              <div className="flex items-center justify-center gap-3 py-12 text-muted-foreground">
+                <Loader2 className="h-5 w-5 animate-spin" />
+                <p className="text-sm">Loading menu…</p>
+              </div>
+            ) : !Array.isArray(categories) || categories.length === 0 ? (
+              !error && (
+                <section className="gaming-panel rounded-xl border border-dashed border-border">
+                  <EmptyState icon={UtensilsCrossed} title="No menu yet"
+                    text="Create a category such as Snacks or Drinks, then add the items you sell with their price and opening stock."
+                    action={<Button type="button" className="ui-action-primary h-9 gap-1.5 px-4" onClick={() => setShowCategoryDlg(true)}><FolderPlus className="h-4 w-4" />Create first category</Button>} />
+                </section>
+              )
+            ) : (
+              <>
+                {visibleCategories.length === 0 && (
+                  <section className="gaming-panel rounded-xl border border-border" role="status">
+                    <EmptyState icon={UtensilsCrossed} title="No matching items" text={`Nothing in the menu matches “${catalogSearch.trim()}”.`}
+                      action={<Button type="button" variant="secondary" className="h-8" onClick={() => setCatalogSearch("")}>Clear search</Button>} />
+                  </section>
+                )}
+                {visibleCategories.map((cat, i) => {
+                  if (!cat?.id) return null
+                  const mode = getViewMode(cat.id)
+                  const resolvedMode: 'grid' | 'table' = isMobile ? 'grid' : mode
+                  const isDeletingCat = deletingCategoryId === cat.id
+                  const CatIcon = getCategoryIcon(cat.name)
+                  const catLow = cat.items.filter(item => stockState(item) === "low").length
+                  const catOut = cat.items.filter(item => stockState(item) === "out").length
+
+                  return (
+                    <motion.section
+                      key={cat.id}
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.03 * i, duration: 0.2 }}
+                      className="gaming-panel overflow-hidden rounded-xl border border-border"
+                      aria-label={cat.name}
+                    >
+                      <header className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-muted/50 text-muted-foreground">
+                          <CatIcon className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="t-section-title truncate text-foreground">{cat.name}</h2>
+                            <span className="dash-chip bg-muted text-foreground">{cat.items.length}</span>
+                            {catOut > 0 && <Pill tone="danger" dot>{catOut} out</Pill>}
+                            {catLow > 0 && <Pill tone="warning" dot>{catLow} low</Pill>}
                           </div>
-                          <div className="min-w-0">
-                            <CardTitle className={styles.categoryTitle}>
-                              {cat.name}
-                            </CardTitle>
-                          </div>
-                          {/* Item count badge */}
-                          <span className={styles.count}>
-                            {cat.items.length}
-                          </span>
+                          {cat.description && <p className="mt-0.5 truncate text-xs text-muted-foreground">{cat.description}</p>}
                         </div>
-
-                        {/* Right: Add item + View Toggle + Delete */}
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            onClick={() => openMenuDialogForCategory(cat.id)}
-                            className={styles.addButton}
-                            title={`Add item in ${cat.name}`}
-                          >
-                            <Plus className="icon-md" />
-                            Add item
-                          </button>
-
-                          {/* ✅ View Mode Toggle */}
+                        <div className="flex shrink-0 items-center gap-2">
+                          <Button type="button" variant="secondary" className="h-8 gap-1.5 px-3" onClick={() => openMenuDialogForCategory(cat.id)} title={`Add item in ${cat.name}`}>
+                            <Plus className="h-4 w-4" />Add item
+                          </Button>
                           {!isMobile && (
-                            <div className="flex items-center gap-1 rounded-lg border p-1 border-border bg-card">
-                            <button
-                              onClick={() => setViewMode(cat.id, 'grid')}
-                              className={`p-1.5 rounded-md transition-all ${
-                                mode === 'grid'
-                                  ? 'shadow-sm bg-muted text-primary'
-                                  : 'text-muted-foreground dark:text-muted-foreground hover:text-primary'
-                              }`}
-                              title="Grid View"
-                              aria-label="Grid view"
-                              aria-pressed={mode === 'grid'}
-                            >
-                              <LayoutGrid className="icon-md" />
-                            </button>
-                            <button
-                              onClick={() => setViewMode(cat.id, 'table')}
-                              className={`p-1.5 rounded-md transition-all ${
-                                mode === 'table'
-                                  ? 'shadow-sm bg-muted text-primary'
-                                  : 'text-muted-foreground dark:text-muted-foreground hover:text-primary'
-                              }`}
-                              title="Table View"
-                              aria-label="Table view"
-                              aria-pressed={mode === 'table'}
-                            >
-                              <TableIcon className="icon-md" />
-                            </button>
-                            </div>
+                            <Segmented size="sm" iconOnly label={`${cat.name} view`} value={mode} onChange={next => setViewMode(cat.id, next)}
+                              options={[{ value: "table", label: "Table view", icon: List }, { value: "grid", label: "Grid view", icon: LayoutGrid }]} />
                           )}
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <GhostIconButton label={`${cat.name} actions`} disabled={isDeletingCat}>
+                                {isDeletingCat ? <Loader2 className="animate-spin" /> : <MoreHorizontal />}
+                              </GhostIconButton>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-48">
+                              <DropdownMenuItem onSelect={() => openMenuDialogForCategory(cat.id)}>
+                                <Plus className="h-4 w-4" />Add item
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem className="text-red-400 focus:bg-red-500/10 focus:text-red-300" onSelect={() => deleteCategory(cat.id)}>
+                                <Trash2 className="h-4 w-4" />Delete category
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                      </header>
 
-                          {/* Delete Category */}
+                      {cat.items.length === 0 ? (
+                        <EmptyState icon={UtensilsCrossed} title="No items in this category" text="Add the first item with its price and opening stock."
+                          action={<Button type="button" variant="secondary" className="h-8 gap-1.5" onClick={() => openMenuDialogForCategory(cat.id)}><Plus className="h-4 w-4" />Add item</Button>} />
+                      ) : resolvedMode === 'grid' ? (
+                        <div className="grid auto-rows-fr grid-cols-1 gap-3 p-4 min-[420px]:grid-cols-2 md:grid-cols-[repeat(auto-fill,minmax(210px,1fr))]">
+                          {cat.items.map(item => {
+                            if (!item?.id) return null
+                            const isDeleting = deletingItemId === item.id
+                            return (
+                              <article key={item.id} className={cn("flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-muted/20 transition-colors hover:border-white/10", !item.is_active && "opacity-70")}>
+                                <div className="relative aspect-[4/3] w-full bg-muted/40">
+                                  <ItemImage src={item.image} name={item.name} sizes="(max-width: 640px) 50vw, 240px" />
+                                  <GhostIconButton danger label={`Delete ${item.name}`} disabled={isDeleting}
+                                    onClick={() => deleteMenuItem(cat.id, item.id)}
+                                    className="absolute right-2 top-2 h-7 w-7 bg-black/50 text-white/80 backdrop-blur hover:bg-red-500/80 hover:text-white">
+                                    {isDeleting ? <Loader2 className="animate-spin" /> : <Trash2 />}
+                                  </GhostIconButton>
+                                </div>
+                                <div className="flex flex-1 flex-col gap-1 p-3">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <p className="min-w-0 truncate text-sm font-medium text-foreground">{item.name}</p>
+                                    <StatusToggle item={item} busy={togglingItemId === item.id} onToggle={() => toggleMenuItemStatus(cat.id, item)} />
+                                  </div>
+                                  <p className="line-clamp-2 min-h-[32px] text-xs text-muted-foreground">{item.description || "No description"}</p>
+                                  <div className="mt-auto flex items-center justify-between gap-2 pt-2">
+                                    <span className="text-sm font-semibold tabular-nums text-foreground">{formatInr(item.price)}</span>
+                                    <StockControl item={item} onAdjust={() => openInventoryDialog(cat.id, item)} />
+                                  </div>
+                                </div>
+                              </article>
+                            )
+                          })}
                           <button
-                            onClick={() => deleteCategory(cat.id)}
-                            disabled={isDeletingCat}
-                            className={destructiveIconButtonClass}
-                            title="Delete Category"
+                            type="button"
+                            onClick={() => openMenuDialogForCategory(cat.id)}
+                            className="flex min-h-[200px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:bg-muted/30 hover:text-foreground"
                           >
-                            {isDeletingCat
-                              ? <Loader2 className="icon-md text-destructive animate-spin" />
-                              : <Trash2 className="icon-md text-destructive" />
-                            }
+                            <Plus className="h-5 w-5" />
+                            <span className="text-sm">Add item</span>
                           </button>
                         </div>
-                      </div>
-                    </CardHeader>
-
-                    <CardContent className={styles.categoryContent}>
-                      <AnimatePresence mode="wait">
-
-                        {/* ✅ GRID VIEW */}
-                        {resolvedMode === 'grid' && (
-                          <motion.div
-                            key="grid"
-                            initial={{ opacity: 0, x: -10 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            exit={{ opacity: 0, x: -10 }}
-                            transition={{ duration: 0.2 }}
-                            className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4"
-                          >
-                            {Array.isArray(cat.items) && cat.items.map((item, idx) => {
-                              if (!item?.id) return null
-                              const isDeleting = deletingItemId === item.id
-                              return (
-                                <motion.div
-                                  key={item.id}
-                                  initial={{ opacity: 0, scale: 0.9 }}
-                                  animate={{ opacity: 1, scale: 1 }}
-                                  transition={{ delay: 0.04 * idx }}
-                                >
-                                  <Card className={styles.itemCard}>
-                                    <CardContent className="p-0">
-                                      {/* Image */}
-                                      <div className={styles.itemImage}>
-                                        <Image
-                                          alt={item.name}
-                                          src={item.image ?? "/placeholder.svg?height=140&width=220"}
-                                          fill
-                                          className="object-cover rounded-t-lg"
-                                        />
-                                        {/* Delete button overlay */}
-                                        <button
-                                            onClick={() => deleteMenuItem(cat.id, item.id)}
-                                            disabled={isDeleting}
-                                            className={cn(buttonVariants({ variant: "soft-danger", size: "icon-sm" }), "absolute right-1.5 top-1.5 disabled:cursor-not-allowed")}
-                                            title="Delete item"
-                                          >
-                                          {isDeleting
-                                            ? <Loader2 className="w-3 h-3 text-destructive animate-spin" />
-                                            : <Trash2 className="w-3 h-3 text-destructive" />
-                                          }
-                                        </button>
-                                        <button
-                                          onClick={() => toggleMenuItemStatus(cat.id, item)}
-                                          disabled={togglingItemId === item.id}
-                                          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "absolute left-1.5 top-1.5 disabled:cursor-not-allowed")}
-                                          title={item.is_active ? "Deactivate item" : "Activate item"}
-                                        >
-                                          {togglingItemId === item.id
-                                            ? <Loader2 className="w-3 h-3 animate-spin" />
-                                            : (item.is_active ? "On" : "Off")
-                                          }
-                                        </button>
-                                      </div>
-
-                                      {/* Info */}
-                                      <div className="space-y-1.5 p-2.5">
-                                        <p className="body-text font-semibold truncate text-xs sm:text-sm">
-                                          {item.name}
-                                        </p>
-                                        {item.description && (
-                                          <p className="body-text-muted text-xs line-clamp-1">
-                                            {item.description}
-                                          </p>
-                                        )}
-                                        <div className="flex items-center justify-between gap-1 pt-0.5">
-                                          <div className="flex items-center gap-0.5 text-primary font-semibold text-sm">
-                                            <IndianRupee className="w-3 h-3" />
-                                            <span>{item.price}</span>
-                                          </div>
-                                          <span className={clsx(
-                                            "rounded-full border px-1.5 py-0.5 text-xs font-semibold",
-                                            item.is_low_stock
-                                              ? "border-amber-400/40 bg-amber-500/15 text-amber-300"
-                                              : "border-border bg-muted text-foreground"
-                                          )}>
-                                            {item.stock_quantity ?? 0} {item.stock_unit || "units"}
-                                          </span>
-                                          <span className={clsx(
-                                            "px-1.5 py-0.5 rounded-full text-xs font-semibold",
-                                            item.is_active
-                                              ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                                              : "bg-muted/20 text-muted-foreground"
-                                          )}>
-                                            {item.is_active ? "Active" : "Off"}
-                                          </span>
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="w-full min-w-[720px] border-collapse text-left">
+                            <thead>
+                              <tr className="border-b border-border">
+                                <th className="px-4 py-2.5 text-xs font-medium text-muted-foreground">Item</th>
+                                <th className="w-[110px] px-4 py-2.5 text-right text-xs font-medium text-muted-foreground">Price</th>
+                                <th className="w-[200px] px-4 py-2.5 text-xs font-medium text-muted-foreground">Inventory</th>
+                                <th className="w-[120px] px-4 py-2.5 text-xs font-medium text-muted-foreground">Status</th>
+                                <th className="w-[56px] px-4 py-2.5"><span className="sr-only">Actions</span></th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {cat.items.map(item => {
+                                if (!item?.id) return null
+                                const isDeleting = deletingItemId === item.id
+                                return (
+                                  <tr key={item.id} className="border-b border-border transition-colors last:border-0 hover:bg-muted/30">
+                                    <td className="px-4 py-2.5">
+                                      <div className="flex min-w-0 items-center gap-3">
+                                        <div className={cn("relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-border bg-muted/40", !item.is_active && "opacity-60")}>
+                                          <ItemImage src={item.image} name={item.name} sizes="44px" small />
+                                        </div>
+                                        <div className="min-w-0">
+                                          <p className={cn("truncate text-sm font-medium", item.is_active ? "text-foreground" : "text-muted-foreground")}>{item.name}</p>
+                                          <p className="line-clamp-1 max-w-[480px] text-xs text-muted-foreground">{item.description || "No description"}</p>
                                         </div>
                                       </div>
-                                    </CardContent>
-                                  </Card>
-                                </motion.div>
-                              )
-                            })}
-
-                            {/* ✅ Add item card */}
-                            <motion.div
-                              initial={{ opacity: 0, scale: 0.9 }}
-                              animate={{ opacity: 1, scale: 1 }}
-                              transition={{ delay: 0.04 * (cat.items?.length ?? 0) }}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => openMenuDialogForCategory(cat.id)}
-                                className={styles.addItem}
-                              >
-                                <Plus className="h-5 w-5" />
-                                <span>Add item</span>
-                              </button>
-                            </motion.div>
-                          </motion.div>
-                        )}
-
-                        {/* ✅ TABLE VIEW */}
-                        {resolvedMode === 'table' && (
-                          <motion.div
-                            key="table"
-                            initial={{ opacity: 0, x: 10 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            exit={{ opacity: 0, x: 10 }}
-                            transition={{ duration: 0.2 }}
-                            className={styles.tableShell}
-                          >
-                            {cat.items.length === 0 ? (
-                              <div className="flex flex-col items-center justify-center py-10 gap-2 text-muted-foreground">
-                                <UtensilsCrossed className="w-8 h-8 opacity-30" />
-                                <p className="body-text-muted">No items yet</p>
-                                <button
-                                  onClick={() => openMenuDialogForCategory(cat.id)}
-                                  className={`${primaryButtonClass} mt-1`}
-                                >
-                                  <Plus className="icon-md" />
-                                  Add item
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="dashboard-table-wrap">
-                                <table className={`${styles.table} text-left`}>
-                                  <thead className={styles.tableHead}>
-                                    <tr>
-                                      {["Item", "Description", "Price", "Inventory", "Status", "Action"].map(h => (
-                                        <th key={h} className="text-xs font-medium">{h}</th>
-                                      ))}
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {cat.items.map((item) => {
-                                      if (!item?.id) return null
-                                      const isDeleting = deletingItemId === item.id
-                                      return (
-                                        <tr key={item.id} className={styles.tableRow}>
-                                          {/* Item name + image */}
-                                          <td className={styles.cell}>
-                                            <div className="flex items-center gap-3">
-                                              <div className="relative w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-border">
-                                                <Image
-                                                  alt={item.name}
-                                                  src={item.image ?? "/placeholder.svg?height=40&width=40"}
-                                                  fill
-                                                  className="object-cover"
-                                                />
-                                              </div>
-                                              <p className="body-text font-semibold">{item.name}</p>
-                                            </div>
-                                          </td>
-
-                                          {/* Description */}
-                                          <td className={styles.cell}>
-                                            <p className="body-text-muted line-clamp-2 max-w-[200px]">
-                                              {item.description || '—'}
-                                            </p>
-                                          </td>
-
-                                          {/* Price */}
-                                          <td className={styles.cell}>
-                                            <div className="flex items-center justify-end gap-0.5 font-semibold tabular-nums text-foreground">
-                                              <IndianRupee className="icon-md" />
-                                              <span>{item.price}</span>
-                                            </div>
-                                          </td>
-
-                                          {/* Inventory */}
-                                          <td className={styles.cell}>
-                                            <div className="flex items-center gap-2">
-                                              <span className={clsx(
-                                                "rounded-full border px-2 py-0.5 text-xs font-semibold",
-                                                item.is_low_stock
-                                                  ? "border-amber-400/40 bg-amber-500/15 text-amber-300"
-                                                  : "border-border bg-muted text-foreground"
-                                              )}>
-                                                {(item.stock_quantity ?? 0)} {item.stock_unit || "units"}
-                                              </span>
-                                              <button
-                                                onClick={() => openInventoryDialog(cat.id, item)}
-                                                className={iconButtonClass}
-                                                title="Update inventory"
-                                              >
-                                                <Plus className="icon-md" />
-                                              </button>
-                                            </div>
-                                          </td>
-
-                                          {/* Status */}
-                                          <td className={styles.cell}>
-                                            <button
-                                              onClick={() => toggleMenuItemStatus(cat.id, item)}
-                                              disabled={togglingItemId === item.id}
-                                              className={clsx(
-                                                "px-2 py-0.5 rounded-full text-xs font-semibold border transition-all disabled:cursor-not-allowed disabled:opacity-50",
-                                                item.is_active
-                                                  ? "hover:bg-emerald-100 border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
-                                                  : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/40 dark:text-muted-foreground"
-                                              )}
-                                              title={item.is_active ? "Click to deactivate" : "Click to activate"}
-                                            >
-                                              {togglingItemId === item.id
-                                                ? <Loader2 className="inline-block h-3 w-3 animate-spin" />
-                                                : (item.is_active ? "Active" : "Inactive")
-                                              }
-                                            </button>
-                                          </td>
-
-                                          {/* Action */}
-                                          <td className={styles.cell}>
-                                            <button
-                                              onClick={() => deleteMenuItem(cat.id, item.id)}
-                                              disabled={isDeleting}
-                                              className={destructiveIconButtonClass}
-                                              title="Delete"
-                                            >
-                                              {isDeleting
-                                                ? <Loader2 className="icon-md text-destructive animate-spin" />
-                                                : <Trash2 className="icon-md text-destructive" />
-                                              }
-                                            </button>
-                                          </td>
-                                        </tr>
-                                      )
-                                    })}
-                                  </tbody>
-                                </table>
-                              </div>
-                            )}
-                          </motion.div>
-                        )}
-
-                      </AnimatePresence>
-                    </CardContent>
-                  </Card>
-                </motion.div>
-              )
-            })}
-            </div>
-          )
-        )}
+                                    </td>
+                                    <td className="px-4 py-2.5 text-right text-sm font-semibold tabular-nums text-foreground">{formatInr(item.price)}</td>
+                                    <td className="px-4 py-2.5"><StockControl item={item} onAdjust={() => openInventoryDialog(cat.id, item)} /></td>
+                                    <td className="px-4 py-2.5"><StatusToggle item={item} busy={togglingItemId === item.id} onToggle={() => toggleMenuItemStatus(cat.id, item)} /></td>
+                                    <td className="px-4 py-2.5 text-right">
+                                      <GhostIconButton danger label={`Delete ${item.name}`} disabled={isDeleting} onClick={() => deleteMenuItem(cat.id, item.id)}>
+                                        {isDeleting ? <Loader2 className="animate-spin" /> : <Trash2 />}
+                                      </GhostIconButton>
+                                    </td>
+                                  </tr>
+                                )
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </motion.section>
+                  )
+                })}
+              </>
+            )
+          )}
+        </div>
       </div>
 
       {/* ✅ Category Dialog */}
@@ -915,11 +776,11 @@ export default function ManageExtraServices() {
         <DialogContent className="ui-dialog-surface w-[95vw] rounded-lg shadow-xl sm:max-w-[425px]">
           {actionError && <p role="alert" className="text-sm text-red-300">{actionError}</p>}
           <DialogHeader>
-            <DialogTitle className="ui-dialog-title flex items-center gap-2 text-lg font-semibold tracking-wide">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-primary/35 bg-primary/10">
-                <FolderPlus className="h-4 w-4 text-primary" />
+            <DialogTitle className="ui-dialog-title flex items-center gap-2 font-semibold">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-muted/60">
+                <FolderPlus className="h-4 w-4 text-muted-foreground" />
               </span>
-              New Category
+              New category
             </DialogTitle>
             <DialogDescription className="ui-dialog-subtle text-sm">
               Enter a name and description for your new category.
@@ -927,7 +788,7 @@ export default function ManageExtraServices() {
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wider text-foreground">Name *</label>
+              <label className="text-xs font-medium text-foreground">Name *</label>
               <Input
                 value={categoryForm.name}
                 onChange={e => setCategoryForm({ ...categoryForm, name: e.target.value })}
@@ -937,7 +798,7 @@ export default function ManageExtraServices() {
               />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wider text-foreground">Description</label>
+              <label className="text-xs font-medium text-foreground">Description</label>
               <Input
                 value={categoryForm.description}
                 onChange={e => setCategoryForm({ ...categoryForm, description: e.target.value })}
@@ -956,7 +817,7 @@ export default function ManageExtraServices() {
               disabled={categoryLoading || !categoryForm.name.trim()}
               className={`${primaryButtonClass} flex-1`}
             >
-              {categoryLoading ? <><Loader2 className="icon-md animate-spin" /> Creating…</> : 'Create Category'}
+              {categoryLoading ? <><Loader2 className="icon-md animate-spin" /> Creating…</> : 'Create category'}
             </button>
           </DialogFooter>
         </DialogContent>
@@ -967,11 +828,11 @@ export default function ManageExtraServices() {
         <DialogContent className="ui-dialog-surface w-[95vw] rounded-lg shadow-xl sm:max-w-[500px]">
           {actionError && <p role="alert" className="text-sm text-red-300">{actionError}</p>}
           <DialogHeader>
-            <DialogTitle className="ui-dialog-title flex items-center gap-2 text-lg font-semibold tracking-wide">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-400/35 bg-emerald-500/10">
-                <Sparkles className="h-4 w-4 text-emerald-300" />
+            <DialogTitle className="ui-dialog-title flex items-center gap-2 font-semibold">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-muted/60">
+                <UtensilsCrossed className="h-4 w-4 text-muted-foreground" />
               </span>
-              New Menu Item
+              New menu item
             </DialogTitle>
             <DialogDescription className="ui-dialog-subtle text-sm">
               Add a new item to your category.
@@ -979,7 +840,7 @@ export default function ManageExtraServices() {
           </DialogHeader>
           <div className="space-y-4 py-2 max-h-[60vh] overflow-y-auto pr-1">
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wider text-foreground">Name *</label>
+              <label className="text-xs font-medium text-foreground">Name *</label>
               <Input
                 value={menuForm.name}
                 onChange={e => setMenuForm({ ...menuForm, name: e.target.value })}
@@ -989,7 +850,7 @@ export default function ManageExtraServices() {
               />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wider text-foreground">Description</label>
+              <label className="text-xs font-medium text-foreground">Description</label>
               <Textarea
                 value={menuForm.description}
                 onChange={e => setMenuForm({ ...menuForm, description: e.target.value })}
@@ -1000,7 +861,7 @@ export default function ManageExtraServices() {
               />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wider text-foreground">Price (₹) *</label>
+              <label className="text-xs font-medium text-foreground">Price (₹) *</label>
               <div className="relative">
                 <IndianRupee className="absolute left-3 top-1/2 -translate-y-1/2 icon-md text-muted-foreground" />
                 <Input
@@ -1017,7 +878,7 @@ export default function ManageExtraServices() {
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold uppercase tracking-wider text-foreground">Opening Stock</label>
+                <label className="text-xs font-medium text-foreground">Opening Stock</label>
                 <Input
                   type="number"
                   value={menuForm.stock_quantity}
@@ -1030,7 +891,7 @@ export default function ManageExtraServices() {
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold uppercase tracking-wider text-foreground">Unit</label>
+                <label className="text-xs font-medium text-foreground">Unit</label>
                 <Input
                   value={menuForm.stock_unit}
                   onChange={e => setMenuForm({ ...menuForm, stock_unit: e.target.value })}
@@ -1041,7 +902,7 @@ export default function ManageExtraServices() {
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold uppercase tracking-wider text-foreground">Low Stock Alert</label>
+                <label className="text-xs font-medium text-foreground">Low Stock Alert</label>
                 <Input
                   type="number"
                   value={menuForm.low_stock_threshold}
@@ -1055,7 +916,7 @@ export default function ManageExtraServices() {
               </div>
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wider text-foreground">Image (optional)</label>
+              <label className="text-xs font-medium text-foreground">Image (optional)</label>
               <Input
                 type="file"
                 accept="image/*"
@@ -1079,7 +940,7 @@ export default function ManageExtraServices() {
               disabled={menuLoading || !menuForm.name.trim() || !menuForm.price.trim()}
               className={`${primaryButtonClass} flex-1`}
             >
-              {menuLoading ? <><Loader2 className="icon-md animate-spin" /> Creating…</> : 'Create Item'}
+              {menuLoading ? <><Loader2 className="icon-md animate-spin" /> Creating…</> : 'Create item'}
             </button>
           </DialogFooter>
         </DialogContent>
@@ -1089,14 +950,14 @@ export default function ManageExtraServices() {
         <DialogContent className="ui-dialog-surface w-[95vw] rounded-lg shadow-xl sm:max-w-[430px]">
           {actionError && <p role="alert" className="text-sm text-red-300">{actionError}</p>}
           <DialogHeader>
-            <DialogTitle className="ui-dialog-title text-lg font-semibold tracking-wide">Update Inventory</DialogTitle>
+            <DialogTitle className="ui-dialog-title font-semibold">Update inventory</DialogTitle>
             <DialogDescription className="ui-dialog-subtle text-sm">
               {inventoryItemName || "Menu item"}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-1">
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wider text-foreground">Mode</label>
+              <label className="text-xs font-medium text-foreground">Mode</label>
               <Select value={inventoryMode} onValueChange={(value: "set" | "increment" | "decrement") => setInventoryMode(value)}>
                 <SelectTrigger className="ui-input-surface focus-visible:ring-primary/60">
                   <SelectValue />
@@ -1110,7 +971,7 @@ export default function ManageExtraServices() {
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold uppercase tracking-wider text-foreground">Quantity</label>
+                <label className="text-xs font-medium text-foreground">Quantity</label>
                 <Input
                   type="number"
                   min="0"
@@ -1122,7 +983,7 @@ export default function ManageExtraServices() {
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold uppercase tracking-wider text-foreground">Unit</label>
+                <label className="text-xs font-medium text-foreground">Unit</label>
                 <Input
                   value={inventoryUnit}
                   maxLength={32}
@@ -1132,7 +993,7 @@ export default function ManageExtraServices() {
               </div>
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wider text-foreground">Low Stock Alert</label>
+              <label className="text-xs font-medium text-foreground">Low Stock Alert</label>
               <Input
                 type="number"
                 min="0"
@@ -1154,6 +1015,6 @@ export default function ManageExtraServices() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </motion.div>
+    </>
   )
 }
