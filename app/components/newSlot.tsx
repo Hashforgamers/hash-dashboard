@@ -11,7 +11,7 @@ import { contiguousDeskSlots, coveringDeskSlots } from "@/lib/desk-time-range"
 import { StationFloorPicker, useDeskStations, useStationLayout, type PickerStation } from "./station-map/station-picker"
 import { applyLocalPositions, zoomKey } from "@/lib/station-map-storage"
 import { bookingWindowOf, istAt, ownSessionBusy, windowAvailability, type WindowBooking } from "@/lib/schedule-map"
-import { STATION_STATE_LABEL, buildStations, istClockOf } from "@/lib/station-map"
+import { STATION_STATE_LABEL, buildStations, isLiveState, istClockOf } from "@/lib/station-map"
 import { deskSubtotal, rateLabel, resolveSessionRate, useDeskCards } from "./desk-rate-card"
 import { useFlexQuote, useFlexSettings } from "./booking/flex-start-picker"
 import { istClock, istDate } from "@/lib/flex-booking"
@@ -1514,11 +1514,11 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         : known && available ? "Not confirmed yet: the booking service did not answer"
         : known && knownBooking ? `${knownState === "busy" ? "In session" : "Booked"} until ${showClock(istClockOf(knownBooking.end))}`
         : flexRow && !flexRow.available ? (flexRow.max_minutes_available > 0 && flexRow.next_busy_at ? `Busy from ${showClock(String(flexRow.next_busy_at).slice(11, 16))}` : "Busy for this time")
-        : liveToday && (st?.state === "busy" || st?.state === "ending") && st.end ? `In session until ${showClock(istClockOf(st.end))}`
+        : liveToday && st && isLiveState(st.state) && st.end ? `In session until ${showClock(istClockOf(st.end))}`
         : "Booked for this time"
       const caption = !stationSource ? STATION_STATE_LABEL[st?.state || "free"]
         : known && available ? "Free (unconfirmed)"
-        : liveToday && (st?.state === "busy" || st?.state === "ending") && st.end ? `Till ${showClock(istClockOf(st.end))}`
+        : liveToday && st && isLiveState(st.state) && st.end ? `Till ${showClock(istClockOf(st.end))}`
         : st?.state === "offline" ? "Offline" : "Booked"
       return {
         id, code: st?.code || flexRow?.name || deskStations.rows.find(row => row.id === id)?.name || `#${id}`,

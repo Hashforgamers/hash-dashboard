@@ -2,7 +2,7 @@
 import { forwardRef } from "react"
 import { cn } from "@/lib/utils"
 import { resolveConsoleIcon } from "../console-catalog"
-import { STATION_STATE_LABEL, type StationState } from "@/lib/station-map"
+import { STATION_STATE_LABEL, isLiveState, type StationState } from "@/lib/station-map"
 
 // Floor map grid, shared by Gaming Stations > Map and the New session picker
 // so both draw the cafe exactly the same way.
@@ -10,6 +10,8 @@ export const MAP_CELL_W = 108
 export const MAP_CELL_H = 88
 export const MAP_GAP = 10
 export const MAP_COLUMNS = 10
+/** Pixels a label-only top row gives back (the label needs ~34px of its 88px row). */
+export const LABEL_ROW_TRIM = MAP_CELL_H - 34
 export const mapCellPos = (cell: { x: number; y: number }) => ({ left: cell.x * (MAP_CELL_W + MAP_GAP), top: cell.y * (MAP_CELL_H + MAP_GAP) })
 
 /**
@@ -21,7 +23,7 @@ export function readableFit(width: number, height: number, canvasW: number, canv
   if (!(width > 0) || !(canvasW > 0)) return 1
   const byWidth = width / canvasW
   const byHeight = height > 0 && canvasH > 0 ? height / canvasH : byWidth
-  const scale = Math.min(byWidth, Math.max(byHeight, READABLE_MIN), 1.4)
+  const scale = Math.min(byWidth, Math.max(byHeight, READABLE_MIN), 1.6)
   return Math.max(READABLE_MIN, Number(scale.toFixed(2)))
 }
 
@@ -32,6 +34,7 @@ export const STATE_STYLE: Record<StationState, { tile: string; dot: string; bar:
   free: { tile: "border-emerald-500/35 hover:border-emerald-400/70", dot: "bg-emerald-400", bar: "bg-emerald-400", text: "text-emerald-300" },
   busy: { tile: "border-primary/45 bg-primary/[0.07] hover:border-primary/80", dot: "bg-primary", bar: "bg-primary", text: "text-primary" },
   ending: { tile: "border-amber-400/60 bg-amber-500/[0.08] hover:border-amber-300", dot: "bg-amber-400", bar: "bg-amber-400", text: "text-amber-300" },
+  overtime: { tile: "border-red-500/60 bg-red-500/[0.09] hover:border-red-400", dot: "bg-red-400", bar: "bg-red-400", text: "text-red-300" },
   booked: { tile: "station-booked-tile", dot: "station-booked-dot", bar: "station-booked-dot", text: "station-booked-text" },
   offline: { tile: "border-dashed border-border bg-muted/20 opacity-60", dot: "bg-muted-foreground/60", bar: "bg-muted-foreground", text: "text-muted-foreground" },
 }
@@ -47,7 +50,8 @@ type TileProps = {
   consoleType: string
   state: StationState
   progress?: number
-  caption?: string // amount due / paid, or "Next 4:30 PM"
+  caption?: string // status line: "49:12 left", "Booked · 20m"
+  footnote?: { text: string; tone?: string } | null // bottom row inside the tile: "₹100 due", "Paid", "Next 6:05 PM"
   selected?: boolean
   disabled?: boolean
   size?: "md" | "sm"
@@ -56,12 +60,12 @@ type TileProps = {
 
 /** Compact station tile: big short code, console icon, status accent, time-used bar. */
 export const StationTile = forwardRef<HTMLButtonElement, TileProps>(function StationTile(
-  { code, title, icon, consoleType, state, progress = 0, caption, selected, disabled, size = "md", dragging, className, ...rest },
+  { code, title, icon, consoleType, state, progress = 0, caption, footnote, selected, disabled, size = "md", dragging, className, ...rest },
   ref,
 ) {
   const Icon = resolveConsoleIcon(icon, consoleType)
   const style = STATE_STYLE[state]
-  const live = state === "busy" || state === "ending"
+  const live = isLiveState(state)
   const small = size === "sm"
   return (
     <button
@@ -75,7 +79,7 @@ export const StationTile = forwardRef<HTMLButtonElement, TileProps>(function Sta
       className={cn(
         "group relative flex w-full flex-col justify-between overflow-hidden rounded-lg border bg-card text-left transition-[border-color,box-shadow,transform,background-color] duration-150",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-        small ? "h-[58px] px-2 pb-1.5 pt-1.5" : "h-[68px] px-2.5 pb-2 pt-2",
+        small ? "h-[58px] px-2 pb-1.5 pt-1.5" : "h-full min-h-[68px] px-2.5 pb-2.5 pt-2.5",
         style.tile,
         selected && "border-primary bg-primary/15 ring-2 ring-primary/50",
         disabled && "cursor-not-allowed opacity-45 hover:border-border",
@@ -85,15 +89,20 @@ export const StationTile = forwardRef<HTMLButtonElement, TileProps>(function Sta
       {...rest}
     >
       <span className="flex items-start justify-between gap-1">
-        <span className={cn("font-semibold leading-none tracking-tight text-foreground tabular-nums", small ? "text-[13px]" : "text-base")}>{code}</span>
+        <span className={cn("font-semibold leading-none tracking-tight text-foreground tabular-nums", small ? "t-meta" : "text-base")}>{code}</span>
         <Icon aria-hidden className={cn("shrink-0 text-muted-foreground", small ? "h-3.5 w-3.5" : "h-4 w-4")} />
       </span>
       <span className="flex min-w-0 items-center gap-1.5">
         <StateDot state={state} className={cn(live && "animate-pulse", small && "h-1.5 w-1.5")} />
-        <span className={cn("truncate text-muted-foreground", small ? "text-[10px]" : "text-[11px]")}>
+        <span className={cn("truncate", state === "overtime" ? "font-medium text-red-300" : "text-muted-foreground", small ? "t-caption" : "t-meta")}>
           {caption ?? STATION_STATE_LABEL[state]}
         </span>
       </span>
+      {!small && (
+        <span className={cn("block min-h-[16px] truncate t-meta font-medium tabular-nums", footnote?.tone || "text-muted-foreground")}>
+          {footnote?.text || "\u00a0"}
+        </span>
+      )}
       {live && (
         <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] bg-foreground/5">
           <span className={cn("block h-full transition-[width] duration-1000", style.bar)} style={{ width: `${Math.round(progress * 100)}%` }} />

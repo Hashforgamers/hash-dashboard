@@ -15,6 +15,7 @@ import { useDashboardData } from "../context/DashboardDataContext"
 import { GamerProfileHost } from "../components/gamer-profile-host"
 import { TopBar } from "../components/shell/top-bar"
 import { StatusBar } from "../components/shell/status-bar"
+import { availabilitySummary, buildStations, stationBarVisible } from "@/lib/station-map"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { useIsMobile } from "@/components/ui/use-mobile"
 import { normalizeConsoleSlug, resolveConsoleColor, resolveConsoleIcon } from "../components/console-catalog"
@@ -38,7 +39,7 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
   const { is24h } = useTimeFormat()
   const { isLocked, status: subscriptionStatus, loading: subscriptionLoading, refreshStatus } = useSubscription()
   const { isConnected } = useSocket()
-  const { vendorId, consoles, consolesLoading, refreshLanding, refreshConsoles } = useDashboardData()
+  const { vendorId, consoles, consolesLoading, landingData, refreshLanding, refreshConsoles } = useDashboardData()
   const hasAccess = activeStaff ? canAccessPath(pathname, activeStaff.permissions) : true
   const subscriptionExempt = ["/subscription", "/select-cafe"]
   const featurePaths: Record<string,string> = {"/console-pricing":"pricing","/cafe-wallet":"cafe_wallet","/pass":"passes","/manage-extraservice":"food","/transaction":"analytics","/know-your-gamers":"analytics","/tournaments":"tournaments","/employee-access":"staff"}
@@ -61,26 +62,21 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
   }, [vendorId, showGlobalRibbon, refreshConsoles])
 
   const platforms = useMemo(() => {
-    const source = Array.isArray(consoles) ? consoles : []
+    // Same count as the floor maps: overtime is in use (lib/station-map availabilitySummary).
+    const stations = buildStations(Array.isArray(consoles) ? consoles : [], landingData, Date.now())
     const grouped = new Map<
       string,
       { total: number; used: number; displayName?: string }
     >()
-
-    source.forEach((item: any) => {
-      const slug = normalizeConsoleSlug(item?.type || item?.console_type || item?.console_slug || item?.game_name)
-      if (!slug) return
+    for (const t of availabilitySummary(stations).types) {
+      const slug = normalizeConsoleSlug(t.type)
+      if (!slug) continue
       const current = grouped.get(slug) || { total: 0, used: 0, displayName: undefined }
-      current.total += 1
-      if (item?.status === false) current.used += 1
-      current.displayName =
-        current.displayName ||
-        item?.console_display_name ||
-        item?.consoleTypeName ||
-        item?.console_name ||
-        item?.type
+      current.total += t.total
+      current.used += t.inUse
+      current.displayName = current.displayName || t.name
       grouped.set(slug, current)
-    })
+    }
 
     const preferredOrder = ["pc", "playstation", "xbox", "vr_headset", "private_room", "vip_room", "bootcamp_room"]
     const allTypes = Array.from(grouped.keys())
@@ -105,7 +101,7 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
         used: counts.used,
       }
     })
-  }, [consoles])
+  }, [consoles, landingData])
 
   const handleManualRefresh = useCallback(async () => {
     if (isManualRefreshing) return
@@ -290,7 +286,7 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
           </main>
           <GamerProfileHost />
 
-          {showGlobalRibbon && <StatusBar platforms={platforms} loading={consolesLoading} />}
+          {showGlobalRibbon && stationBarVisible(pathname) && <StatusBar platforms={platforms} loading={consolesLoading} />}
       </div>
     </div>
     </TooltipProvider>
