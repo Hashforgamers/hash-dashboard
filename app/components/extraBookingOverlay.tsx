@@ -3,7 +3,7 @@ import { cafeCall, rupees } from "@/lib/cafe-api";
 import { creditAuthHeaders } from "@/lib/credit-auth";
 import { AnimatePresence, motion } from "framer-motion";
 import { IndianRupee, CreditCard, Smartphone, X, CheckCircle, Loader2, Wallet, QrCode, Info } from "lucide-react";
-import { billFormatter, collectLabel, sessionStrip } from "@/lib/end-session-bill";
+import { billFormatter, chargeUnmetered, collectLabel, kioskDueWithUnmetered, sessionStrip } from "@/lib/end-session-bill";
 import { useState, useEffect, useRef } from "react";
 import { BOOKING_URL } from "@/src/config/env";
 import CreditAccountModal, { type MonthlyCreditAccountSummary } from "./credit-account-modal";
@@ -166,8 +166,9 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const meteredByKiosk = Boolean(runtimeId);
   const [runtimeBill, setRuntimeBill] = useState<RuntimeBill | null>(null);
   // Staff confirmed the gamer kept playing while the PC kiosk was not reporting.
-  const [countOffline, setCountOffline] = useState(false);
-  useEffect(() => { if (!showOverlay) setCountOffline(false) }, [showOverlay]);
+  // Unreported play is charged by default; staff can switch it off for this checkout.
+  const [skipOffline, setSkipOffline] = useState(false);
+  useEffect(() => { if (!showOverlay) setSkipOffline(false) }, [showOverlay]);
   const [runtimeError, setRuntimeError] = useState("");
   const runtimeLock = useRef(false);
   // A closed session left only its bill: no running clock and no PC to free.
@@ -831,7 +832,8 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const parsedWaiveOff = (parseFloat(waiveOffAmount) || 0) + pendingReduction;
   const dueBeforeWaive = computedExtraAmount + pendingMealsAmount + historicalPendingExtraAmount + pendingBaseAmount;
   const offlinePlay = meteredByKiosk && runtimeBill && !runtimeBill.ended_at ? runtimeBill.offline_overtime || null : null;
-  const kioskDuePaise = meteredByKiosk ? Number(runtimeBill?.billing.amount_due_paise || 0) + (countOffline && offlinePlay ? Number(offlinePlay.extra_paise || 0) : 0) : 0;
+  const countOffline = chargeUnmetered(offlinePlay, skipOffline);
+  const kioskDuePaise = meteredByKiosk ? kioskDueWithUnmetered(Number(runtimeBill?.billing.amount_due_paise || 0), offlinePlay, countOffline) : 0;
   const kioskDue = kioskDuePaise / 100;
   // PC time joins the booking bill when a discount is given (so it can cover the
   // PC time too) or when credit / UPI QR collects it. Otherwise it is paid directly.
@@ -1009,7 +1011,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                           <span>PC stopped reporting at {showClock(utcClock(offlinePlay.last_seen_at))} — {durationLabel(Math.round(offlinePlay.unmetered_seconds / 60))} unmetered</span>
                         </span>
                         <button type="button" role="switch" aria-checked={countOffline} aria-label="Charge unmetered time" disabled={loading || !!upiQr}
-                          onClick={() => setCountOffline((v) => !v)} className="flex shrink-0 items-center gap-2 text-foreground disabled:opacity-50">
+                          onClick={() => setSkipOffline(countOffline)} className="flex shrink-0 items-center gap-2 text-foreground disabled:opacity-50">
                           Charge it
                           <span className={`relative h-4 w-7 rounded-full transition-colors ${countOffline ? "bg-primary" : "bg-muted"}`}>
                             <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${countOffline ? "left-3.5" : "left-0.5"}`} />
