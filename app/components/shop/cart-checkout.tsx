@@ -1,11 +1,13 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { CheckCircle2, Loader2, Lock, MapPin, Package, ShoppingCart, Trash2 } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { Check, CheckCircle2, Info, Loader2, Lock, MapPin, Minus, Package, Pencil, Plus, ShoppingCart, Store, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { cn } from "@/lib/utils"
 import { shopCall } from "@/lib/shop/client"
 import { addressFromBuyer, type ShopAddress, type ShopCart } from "@/lib/shop/shape"
+import { addressLines, addressReady, deliveryLabel, payButton, validateAddress, type AddressErrors, type PayStep } from "@/lib/shop/checkout-state"
 import { loadRazorpayScript } from "@/lib/razorpay"
 import { rupees } from "./shop-utils"
 
@@ -43,14 +45,19 @@ type Props = {
   onOrdered: (orderId: string) => void
 }
 
+const STEPS: { key: PayStep; label: string }[] = [{ key: "cart", label: "Cart" }, { key: "address", label: "Address" }, { key: "pay", label: "Pay" }]
+
 export function CartCheckout({ cart, cartId, onCart, onBrowse, onOrdered }: Props) {
   const [address, setAddress] = useState<ShopAddress>(EMPTY)
   const [email, setEmail] = useState("")
   const [prefilled, setPrefilled] = useState(false)
-  const [prepared, setPrepared] = useState<{ payer: string; amount: number; vendorName: string } | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [errors, setErrors] = useState<AddressErrors>({})
   const [busy, setBusy] = useState("")
   const [error, setError] = useState("")
   const [placed, setPlaced] = useState<{ orderId: string; displayId: string | number } | null>(null)
+  const [flash, setFlash] = useState(false)
+  const addressCard = useRef<HTMLDivElement>(null)
 
   // Start from the address already on the cart, else the cafe's own profile.
   useEffect(() => {
@@ -59,14 +66,18 @@ export function CartCheckout({ cart, cartId, onCart, onBrowse, onOrdered }: Prop
     if (cart?.shippingAddress?.address_1) {
       setAddress({ ...EMPTY, ...cart.shippingAddress })
       if (cart.email) setEmail(cart.email)
+      if (!cart.hasShippingMethod) setEditing(true)
       return
     }
+    setEditing(true)
     shopCall<{ buyer: any }>("buyer").then(({ buyer }) => {
       if (!buyer) return
       setAddress((a) => (a.address_1 ? a : addressFromBuyer(buyer)))
       setEmail((e) => e || buyer.email || "")
     }).catch(() => undefined)
   }, [cart, prefilled])
+
+  useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(false), 1600); return () => clearTimeout(t) }, [flash])
 
   if (placed) {
     return (
@@ -82,23 +93,47 @@ export function CartCheckout({ cart, cartId, onCart, onBrowse, onOrdered }: Prop
     )
   }
 
-  if (cart === undefined) return <div className="dashboard-empty-state"><Loader2 className="h-5 w-5 animate-spin" />Loading cart…</div>
-  if (!cart || cart.items.length === 0) {
+  if (cart === undefined) {
     return (
-      <div className="dashboard-empty-state">
-        <ShoppingCart className="h-5 w-5" />Your cart is empty.
-        <Button variant="outline" size="sm" className="mt-2" onClick={onBrowse}>Browse products</Button>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]" aria-busy="true" aria-label="Loading cart">
+        <div className="space-y-4">
+          {[88, 220].map((h) => <div key={h} className="dashboard-module-card animate-pulse rounded-xl" style={{ height: h }} />)}
+        </div>
+        <div className="dashboard-module-card h-56 animate-pulse rounded-xl" />
       </div>
     )
+  }
+  if (!cart || cart.items.length === 0) {
+    return (
+      <div className="dashboard-module-card mx-auto flex max-w-md flex-col items-center gap-2 rounded-xl px-6 py-12 text-center">
+        <span className="grid h-12 w-12 place-items-center rounded-full bg-muted text-muted-foreground"><ShoppingCart className="h-5 w-5" /></span>
+        <p className="t-section-title text-foreground">Your cart is empty</p>
+        <p className="text-sm text-muted-foreground">Add gear for your cafe from the marketplace. You pay once per seller, delivered to your cafe.</p>
+        <Button size="sm" className="mt-2" onClick={onBrowse}>Browse products</Button>
+      </div>
+    )
+  }
+
+  const ready = addressReady(cart)
+  const itemBusy = busy.startsWith("item:")
+  const button = payButton({ cart, editing, busy: itemBusy ? "item" : (busy as "" | "prepare" | "pay" | "complete"), formatTotal: rupees })
+
+  const prepareWith = async (addr: ShopAddress, mail: string) => {
+    const data = await shopCall<{ cart: ShopCart; cartId: string; delivery: { payer: string; amount: number; vendorName: string } }>("checkout.prepare", { cartId, address: addr, email: mail })
+    onCart(data.cart, data.cartId)
   }
 
   const changeQty = async (itemId: string, quantity: number) => {
     setBusy(`item:${itemId}`)
     setError("")
-    setPrepared(null)
     try {
       const data = await shopCall<{ cart: ShopCart | null; cartId: string | null }>("cart.update", { cartId, itemId, quantity })
       onCart(data.cart, data.cartId)
+      // Delivery depends on the items: price it again for the saved address.
+      if (data.cart && data.cart.items.length && ready && !editing) {
+        try { await prepareWith({ ...EMPTY, ...(data.cart.shippingAddress || address) }, data.cart.email || email) }
+        catch (err: any) { setError(err.message); setEditing(true) }
+      }
     } catch (err: any) {
       setError(err.message)
     } finally {
@@ -106,14 +141,20 @@ export function CartCheckout({ cart, cartId, onCart, onBrowse, onOrdered }: Prop
     }
   }
 
-  const prepare = async (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault()
+    const found = validateAddress(address, email)
+    setErrors(found)
+    if (Object.keys(found).length) {
+      const first = Object.keys(found)[0]
+      addressCard.current?.querySelector<HTMLInputElement>(`[name="${first}"]`)?.focus()
+      return
+    }
     setError("")
     setBusy("prepare")
     try {
-      const data = await shopCall<{ cart: ShopCart; cartId: string; delivery: { payer: string; amount: number; vendorName: string } }>("checkout.prepare", { cartId, address, email })
-      onCart(data.cart, data.cartId)
-      setPrepared(data.delivery)
+      await prepareWith(address, email)
+      setEditing(false)
     } catch (err: any) {
       setError(err.message)
     } finally {
@@ -157,94 +198,166 @@ export function CartCheckout({ cart, cartId, onCart, onBrowse, onOrdered }: Prop
     }
   }
 
-  const set = (k: keyof ShopAddress) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    setPrepared(null)
-    setAddress({ ...address, [k]: e.target.value })
+  // A blocked Pay explains itself: take staff to the address card.
+  const goToAddress = () => {
+    if (!editing && !ready) setEditing(true)
+    addressCard.current?.scrollIntoView({ behavior: "smooth", block: "center" })
+    setFlash(true)
+    setTimeout(() => {
+      const empty = Array.from(addressCard.current?.querySelectorAll<HTMLInputElement>("input[name]") || []).find((i) => i.required && !i.value)
+      ;(empty || addressCard.current?.querySelector<HTMLInputElement>("input[name]"))?.focus({ preventScroll: true })
+    }, 250)
   }
-  const field = (label: string, k: keyof ShopAddress, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <label className="space-y-1 text-xs text-muted-foreground">
-      <span>{label}</span>
-      <Input value={address[k]} onChange={set(k)} className="dashboard-module-input h-9 text-sm" {...props} />
+  const onPayClick = () => {
+    if (button.enabled) void pay()
+    else if (button.reason === "address" || button.reason === "editing") goToAddress()
+  }
+
+  const set = (k: keyof ShopAddress) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    setAddress({ ...address, [k]: e.target.value })
+    if (errors[k]) setErrors({ ...errors, [k]: undefined })
+  }
+  const field = (label: string, k: keyof ShopAddress, props: React.InputHTMLAttributes<HTMLInputElement> = {}, className = "") => (
+    <label className={cn("space-y-1 text-xs text-muted-foreground", className)}>
+      <span className="block truncate">{label}{props.required ? "" : " (optional)"}</span>
+      <Input name={k} value={address[k]} onChange={set(k)} aria-invalid={!!errors[k]}
+        className={cn("dashboard-module-input h-9 text-sm", errors[k] && "border-red-500/60")} {...props} />
+      {errors[k] && <span className="block text-xs text-red-300">{errors[k]}</span>}
     </label>
   )
+  const stepIndex = STEPS.findIndex((s) => s.key === button.step)
+  const itemCount = cart.items.reduce((n, i) => n + i.quantity, 0)
 
   return (
-    <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
-      <div className="space-y-3">
-        <div className="dashboard-module-card rounded-lg p-3">
-          <ul className="divide-y divide-border">
-            {cart.items.map((item) => (
-              <li key={item.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
-                <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-muted">
-                  {item.thumbnail ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={item.thumbnail} alt="" className="h-full w-full object-cover" />
-                  ) : <div className="flex h-full items-center justify-center text-muted-foreground"><Package className="h-5 w-5" /></div>}
+    <div className="space-y-3">
+      <ol className="flex items-center gap-2 text-xs text-muted-foreground" aria-label="Checkout steps">
+        {STEPS.map((s, i) => (
+          <li key={s.key} className="flex items-center gap-2">
+            {i > 0 && <span className="h-px w-6 bg-border" aria-hidden />}
+            <span className={cn("inline-flex items-center gap-1.5", i <= stepIndex && "text-foreground", i === stepIndex && "font-semibold")}>
+              <span className={cn("grid h-4 w-4 place-items-center rounded-full text-[10px]", i < stepIndex ? "bg-emerald-500/20 text-emerald-300" : i === stepIndex ? "bg-primary/20 text-primary" : "bg-muted")}>
+                {i < stepIndex ? <Check className="h-2.5 w-2.5" /> : i + 1}
+              </span>{s.label}
+            </span>
+          </li>
+        ))}
+      </ol>
+
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="space-y-4">
+          <section className="dashboard-module-card rounded-xl p-4" aria-label="Items">
+            <header className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h2 className="t-section-title text-foreground">Items</h2>
+              <span className="text-xs text-muted-foreground">{itemCount} item{itemCount === 1 ? "" : "s"}</span>
+              <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Store className="h-3.5 w-3.5" />{cart.vendorName ? <>Sold by <span className="font-medium text-foreground">{cart.vendorName}</span> · </> : null}One seller per order
+              </span>
+            </header>
+            <ul className="divide-y divide-border">
+              {cart.items.map((item) => {
+                const rowBusy = busy === `item:${item.id}`
+                return (
+                  <li key={item.id} className="flex items-center gap-3 py-3 first:pt-1 last:pb-0">
+                    <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-muted">
+                      {item.thumbnail ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={item.thumbnail} alt="" className="h-full w-full object-cover" />
+                      ) : <div className="flex h-full items-center justify-center text-muted-foreground"><Package className="h-5 w-5" /></div>}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-foreground">{item.title}</p>
+                      <p className="truncate text-xs text-muted-foreground">{item.variantTitle ? `${item.variantTitle} · ` : ""}{rupees(item.unitPrice)} each</p>
+                    </div>
+                    <div className="flex h-8 items-center rounded-lg border border-border" role="group" aria-label={`Quantity of ${item.title}`}>
+                      <button type="button" aria-label="Decrease quantity" disabled={rowBusy || item.quantity <= 1} onClick={() => changeQty(item.id, item.quantity - 1)}
+                        className="grid h-full w-8 place-items-center text-muted-foreground hover:text-foreground disabled:opacity-40"><Minus className="h-3.5 w-3.5" /></button>
+                      <span className="w-7 text-center text-sm tabular-nums text-foreground" aria-live="polite">{rowBusy ? <Loader2 className="mx-auto h-3.5 w-3.5 animate-spin" /> : item.quantity}</span>
+                      <button type="button" aria-label="Increase quantity" disabled={rowBusy || item.quantity >= 99} onClick={() => changeQty(item.id, item.quantity + 1)}
+                        className="grid h-full w-8 place-items-center text-muted-foreground hover:text-foreground disabled:opacity-40"><Plus className="h-3.5 w-3.5" /></button>
+                    </div>
+                    <span className="hidden w-20 text-right text-sm font-semibold tabular-nums text-foreground sm:block">{rupees(item.total || item.unitPrice * item.quantity)}</span>
+                    <Button variant="ghost" size="icon-sm" aria-label={`Remove ${item.title}`} disabled={rowBusy} onClick={() => changeQty(item.id, 0)}>
+                      <Trash2 />
+                    </Button>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+
+          <section ref={addressCard} aria-label="Delivery address"
+            className={cn("dashboard-module-card scroll-mt-24 rounded-xl p-4 transition-shadow", flash && "ring-2 ring-primary/70 ring-offset-2 ring-offset-background")}>
+            <header className="mb-3 flex items-center gap-2">
+              <MapPin className="h-4 w-4 text-muted-foreground" />
+              <h2 className="t-section-title text-foreground">Delivery address</h2>
+              {ready && !editing && <span className="dash-chip rounded-full bg-emerald-500/15 text-emerald-300">Saved</span>}
+              {ready && !editing && (
+                <Button type="button" variant="ghost" size="sm" className="ml-auto h-8 gap-1.5" onClick={() => setEditing(true)}><Pencil className="h-3.5 w-3.5" />Change</Button>
+              )}
+            </header>
+            {ready && !editing && cart.shippingAddress ? (
+              <div className="rounded-lg border border-primary/40 bg-primary/5 px-3 py-2.5 text-sm">
+                {addressLines(cart.shippingAddress).map((line, i) => (
+                  <p key={i} className={i === 0 ? "font-medium text-foreground" : "text-muted-foreground"}>{line}</p>
+                ))}
+                {cart.email && <p className="text-muted-foreground">Receipt to {cart.email}</p>}
+              </div>
+            ) : (
+              <form onSubmit={save} noValidate className="space-y-3">
+                <div className="grid gap-x-3 gap-y-2.5 sm:grid-cols-12">
+                  {field("Receiver name", "first_name", { required: true, autoComplete: "given-name" }, "sm:col-span-4")}
+                  {field("Last name", "last_name", { autoComplete: "family-name" }, "sm:col-span-4")}
+                  {field("Phone", "phone", { required: true, inputMode: "tel", autoComplete: "tel" }, "sm:col-span-4")}
+                  {field("Address", "address_1", { required: true, autoComplete: "address-line1" }, "sm:col-span-8")}
+                  {field("Landmark / line 2", "address_2", { autoComplete: "address-line2" }, "sm:col-span-4")}
+                  {field("Cafe name", "company", { autoComplete: "organization" }, "sm:col-span-3")}
+                  {field("City", "city", { required: true, autoComplete: "address-level2" }, "sm:col-span-3")}
+                  {field("State", "province", { required: true, autoComplete: "address-level1" }, "sm:col-span-3")}
+                  {field("PIN code", "postal_code", { required: true, inputMode: "numeric", autoComplete: "postal-code" }, "sm:col-span-3")}
+                  <label className="space-y-1 text-xs text-muted-foreground sm:col-span-8">
+                    <span>Email for the receipt</span>
+                    <Input name="email" type="email" required value={email} aria-invalid={!!errors.email}
+                      onChange={(e) => { setEmail(e.target.value); if (errors.email) setErrors({ ...errors, email: undefined }) }}
+                      className={cn("dashboard-module-input h-9 text-sm", errors.email && "border-red-500/60")} autoComplete="email" />
+                    {errors.email && <span className="block text-xs text-red-300">{errors.email}</span>}
+                  </label>
+                  <div className="flex items-end gap-2 sm:col-span-4">
+                    {ready && <Button type="button" variant="ghost" className="h-9" onClick={() => { setEditing(false); setErrors({}); setAddress({ ...EMPTY, ...cart.shippingAddress }); setEmail(cart.email || email) }}>Cancel</Button>}
+                    <Button type="submit" className="h-9 flex-1" disabled={busy === "prepare"}>
+                      {busy === "prepare" && <Loader2 className="animate-spin" />}Save address
+                    </Button>
+                  </div>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-foreground">{item.title}</p>
-                  <p className="truncate text-xs text-muted-foreground">{item.variantTitle ? `${item.variantTitle} · ` : ""}{rupees(item.unitPrice)} each</p>
-                </div>
-                <select aria-label={`Quantity of ${item.title}`} value={item.quantity} disabled={busy === `item:${item.id}`}
-                  onChange={(e) => changeQty(item.id, Number(e.target.value))}
-                  className="dashboard-module-input h-8 rounded-lg border border-border bg-background px-2 text-sm">
-                  {Array.from({ length: Math.max(10, item.quantity) }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
-                </select>
-                <span className="hidden w-20 text-right text-sm font-semibold sm:block">{rupees(item.total || item.unitPrice * item.quantity)}</span>
-                <Button variant="ghost" size="icon-sm" aria-label={`Remove ${item.title}`} disabled={busy === `item:${item.id}`} onClick={() => changeQty(item.id, 0)}>
-                  {busy === `item:${item.id}` ? <Loader2 className="animate-spin" /> : <Trash2 />}
-                </Button>
-              </li>
-            ))}
-          </ul>
+              </form>
+            )}
+          </section>
         </div>
 
-        <form onSubmit={prepare} className="dashboard-module-card space-y-3 rounded-lg p-4">
-          <div className="flex items-center gap-2 text-sm font-semibold text-foreground"><MapPin className="h-4 w-4" />Deliver to</div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {field("Receiver name", "first_name", { required: true, autoComplete: "given-name" })}
-            {field("Last name", "last_name", { autoComplete: "family-name" })}
-            <div className="sm:col-span-2">{field("Cafe / company", "company", { autoComplete: "organization" })}</div>
-            <div className="sm:col-span-2">{field("Address", "address_1", { required: true, minLength: 4, autoComplete: "address-line1" })}</div>
-            <div className="sm:col-span-2">{field("Landmark / line 2", "address_2", { autoComplete: "address-line2" })}</div>
-            {field("City", "city", { required: true, autoComplete: "address-level2" })}
-            {field("State", "province", { required: true, autoComplete: "address-level1" })}
-            {field("PIN code", "postal_code", { required: true, inputMode: "numeric", pattern: "[1-9][0-9]{5}", autoComplete: "postal-code" })}
-            {field("Phone", "phone", { required: true, inputMode: "tel", pattern: "\\+?[0-9]{8,15}", autoComplete: "tel" })}
-            <label className="space-y-1 text-xs text-muted-foreground sm:col-span-2">
-              <span>Email for the receipt</span>
-              <Input type="email" required value={email} onChange={(e) => { setPrepared(null); setEmail(e.target.value) }} className="dashboard-module-input h-9 text-sm" autoComplete="email" />
-            </label>
+        <aside className="lg:sticky lg:top-4" aria-label="Order summary">
+          <div className="dashboard-module-card space-y-3 rounded-xl p-4">
+            <h2 className="t-section-title text-foreground">Order summary</h2>
+            <dl className="space-y-2 text-sm">
+              <div className="flex justify-between text-muted-foreground"><dt>Items ({itemCount})</dt><dd className="tabular-nums text-foreground">{rupees(cart.subtotal)}</dd></div>
+              {cart.discount > 0 && <div className="flex justify-between text-emerald-300"><dt>Discount</dt><dd className="tabular-nums">−{rupees(cart.discount)}</dd></div>}
+              <div className="flex justify-between text-muted-foreground">
+                <dt>Delivery</dt>
+                <dd className={cn("tabular-nums", ready ? "text-foreground" : "text-xs")}>{deliveryLabel(cart, rupees)}</dd>
+              </div>
+              {cart.tax > 0 && <div className="flex justify-between text-muted-foreground"><dt>Tax</dt><dd className="tabular-nums">{rupees(cart.tax)}</dd></div>}
+              <div className="flex items-baseline justify-between border-t border-border pt-2 font-semibold text-foreground"><dt>Total</dt><dd className="text-xl tabular-nums">{rupees(cart.total)}</dd></div>
+            </dl>
+            {error && <div role="alert" className="dashboard-error-banner text-sm">{error}</div>}
+            <Button className={cn("w-full", !button.enabled && "opacity-80")} size="lg" aria-disabled={!button.enabled}
+              disabled={button.reason === "busy" || button.reason === "repricing" || button.reason === "empty"} onClick={onPayClick}>
+              {button.reason === "busy" || button.reason === "repricing" ? <Loader2 className="animate-spin" /> : button.enabled ? <Lock /> : <MapPin />}
+              {button.label}
+            </Button>
+            <p className="flex gap-1.5 text-xs text-muted-foreground">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              Share the completion code from the order only after the delivery arrives.
+            </p>
           </div>
-          <Button type="submit" variant={prepared ? "outline" : "default"} className="w-full" disabled={busy === "prepare"}>
-            {busy === "prepare" && <Loader2 className="animate-spin" />}{prepared ? "Update address" : "Save address and get delivery price"}
-          </Button>
-        </form>
-      </div>
-
-      <div className="lg:sticky lg:top-0 lg:self-start">
-        <div className="dashboard-module-card space-y-3 rounded-lg p-4">
-          <p className="text-sm font-semibold text-foreground">Order total</p>
-          <div className="space-y-2 text-sm">
-            <div className="flex justify-between text-muted-foreground"><span>Items</span><span className="text-foreground">{rupees(cart.subtotal)}</span></div>
-            {cart.discount > 0 && <div className="flex justify-between text-emerald-300"><span>Discount</span><span>−{rupees(cart.discount)}</span></div>}
-            <div className="flex justify-between text-muted-foreground">
-              <span>Delivery</span>
-              <span className="text-foreground">{prepared ? (prepared.payer === "seller" ? "Free" : rupees(cart.shipping)) : "After address"}</span>
-            </div>
-            {cart.tax > 0 && <div className="flex justify-between text-muted-foreground"><span>Tax</span><span>{rupees(cart.tax)}</span></div>}
-            <div className="flex justify-between border-t border-border pt-2 text-base font-semibold text-foreground"><span>Total</span><span>{rupees(cart.total)}</span></div>
-          </div>
-          {error && <div role="alert" className="dashboard-error-banner text-sm">{error}</div>}
-          <Button className="w-full" size="lg" disabled={!prepared || busy === "pay" || busy === "complete"} onClick={pay}>
-            {busy === "pay" || busy === "complete" ? <Loader2 className="animate-spin" /> : <Lock />}
-            {busy === "complete" ? "Confirming payment" : `Pay ${rupees(cart.total)}`}
-          </Button>
-          <p className="text-xs text-muted-foreground">
-            {prepared ? `Sold and shipped by ${prepared.vendorName || "the seller"}. ` : "Save the delivery address to continue. "}
-            One seller per order. Share the completion code from the order only after it arrives.
-          </p>
-        </div>
+        </aside>
       </div>
     </div>
   )
