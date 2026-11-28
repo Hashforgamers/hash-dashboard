@@ -18,6 +18,7 @@ import { durationLabel, formatRupees } from "@/lib/desk-bill"
 import { StationMapView, focusStation, requestStationBooking } from "../station-map/station-map-view"
 import { CurrentSlots } from "../current-slot"
 import PayAtCafeRequests from "../pay-at-cafe-requests"
+import { requestTimeRange } from "@/lib/pay-at-cafe"
 
 type View = "map" | "list"
 const viewKey = (vendorId: number | null) => `hash.dashboard.overviewView.${vendorId || 0}`
@@ -149,7 +150,13 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
             ))}
           </RailCard>
 
-          <div id="overview-pay-at-cafe" className="shrink-0 rounded-xl transition-shadow"><PayAtCafeRequests vendorId={vendorId} onCount={setPayAtCafe} /></div>
+          <div id="overview-pay-at-cafe" className="shrink-0 rounded-xl transition-shadow"><PayAtCafeRequests vendorId={vendorId} onCount={setPayAtCafe}
+            onDetails={(row, label) => {
+              const booking = bookingWindowOf({ bookingId: row.bookingId, username: label.name, customer_phone: row.customer_phone || "",
+                customer_email: row.customer_email || undefined, date: row.date, time: requestTimeRange(row),
+                consoleId: row.assigned_console_ids?.[0] ?? null, game_id: row.game_id, status: "pending_acceptance", slot_price: row.total_amount })
+              if (booking) actions.details({ booking, code: label.station, name: "" })
+            }} /></div>
 
           <RailCard title="Coming up" count={soon.length} icon={CalendarClock} action={<button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={onOpenSchedule}>Schedule</button>}>
             {soon.length === 0 ? <Empty text="Nothing in the next 3 hours" /> : soon.map(b => {
