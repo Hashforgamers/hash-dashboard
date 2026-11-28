@@ -82,7 +82,7 @@ export function BookingSummary({ booking, code }: { booking: WindowBooking; code
       </div>
       <div className="shrink-0 text-right">
         <p className="text-xs tabular-nums text-foreground">{showClock(istClockOf(booking.start))} – {showClock(istClockOf(booking.end))}</p>
-        <p className="mt-0.5 flex items-center justify-end gap-1.5 text-[11px] text-muted-foreground">
+        <p className="mt-0.5 flex items-center justify-end gap-1.5 t-caption text-muted-foreground">
           {code ? <span className="rounded bg-muted px-1.5 py-px font-semibold text-foreground">{code}</span> : <span className="rounded bg-amber-500/15 px-1.5 py-px text-amber-300">No station yet</span>}
           {pay && <PayChip label={pay} />}
         </p>
@@ -94,7 +94,7 @@ export function BookingSummary({ booking, code }: { booking: WindowBooking; code
 export function PayChip({ label }: { label: string }) {
   if (label === "Payment unverified") return null
   const tone = label === "Paid" ? "bg-emerald-500/15 text-emerald-300" : label === "Payment due" || label.startsWith("Due") || label.startsWith("Pay later") ? "bg-amber-500/15 text-amber-300" : "bg-muted text-muted-foreground"
-  return <span className={cn("rounded px-1.5 py-px", tone)}>{label}</span>
+  return <span className={cn("dash-chip font-medium", tone)}>{label}</span>
 }
 
 type Details = {

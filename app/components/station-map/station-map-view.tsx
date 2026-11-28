@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { toast } from "sonner"
 import {
-  Check, Clock, Eye, LayoutGrid, Maximize2, Minus, Move, Phone, Play, Plus, Power, RotateCcw, Tag, Trash2, X,
+  AlertTriangle, Check, Clock, Eye, LayoutGrid, Maximize2, Minus, Move, Phone, Play, Plus, Power, RotateCcw, Tag, Trash2, X,
   UtensilsCrossed,
 } from "lucide-react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -15,7 +15,7 @@ import { useSocket } from "@/app/context/SocketContext"
 import { useTimeFormat } from "@/app/hooks/useTimeFormat"
 import { BOOK_CONSOLE_EVENT, type BookConsoleEventDetail } from "@/app/lib/cafe-shortcuts"
 import {
-  STATION_STATE_LABEL, buildStations, mergeZones, istClockOf, layoutStations, phoneTail, remainingLabel, stateCounts,
+  STATION_STATE_LABEL, availabilitySummary, buildStations, isLiveState, mergeZones, istClockOf, layoutStations, phoneTail, remainingLabel,
   type Cell, type Station, type StationState, type Zone,
 } from "@/lib/station-map"
 import { formatRupees } from "@/lib/desk-bill"
@@ -30,7 +30,7 @@ import {
 } from "@/lib/station-map-storage"
 import { putStationMap, useStationLayout, zonesForCells } from "./station-picker"
 import {
-  MAP_CELL_H as CELL_H, MAP_CELL_W as CELL_W, MAP_COLUMNS, MAP_GAP as GAP, STATE_STYLE, StateDot, StationTile, mapCellPos, readableFit,
+  LABEL_ROW_TRIM, MAP_CELL_H as CELL_H, MAP_CELL_W as CELL_W, MAP_COLUMNS, MAP_GAP as GAP, STATE_STYLE, StateDot, StationTile, mapCellPos, readableFit,
 } from "./station-tile"
 
 const ZOOM_MIN = 0.5
@@ -53,7 +53,9 @@ export function focusStation(stationId: number) {
   window.dispatchEvent(new CustomEvent(FOCUS_STATION_EVENT, { detail: { stationId } }))
 }
 
-export function StationMapView({ embedded = false, actions, placing = null, onPlace, onCancelPlace }: {
+export function StationMapView({ embedded = false, actions, placing = null, onPlace, onCancelPlace, onTypeChange }: {
+  /** The console type the map is showing, so "+ New session" opens on it. */
+  onTypeChange?: (type: { type: string; gameId: number | null }) => void
   /** Dashboard overview: no Arrange (that stays in Gaming Stations), own zoom memory. */
   embedded?: boolean
   actions?: React.ReactNode
@@ -184,7 +186,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
     stations.forEach(s => {
       const t = map.get(s.type) || { name: s.typeName, count: 0, live: 0, free: 0 }
       t.count += 1
-      if (s.state === "busy" || s.state === "ending") t.live += 1
+      if (isLiveState(s.state)) t.live += 1
       if (s.state === "free") t.free += 1
       map.set(s.type, t)
     })
@@ -195,14 +197,29 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
     : [...types].sort((a, b) => b.count - a.count)[0]?.type || ""
   const typeStations = useMemo(() => stations.filter(s => s.type === activeType), [stations, activeType])
   useEffect(() => setZoomType(activeType), [activeType])
+  const onTypeChangeRef = useRef(onTypeChange)
+  onTypeChangeRef.current = onTypeChange
+  useEffect(() => {
+    if (!activeType) return
+    onTypeChangeRef.current?.({ type: activeType, gameId: stationsRef.current.find(st => st.type === activeType)?.gameId ?? null })
+  }, [activeType])
   useEffect(() => {
     if (!placing) return
     const type = stationsRef.current.find(st => st.gameId === placing.booking.gameId)?.type
     if (type) setTypeFilter(type)
     setOpenId(null)
   }, [placing, setTypeFilter])
-  const counts = useMemo(() => stateCounts(typeStations), [typeStations])
-  const occupied = stations.filter(s => s.state === "busy" || s.state === "ending").length
+  const summary = useMemo(() => availabilitySummary(stations), [stations])
+  const typePresent = useMemo(() => availabilitySummary(typeStations).present, [typeStations])
+  // The attention pill briefly rings the overtime / ending-soon tiles (switching type when needed).
+  const [flash, setFlash] = useState(false)
+  const flashAttention = () => {
+    const first = stations.find(st => st.state === "overtime") || stations.find(st => st.state === "ending")
+    if (first && first.type !== activeType) setTypeFilter(first.type)
+    setFlash(true)
+    window.setTimeout(() => setFlash(false), 2400)
+  }
+  const occupied = stations.filter(s => isLiveState(s.state)).length
 
   const layout = useMemo(() => layoutStations(stations, DEFAULT_COLUMNS), [stations])
   const liveZones = useMemo(() => {
@@ -226,9 +243,11 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
     if (!Number.isFinite(minX)) return { x0: 0, y0: 0, cols: 1, rows: 1 }
     return { x0: minX, y0: minY, cols: maxX - minX, rows: maxY - minY }
   }, [cells, zones, arranging, typeCells])
-  const at = (cell: Cell) => mapCellPos({ x: cell.x - extent.x0, y: cell.y - extent.y0 })
+  // A label-only first row needs just the label's height, not a whole tile row.
+  const topTrim = !arranging && zones.some(z => z.y === extent.y0) && !typeCells.some(c => c.y === extent.y0) ? LABEL_ROW_TRIM : 0
+  const at = (cell: Cell) => { const p = mapCellPos({ x: cell.x - extent.x0, y: cell.y - extent.y0 }); return { left: p.left, top: p.top - topTrim } }
   const canvasW = extent.cols * (CELL_W + GAP) - GAP
-  const canvasH = extent.rows * (CELL_H + GAP) - GAP
+  const canvasH = extent.rows * (CELL_H + GAP) - GAP - topTrim
 
   const fit = useCallback(() => {
     const box = viewportRef.current
@@ -341,13 +360,13 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   }
 
   const tileCaption = (s: Station) => {
-    if (s.state === "busy" || s.state === "ending") return remainingLabel(s.remainingMs)
+    if (isLiveState(s.state)) return remainingLabel(s.remainingMs)
     if (s.state === "booked" && s.upcoming[0]) return `Booked · ${Math.max(1, Math.round((s.upcoming[0].start - now) / 60000))}m`
     return undefined
   }
   // Small line under the tile: money for live sessions, the next booking otherwise.
   const tileFootnote = (s: Station): { text: string; tone: string } | null => {
-    if (s.state === "busy" || s.state === "ending") {
+    if (isLiveState(s.state)) {
       return s.amountDue > 0 ? { text: `${formatRupees(s.amountDue)} due`, tone: "text-amber-300" } : { text: "Paid", tone: "text-emerald-400/80" }
     }
     const next = s.upcoming[0]
@@ -359,22 +378,40 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      {/* Summary + controls */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        {!embedded && <div className="flex items-baseline gap-2">
-          <span className="text-2xl font-semibold tabular-nums text-foreground">{occupied}<span className="text-muted-foreground">/{stations.length}</span></span>
-          <span className="text-sm text-muted-foreground">occupied</span>
-        </div>}
-        <div className="flex flex-wrap items-center gap-1.5" aria-label="Station status">
-          {LEGEND.map(state => (
-            <span key={state} className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs text-muted-foreground">
-              <StateDot state={state} />
-              {STATION_STATE_LABEL[state]}
-              <span className={cn("font-semibold tabular-nums", counts[state] ? STATE_STYLE[state].text : "text-muted-foreground")}>{counts[state]}</span>
-            </span>
-          ))}
-        </div>
-        <span className={cn("text-xs", isConnected ? "text-emerald-400" : "text-amber-400")}>{isConnected ? "Live" : "Syncing"}</span>
+      {/* Header: one summary, console tabs carry availability, an attention pill only when needed. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {!arranging && types.length > 1 && (
+          <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-border bg-muted/40 p-1" role="radiogroup" aria-label="Console type">
+            {summary.types.map(t => (
+              <button key={t.type} type="button" role="radio" aria-checked={activeType === t.type} onClick={() => { setTypeFilter(t.type); setOpenId(null) }}
+                title={`${t.name}: ${t.inUse} in use, ${t.free} free${t.offline ? `, ${t.offline} offline` : ""}`}
+                className={cn("inline-flex h-10 flex-col items-start justify-center rounded-lg px-3 text-left transition-colors",
+                  activeType === t.type ? "bg-card text-foreground shadow-sm ring-1 ring-inset ring-primary/40" : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground")}>
+                <span className="flex items-baseline gap-2 text-sm font-semibold leading-none">
+                  {t.name}
+                  <span className="text-xs font-normal tabular-nums text-muted-foreground">{t.free} free · {t.inUse} in use</span>
+                </span>
+                <span aria-hidden className="mt-1.5 flex h-1 w-full min-w-[72px] overflow-hidden rounded-full bg-muted">
+                  <span className="h-full bg-primary" style={{ width: `${(t.inUse / Math.max(1, t.total)) * 100}%` }} />
+                  <span className="h-full bg-emerald-400/70" style={{ width: `${(t.free / Math.max(1, t.total)) * 100}%` }} />
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+        {!embedded && !arranging && (
+          <span className="text-sm text-muted-foreground"><span className="font-semibold tabular-nums text-foreground">{summary.all.inUse}</span> of {summary.all.total} in use</span>
+        )}
+        {/* Overview lists these in Needs attention, so the pill is for Gaming Stations only. */}
+        {!embedded && !arranging && (summary.all.overtime > 0 || summary.all.ending > 0) && (
+          <button type="button" onClick={flashAttention}
+            title="Show these stations on the map"
+            className={cn("inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold",
+              summary.all.overtime > 0 ? "border-red-500/40 bg-red-500/10 text-red-300 hover:bg-red-500/20" : "border-amber-400/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20")}>
+            <AlertTriangle className="h-3.5 w-3.5" />
+            {[summary.all.overtime ? `${summary.all.overtime} overtime` : "", summary.all.ending ? `${summary.all.ending} ending soon` : ""].filter(Boolean).join(" · ")}
+          </button>
+        )}
         <div className="ml-auto flex items-center gap-2">
           {!arranging && actions}
           {!arranging && (
@@ -391,8 +428,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
         </div>
       </div>
 
-      {/* Filters / arrange toolbar */}
-      {arranging ? (
+      {arranging && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/[0.06] px-3 py-2">
           <Move className="h-4 w-4 text-primary" />
           <p className="text-sm text-foreground">Drag stations and labels onto the grid. Drop on a station to swap.</p>
@@ -402,20 +438,6 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
             <Button type="button" variant="ghost" size="sm" className="h-8" onClick={cancelArrange} disabled={saving}>Cancel</Button>
             <Button type="button" size="sm" className="h-8 gap-1.5" onClick={saveArrange} disabled={saving}><Check className="h-3.5 w-3.5" />{saving ? "Saving…" : "Save layout"}</Button>
           </div>
-        </div>
-      ) : types.length > 1 && (
-        <div className="inline-flex max-w-full flex-wrap items-center gap-1 self-start rounded-lg border border-border bg-muted/40 p-1" role="radiogroup" aria-label="Console type">
-          {types.map(t => (
-            <button key={t.type} type="button" role="radio" aria-checked={activeType === t.type} onClick={() => { setTypeFilter(t.type); setOpenId(null) }}
-              title={`${t.name}: ${t.live} in session, ${t.free} free of ${t.count}`}
-              className={cn("inline-flex h-8 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors",
-                activeType === t.type ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/40" : "text-muted-foreground hover:bg-white/[0.06] hover:text-foreground")}>
-              {t.name}
-              <span className="inline-flex items-center gap-1 text-xs tabular-nums opacity-80">
-                <StateDot state={t.live ? "busy" : "free"} className="h-1.5 w-1.5" />{t.live}/{t.count}
-              </span>
-            </button>
-          ))}
         </div>
       )}
 
@@ -473,7 +495,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
                       onDragStart={arranging ? e => { e.dataTransfer.effectAllowed = "move"; setDragging({ kind: "zone", id: index }) } : undefined}
                       onDragEnd={() => setDragging(null)}
                       onClick={arranging ? () => setEditingZone(index) : undefined}
-                      className={cn("flex w-full items-center gap-2 border-b border-border pb-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground",
+                      className={cn("flex w-full items-center gap-2 border-b border-border pb-1.5 t-label",
                         arranging && "cursor-grab rounded-md border border-dashed border-foreground/20 bg-card/80 px-2 py-1.5 hover:border-primary/60")}>
                       <Tag className="h-3 w-3 opacity-70" />{zone.label}
                     </span>
@@ -493,6 +515,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
                     state={s.state}
                     progress={s.progress}
                     caption={arranging ? s.typeName : tileCaption(s)}
+                    footnote={arranging ? null : tileFootnote(s)}
                     title={`${s.code} · ${s.fullName} · ${STATION_STATE_LABEL[s.state]}`}
                     selected={!arranging && openId === s.id}
                     dragging={dragging?.kind === "station" && dragging.id === s.id}
@@ -501,10 +524,10 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
                     onDragEnd={() => setDragging(null)}
                     onDragOver={arranging ? e => e.preventDefault() : undefined}
                     onDrop={arranging ? e => { e.preventDefault(); dropOn(cell) } : undefined}
-                    className={cn(arranging && "cursor-grab active:cursor-grabbing")}
+                    className={cn(arranging && "cursor-grab active:cursor-grabbing",
+                      flash && (s.state === "overtime" || s.state === "ending") && "ring-[3px] ring-offset-2 ring-offset-background " + (s.state === "overtime" ? "ring-red-400" : "ring-amber-300"))}
                   />
                 )
-                const note = arranging ? null : tileFootnote(s)
                 const drop = placing && !arranging ? dropValidity(placing.booking, s, now, ms => showClock(istClockOf(ms))) : null
                 if (drop) {
                   return (
@@ -514,7 +537,6 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
                       onDragOver={e => { if (drop.enabled) { e.preventDefault(); e.dataTransfer.dropEffect = "copy" } }}
                       onDrop={e => { e.preventDefault(); if (drop.enabled) onPlace?.(s) }}
                       onClickCapture={e => { e.preventDefault(); e.stopPropagation(); if (drop.enabled) onPlace?.(s); else toast.info(drop.reason) }}>
-                      {note && <p className={cn("absolute inset-x-0.5 bottom-0 truncate text-[11px] leading-4 tabular-nums", note.tone)}>{note.text}</p>}
                       {tile}
                     </div>
                   )
@@ -522,7 +544,6 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
                 return (
                   <div key={s.id} data-station-id={s.id} className={cn("absolute z-10 transition-[left,top,opacity] duration-200", dimmed && "pointer-events-none opacity-20")}
                     style={{ ...at(cell), width: CELL_W, height: CELL_H }}>
-                    {note && <p className={cn("absolute inset-x-0.5 bottom-0 truncate text-[11px] leading-4 tabular-nums", note.tone)}>{note.text}</p>}
                     {arranging ? tile : (
                       <Popover open={openId === s.id} onOpenChange={open => setOpenId(open ? s.id : null)}>
                         <PopoverTrigger asChild>{tile}</PopoverTrigger>
@@ -541,6 +562,15 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
           </div>
         )}
       </div>
+
+      {!arranging && typePresent.length > 0 && (
+        <div className="-mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 t-caption text-muted-foreground" aria-label="Legend">
+          {typePresent.map(state => (
+            <span key={state} className="inline-flex items-center gap-1.5"><StateDot state={state} />{STATION_STATE_LABEL[state]}</span>
+          ))}
+          <span className={cn("ml-auto", isConnected ? "text-emerald-400/80" : "text-amber-400")}>{isConnected ? "Live" : "Reconnecting…"}</span>
+        </div>
+      )}
 
       {mounted && createPortal(
         <ExtraBookingOverlay
@@ -582,11 +612,11 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onExtend
   onDetails: () => void
   onClose: () => void
 }) {
-  const live = s.state === "busy" || s.state === "ending"
+  const live = isLiveState(s.state)
   const overtime = live && s.remainingMs !== null && s.remainingMs < 0
   const tail = phoneTail(s.phone)
   const clock = (ms: number) => showClock(istClockOf(ms))
-  const label = "text-[11px] font-medium uppercase tracking-wider text-muted-foreground"
+  const label = "t-label"
   return (
     <div className="text-sm">
       <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
@@ -594,11 +624,11 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onExtend
           <div className="flex items-center gap-2">
             <span className="text-lg font-semibold leading-none text-foreground">{s.code}</span>
             {overtime ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-red-500/40 bg-red-500/10 px-2 py-0.5 text-[11px] font-semibold text-red-300">
-                <StateDot state="ending" className="h-1.5 w-1.5 !bg-red-400" />Overtime {remainingLabel(s.remainingMs).replace(" over", "")}
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-red-500/40 bg-red-500/10 px-2 py-0.5 t-caption font-semibold text-red-300">
+                <StateDot state="overtime" className="h-1.5 w-1.5" />Overtime {remainingLabel(s.remainingMs).replace(" over", "")}
               </span>
             ) : (
-              <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium", STATE_STYLE[s.state].tile.split(" hover:")[0], STATE_STYLE[s.state].text)}>
+              <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 t-caption font-medium", STATE_STYLE[s.state].tile.split(" hover:")[0], STATE_STYLE[s.state].text)}>
                 <StateDot state={s.state} className="h-1.5 w-1.5" />{STATION_STATE_LABEL[s.state]}
               </span>
             )}

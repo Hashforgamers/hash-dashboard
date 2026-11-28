@@ -6,7 +6,7 @@ import { BOOKING_URL, DASHBOARD_URL } from "@/src/config/env"
 import { creditAuthHeaders } from "@/lib/credit-auth"
 import { STATION_STATE_LABEL, layoutStations, mergeZones, normaliseLayout, type Station, type StationState, type Zone } from "@/lib/station-map"
 import { clearLocalLayout, readLocalLayout, readZoom, writeZoom, zoomKey, type LocalLayout } from "@/lib/station-map-storage"
-import { MAP_CELL_H, MAP_CELL_W, MAP_COLUMNS, MAP_GAP, StateDot, StationTile, mapCellPos, readableFit } from "./station-tile"
+import { LABEL_ROW_TRIM, MAP_CELL_H, MAP_CELL_W, MAP_COLUMNS, MAP_GAP, StateDot, StationTile, mapCellPos, readableFit } from "./station-tile"
 
 export type PickerStation = {
   id: number
@@ -26,7 +26,7 @@ export type PickerStation = {
 
 const ZOOM_MIN = 0.4
 const ZOOM_MAX = 1.6
-const LEGEND: StationState[] = ["free", "busy", "ending", "booked", "offline"]
+const LEGEND: StationState[] = ["free", "busy", "ending", "overtime", "booked", "offline"]
 
 export type StationMapBody = Omit<LocalLayout, "savedAt">
 
@@ -128,9 +128,10 @@ export function FloorCanvas<T extends FloorEntry>({
     if (!Number.isFinite(minX)) return { x0: 0, y0: 0, cols: 1, rows: 1 }
     return { x0: minX, y0: minY, cols: maxX - minX, rows: maxY - minY }
   }, [layout.cells, zones])
-  const pos = (cell: { x: number; y: number }) => mapCellPos({ x: cell.x - extent.x0, y: cell.y - extent.y0 })
+  const topTrim = zones.some(z => z.y === extent.y0) && !Array.from(layout.cells.values()).some(c => c.y === extent.y0) ? LABEL_ROW_TRIM : 0
+  const pos = (cell: { x: number; y: number }) => { const p = mapCellPos({ x: cell.x - extent.x0, y: cell.y - extent.y0 }); return { left: p.left, top: p.top - topTrim } }
   const canvasW = extent.cols * (MAP_CELL_W + MAP_GAP) - MAP_GAP
-  const canvasH = extent.rows * (MAP_CELL_H + MAP_GAP) - MAP_GAP
+  const canvasH = extent.rows * (MAP_CELL_H + MAP_GAP) - MAP_GAP - topTrim
 
   const viewportRef = useRef<HTMLDivElement>(null)
   const [zoom, setZoomState] = useState(() => readZoom(zoomStorageKey, ZOOM_MIN, ZOOM_MAX) ?? 1)
@@ -187,7 +188,7 @@ export function FloorCanvas<T extends FloorEntry>({
               {zones.map((zone, index) => (
                 <div key={`zone-${index}`} className="pointer-events-none absolute z-0 flex items-end pb-1"
                   style={{ ...pos(zone), width: zone.w * (MAP_CELL_W + MAP_GAP) - MAP_GAP, height: MAP_CELL_H }}>
-                  <span className="flex w-full items-center gap-2 border-b border-border pb-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  <span className="flex w-full items-center gap-2 border-b border-border pb-1.5 t-label">
                     <Tag className="h-3 w-3 opacity-70" />{zone.label}
                   </span>
                 </div>
@@ -219,17 +220,14 @@ export function SelectedBadge() {
 }
 export const SELECTED_TILE = "border-primary ring-[3px] ring-primary/70 shadow-[0_0_0_6px_hsl(var(--primary)/0.12)]"
 
-export function StateLegend({ extra }: { extra?: React.ReactNode }) {
+/** Subtle legend: only the states on screen, dots + labels, no numbers. */
+export function StateLegend({ states, extra, selected = true }: { states?: StationState[]; extra?: React.ReactNode; selected?: boolean }) {
   return (
-    <div className="flex flex-wrap items-center gap-1.5" aria-label="Legend">
-      {LEGEND.map(state => (
-        <span key={state} className="inline-flex h-6 items-center gap-1.5 rounded-md border border-border bg-card px-2 text-[11px] text-muted-foreground">
-          <StateDot state={state} />{STATION_STATE_LABEL[state]}
-        </span>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 t-caption text-muted-foreground" aria-label="Legend">
+      {(states || LEGEND).map(state => (
+        <span key={state} className="inline-flex items-center gap-1.5"><StateDot state={state} />{STATION_STATE_LABEL[state]}</span>
       ))}
-      <span className="inline-flex h-6 items-center gap-1.5 rounded-md border border-primary/50 bg-primary/10 px-2 text-[11px] text-primary">
-        <Check className="h-3 w-3" />Selected
-      </span>
+      {selected && <span className="inline-flex items-center gap-1.5 text-primary"><Check className="h-3 w-3" />Selected</span>}
       {extra}
     </div>
   )
@@ -289,7 +287,7 @@ export function StationFloorPicker({
         {need > 1 && canPick && !auto && <span className="text-sm tabular-nums text-muted-foreground">{selected.length}/{need} picked</span>}
       </>}
       note={note ? <p className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">{note}</p> : null}
-      legend={<StateLegend />}
+      legend={<StateLegend states={LEGEND.filter(state => entries.some(e => (canPick && e.available ? "free" : e.state) === state))} />}
       renderTile={pick => {
         const live = floorById.get(pick.id)
         const chosen = canPick && !auto && selected.includes(pick.id)
@@ -307,10 +305,10 @@ export function StationFloorPicker({
             selected={chosen}
             disabled={disabled || !clickable}
             onClick={() => onToggle(pick.id)}
+            footnote={canPick && !pick.available && !String(pick.caption || "").startsWith("Till") ? { text: pick.reason } : null}
             className={cn(chosen && SELECTED_TILE)}
           />
           {chosen && <SelectedBadge />}
-          {canPick && !pick.available && <p className="absolute inset-x-0.5 bottom-0 truncate text-[11px] leading-4 text-muted-foreground">{pick.reason}</p>}
         </>
       }}
     />

@@ -5,6 +5,10 @@
 import type { Station } from "./station-map"
 
 const IST_OFFSET_MS = 330 * 60 * 1000
+// Same rule as lib/station-map isLiveState (kept local: this module has no runtime imports).
+const isLiveState = (state: unknown) => state === "busy" || state === "ending" || state === "overtime"
+// A session past its end may still be running: hold its station this long ahead.
+const OVERTIME_HOLD_MS = 30 * 60 * 1000
 const MINUTE = 60_000
 
 export type WindowState = "free" | "booked" | "busy" | "offline" | "past"
@@ -119,10 +123,10 @@ export function windowAvailability(
   for (const s of stations) {
     if (past) { result.set(s.id, { id: s.id, state: "past", booking: null, freeFrom: null }); continue }
     if (s.state === "offline") { result.set(s.id, { id: s.id, state: "offline", booking: null, freeFrom: null }); continue }
-    const live = (s.state === "busy" || s.state === "ending") && s.end !== null && s.end > window.start
+    const live = isLiveState(s.state) && (s.state === "overtime" ? window.start < now + OVERTIME_HOLD_MS : s.end !== null && s.end > window.start)
     if (live) {
       result.set(s.id, {
-        id: s.id, state: "busy", freeFrom: s.end,
+        id: s.id, state: "busy", freeFrom: s.state === "overtime" ? null : s.end,
         booking: { bookingId: s.bookingId, name: s.player || "Guest", phone: s.phone, start: s.start ?? now, end: s.end as number, stationId: s.id, gameId: s.gameId, status: "current" },
       })
       continue
@@ -206,7 +210,7 @@ export type OverviewKpis = {
 }
 
 export function overviewKpis(stations: Pick<Station, "state" | "remainingMs" | "amountDue">[], upcoming: WindowBooking[], now: number): OverviewKpis {
-  const live = stations.filter(s => s.state === "busy" || s.state === "ending")
+  const live = stations.filter(s => isLiveState(s.state))
   return {
     total: stations.length,
     occupied: live.length,
@@ -225,7 +229,7 @@ export type AttentionItem = { stationId: number; kind: "overtime" | "ending" | "
 export function needsAttention(stations: Pick<Station, "id" | "code" | "state" | "player" | "remainingMs" | "amountDue">[]): AttentionItem[] {
   const items: AttentionItem[] = []
   for (const s of stations) {
-    if (s.state !== "busy" && s.state !== "ending") continue
+    if (!isLiveState(s.state)) continue
     const base = { stationId: s.id, code: s.code, player: s.player || "Guest", remainingMs: s.remainingMs, amountDue: s.amountDue }
     if (s.remainingMs !== null && s.remainingMs < 0) items.push({ ...base, kind: "overtime" })
     else if (s.remainingMs !== null && s.remainingMs <= 10 * MINUTE) items.push({ ...base, kind: "ending" })
@@ -348,7 +352,7 @@ export function dropValidity(
 ): ActionRule {
   if (b.gameId && st.gameId && b.gameId !== st.gameId) return no(`${st.code} is a different console type`)
   if (st.state === "offline") return no(`${st.code} is offline`)
-  if (st.state === "busy" || st.state === "ending") return no(`${st.code} is in use`)
+  if (isLiveState(st.state)) return no(`${st.code} is in use`)
   const next = st.upcoming?.[0]
   if (st.state === "booked" && next && next.bookingId !== b.bookingId) return no(`${st.code} is booked from ${clock(next.start)}`)
   const rules = upcomingActions(b, now, clock)

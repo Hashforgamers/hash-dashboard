@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { useDashboardData } from "@/app/context/DashboardDataContext"
 import { useTimeFormat } from "@/app/hooks/useTimeFormat"
 import { useSocket } from "@/app/context/SocketContext"
-import { buildStations, istClockOf, phoneTail, type Station } from "@/lib/station-map"
+import { buildStations, isLiveState, istClockOf, phoneTail, type Station } from "@/lib/station-map"
 import { applyLocalPositions, zoomKey } from "@/lib/station-map-storage"
 import {
   bookingWindowOf, extensionStart, gapStartAt, liveActions, hourlyDensity, istAt, istDayOf, istMinutesOf, slotCapacityFor, stationDayBlocks, windowAvailability,
@@ -153,7 +153,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
   const blocks = useMemo(() => {
     if (!station) return []
     const list = stationDayBlocks(bookings, station.id, day)
-    if ((station.state === "busy" || station.state === "ending") && station.end && istDayOf(station.end) >= day && day === today && !list.some(b => b.booking.bookingId === station.bookingId)) {
+    if (isLiveState(station.state) && station.end && istDayOf(station.end) >= day && day === today && !list.some(b => b.booking.bookingId === station.bookingId)) {
       list.push({ start: Math.max(station.start ?? now, istAt(day, 0)), end: Math.min(station.end, istAt(day, DAY)), booking: { bookingId: station.bookingId, name: station.player || "Guest", phone: station.phone, start: station.start ?? now, end: station.end, stationId: station.id, gameId: station.gameId, status: "current" } })
     }
     return list.sort((a, b) => a.start - b.start)
@@ -185,8 +185,8 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
       <div className="text-sm">
         <div className="flex items-start justify-between gap-2 border-b border-border px-4 py-3">
           <div className="min-w-0">
-            <p className="flex items-center gap-2 text-base font-semibold text-foreground">{st.code}
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground"><StateDot state={TILE_STATE[w.state]} className="h-1.5 w-1.5" />{live ? "In session" : "Upcoming"}</span>
+            <p className="flex items-center gap-2 t-section-title text-foreground">{st.code}
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2 py-0.5 t-caption font-medium text-muted-foreground"><StateDot state={TILE_STATE[w.state]} className="h-1.5 w-1.5" />{live ? "In session" : "Upcoming"}</span>
             </p>
             <p className="mt-0.5 truncate text-xs text-muted-foreground">{st.typeName} · {st.fullName}</p>
           </div>
@@ -200,7 +200,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
 
           {live && rules ? <>
             <div>
-              <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Extend</p>
+              <p className="mb-1.5 t-label">Extend</p>
               <div className="grid grid-cols-3 gap-2">
                 {[15, 30, 60].map(m => <ActionButton key={m} rule={rules.extend} onClick={() => extend(st, m)}>+{m === 60 ? "1h" : `${m}m`}</ActionButton>)}
               </div>
@@ -309,7 +309,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
                   onClick={() => setStartMin(day === today && h * 60 < nowMin ? ceilTo(nowMin, CUSTOM_STEP_MINUTES) : h * 60)}
                   className={cn("flex h-14 flex-col justify-between bg-card px-1 pb-1 pt-1.5 text-left transition-colors hover:bg-muted/70 disabled:cursor-not-allowed disabled:bg-muted/30 disabled:opacity-50",
                     active && "bg-primary/10")}>
-                  <span className={cn("whitespace-nowrap text-[10px] tabular-nums leading-none", active ? "text-primary" : "text-muted-foreground")}>{hourLabel(h)}</span>
+                  <span className={cn("whitespace-nowrap t-caption tabular-nums leading-none", active ? "text-primary" : "text-muted-foreground")}>{hourLabel(h)}</span>
                   <span className="block h-1.5 w-full rounded-full bg-muted">
                     {ratio !== null && !past && <span className={cn("block h-full rounded-full", ratio > 0.5 ? "bg-emerald-400/70" : ratio > 0 ? "bg-amber-400/70" : "bg-red-400/70")} style={{ width: `${Math.max(8, ratio * 100)}%` }} />}
                   </span>
@@ -346,7 +346,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
                   </button>
                 </PopoverTrigger>
                 <PopoverContent align="start" sideOffset={6} className="w-[380px] bg-popover p-0">
-                  <p className="border-b border-border px-4 py-2.5 text-sm font-semibold text-foreground">No station yet · {dayLabel(day, today)}</p>
+                  <p className="border-b border-border px-4 py-2.5 t-section-title text-foreground">No station yet · {dayLabel(day, today)}</p>
                   <div className="max-h-[360px] divide-y divide-border overflow-y-auto">
                     {unassigned.map(b => (
                       <div key={`${b.bookingId}-${b.start}`} className="space-y-2 px-4 py-3">
@@ -368,20 +368,18 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
                 <button type="button" className="font-semibold underline" onClick={quote.retry}>Retry</button></p>
             )}
           </div>}
-          legend={<div className="flex flex-wrap items-center gap-1.5" aria-label="Legend">
-            {(["free", "booked", "busy", "offline"] as WindowState[]).map(state => (
-              <span key={state} className="inline-flex h-6 items-center gap-1.5 rounded-md border border-border bg-card px-2 text-[11px] text-muted-foreground">
-                <StateDot state={TILE_STATE[state]} />{STATE_LABEL[state]}
-              </span>
+          legend={<div className="flex flex-wrap items-center gap-x-4 gap-y-1 t-caption text-muted-foreground" aria-label="Legend">
+            {(["free", "booked", "busy", "offline", "past"] as WindowState[]).filter(state => Array.from(availability.values()).some(w => w.state === state)).map(state => (
+              <span key={state} className="inline-flex items-center gap-1.5"><StateDot state={TILE_STATE[state]} />{STATE_LABEL[state]}</span>
             ))}
-            <span className="ml-auto text-[11px] text-muted-foreground">Click a free station to book it for this time.</span>
+            <span className="ml-auto">Click a free station to book it for this time.</span>
           </div>}
           renderTile={s => {
             const w = availability.get(s.id) || { id: s.id, state: "free" as WindowState, booking: null, freeFrom: null }
             const chosen = selected === s.id
             const caption = w.state === "free" ? (chosen ? "Selected" : "Free")
               : w.state === "booked" ? (w.booking?.name || "Booked")
-              : w.state === "busy" ? `Till ${showClock(istClockOf(w.freeFrom ?? now))}`
+              : w.state === "busy" ? (w.freeFrom ? `Till ${showClock(istClockOf(w.freeFrom))}` : "Overtime")
               : STATE_LABEL[w.state]
             const note = w.state === "booked" && w.booking ? `${showClock(istClockOf(w.booking.start))}–${showClock(istClockOf(w.booking.end))}`
               : w.state === "booked" && w.freeFrom ? `Busy till ${showClock(istClockOf(w.freeFrom))}`
@@ -390,6 +388,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
               <StationTile code={s.code} icon={s.icon} consoleType={s.type} state={TILE_STATE[w.state]} progress={w.state === "busy" ? s.progress : 0}
                 caption={caption} title={`${s.code} · ${s.fullName} · ${STATE_LABEL[w.state]}${note ? ` · ${note}` : ""}`}
                 selected={chosen} disabled={w.state === "offline" || w.state === "past"}
+                footnote={note ? { text: note } : null}
                 onClick={() => pickTile(s.id, w.state)} className={cn(chosen && SELECTED_TILE)} />
             )
             return <>
@@ -402,7 +401,6 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
                 </Popover>
               ) : tile}
               {chosen && <SelectedBadge />}
-              {note && <p className="absolute inset-x-0.5 bottom-0 truncate text-[11px] leading-4 tabular-nums text-muted-foreground">{note}</p>}
             </>
           }}
         />
@@ -431,7 +429,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
               const to = Math.min(lastHour * 60, (b.end - istAt(day, 0)) / 60000)
               return (
                 <span key={`${b.booking.bookingId}-${b.start}`} title={`${b.booking.name} · ${showClock(istClockOf(b.start))}–${showClock(istClockOf(b.end))}`}
-                  className={cn("absolute inset-y-1 flex items-center overflow-hidden rounded-md px-1.5 text-[11px] font-medium",
+                  className={cn("absolute inset-y-1 flex items-center overflow-hidden rounded-md px-1.5 t-caption font-medium",
                     b.booking.status === "current" ? "bg-primary/35 text-foreground" : "station-booked-tile border text-foreground")}
                   style={{ left: pct(from), width: `calc(${pct(to)} - ${pct(from)})` }}>
                   <span className="truncate">{b.booking.name}</span>
@@ -441,7 +439,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
             <span aria-hidden className="pointer-events-none absolute inset-y-0 rounded-md border-2 border-primary/80"
               style={{ left: pct(startMin), width: `calc(${pct(Math.min(startMin + duration, lastHour * 60))} - ${pct(startMin)})` }} />
           </div>
-          <div className="relative mt-1 h-4 text-[10px] tabular-nums text-muted-foreground">
+          <div className="relative mt-1 h-4 t-caption tabular-nums text-muted-foreground">
             {hours.filter((_, i) => i % Math.max(1, Math.ceil(hours.length / 8)) === 0).map(h => (
               <span key={h} className="absolute -translate-x-1/2 first:translate-x-0" style={{ left: pct(h * 60) }}>{showClock(clockOf(h * 60)).replace(":00", "")}</span>
             ))}
