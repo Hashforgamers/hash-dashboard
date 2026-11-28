@@ -63,7 +63,7 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
     if(contextRef.current !== currentContext) return;
     if(p.status==='rejected') throw p.reason;
     if(s.status==='rejected') throw s.reason;
-    setPolicy(p.value); setShifts(s.value);
+    setPolicy(p.value ? {...p.value, food_collection: p.value.food_collection || 'cafe'} : p.value); setShifts(s.value);
     if(p.value) {const methods=p.value.desk_methods;setMethod(current=>methods.includes(current)?current:(methods[0]||''));}
     if(o.status==='fulfilled') setOrders(o.value);
     if(view==='activity') await loadActivity();
@@ -199,7 +199,7 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
         </div>
         <div className="space-y-4">
           <label className="payment-setting-row"><div><span className="block text-sm font-medium">Food ordering</span><span className="mt-1 block text-xs text-muted-foreground">Allow gamers to order food during their session.</span></div><input type="checkbox" role="switch" checked={policy.food_ordering} onChange={e=>setPolicy({...policy,food_ordering:e.target.checked})}/></label>
-          <label className="block rounded-lg border p-4"><span className="mb-2 block text-sm font-medium">Food payment collection</span><select className="w-full rounded-md border bg-background px-3 py-2 text-sm" value={policy.food_collection} onChange={e=>setPolicy({...policy,food_collection:e.target.value as 'cafe'|'vendor'})}><option value="vendor">Food vendor collects directly</option><option value="cafe">Cafe collects payment</option></select></label>
+          <label className="block rounded-lg border p-4"><span className="mb-2 block text-sm font-medium">Food payment collection</span><select className="w-full rounded-md border bg-background px-3 py-2 text-sm" value={policy.food_collection||'cafe'} onChange={e=>setPolicy({...policy,food_collection:e.target.value as 'cafe'|'vendor'})}><option value="cafe">Cafe collects payment (add food to the gamer&apos;s bill)</option><option value="vendor">Separate food vendor collects directly (food can&apos;t go on the bill)</option></select></label>
         </div>
       </div>
       <footer className="mt-5 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between"><p className="max-w-lg text-xs text-muted-foreground">Session lengths, operating hours and prices follow Console Pricing.</p><Button disabled={busy || policy.desk_methods.length===0} onClick={()=>action(async()=>{setPolicy(await cafeCall(`${prefix}/policy`,policy,'PUT'));setMessage('Payment settings saved.');})}>{busy?'Saving…':'Save settings'}</Button></footer>
