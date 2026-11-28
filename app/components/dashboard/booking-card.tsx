@@ -2,7 +2,7 @@
 // Booking actions + details, shared by the Overview rail and the Schedule map.
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
-import { Ban, Copy, Eye, LogIn, Mail, Phone, UserX, X } from "lucide-react"
+import { Ban, Copy, Eye, LogIn, Mail, Phone, UserX, UtensilsCrossed, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { BOOKING_URL } from "@/src/config/env"
@@ -34,6 +34,7 @@ export function useBookingActionHost(vendorId: number | null, onAfter: () => voi
   return {
     host,
     checkIn: (b: WindowBooking) => checkIn.open(b.raw || {}, b.stationId),
+    startOn: (b: WindowBooking, consoleId: number) => checkIn.startOn(b.raw || {}, consoleId),
     cancel: (b: WindowBooking, paid: boolean) => setCancelling({ row: b.raw || {}, paid }),
     noShow: (b: WindowBooking) => setNoShow(b.raw || {}),
     details: (ref: BookingRef & { live?: boolean }) => setDetails(ref),
@@ -109,8 +110,8 @@ type Details = {
  * from GET /api/vendor/<id>/bookings/<id>/details (hfg-booking, additive); until
  * that is deployed the card shows what the dashboard already knows.
  */
-export function BookingDetailsDialog({ booking, code, name, live, vendorId, onClose, onAfter, onCheckIn, onCancel, onNoShow }: BookingRef & {
-  live?: boolean; vendorId: number | null; onClose: () => void; onAfter: () => void
+export function BookingDetailsDialog({ booking, code, name, live, vendorId, onClose, onAfter, onCheckIn, onCancel, onNoShow, onMeals }: BookingRef & {
+  live?: boolean; vendorId: number | null; onClose: () => void; onAfter: () => void; onMeals?: () => void
   onCheckIn: () => void; onCancel: (row: any, paid: boolean) => void; onNoShow: (row: any) => void
 }) {
   const { time: showClock } = useTimeFormat()
@@ -174,6 +175,11 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
           ))}
         </dl>
         {state === "fallback" && <p className="text-xs text-muted-foreground">How it was booked and payment method show here once the booking service is updated.</p>}
+        {live && onMeals && (
+          <button type="button" onClick={onMeals} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border text-sm font-medium text-foreground hover:bg-muted">
+            <UtensilsCrossed className="h-3.5 w-3.5" />Add meal / snacks
+          </button>
+        )}
         {!live && (
           <div className="grid grid-cols-3 gap-2">
             <ActionButton rule={rules.checkIn} tone="primary" onClick={onCheckIn}><LogIn className="h-3.5 w-3.5" />Check in</ActionButton>

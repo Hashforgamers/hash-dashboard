@@ -171,7 +171,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
     const next = extensionStart(st, now)
     onBook({
       type: st.type, gameId: st.gameId ?? undefined, stationId: st.id, mode: "extend",
-      startClock: istClockOf(next.start), durationMin: minutes,
+      startClock: istClockOf(next.start), durationMin: minutes + next.overtimeMinutes,
       customer: st.player ? { name: st.player, phone: st.phone } : undefined,
       extendsBookingId: next.extendsBookingId ?? undefined,
     })
@@ -206,7 +206,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <ActionButton rule={rules.meals} onClick={() => { onClose(); setMeals({ bookingId: String(st.bookingId), name: st.player || "Guest" }) }}><UtensilsCrossed className="h-3.5 w-3.5" />Add meals</ActionButton>
+              <ActionButton rule={rules.meals} onClick={() => { onClose(); setMeals({ bookingId: String(st.bookingId), name: st.player || "Guest" }) }}><UtensilsCrossed className="h-3.5 w-3.5" />Add meal / snacks</ActionButton>
               <ActionButton rule={rules.end} tone="danger" onClick={() => { onClose(); setEndSlot(normalizeLiveSlot(st.liveSlot)) }}><Power className="h-3.5 w-3.5" />{rules.due ? "End & collect" : "End session"}</ActionButton>
               {b && <ActionButton rule={{ enabled: true, reason: "" }} className="col-span-2" onClick={() => { onClose(); actions.details({ booking: b, code: st.code, name: st.fullName, live: true }) }}><Eye className="h-3.5 w-3.5" />Details</ActionButton>}
             </div>

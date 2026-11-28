@@ -19,6 +19,7 @@ import { PcConfirmation, usePcConfirmations } from './pc-confirmation';
 import HashLoader from './ui/HashLoader';
 import ExtraBookingOverlay from "./extraBookingOverlay";
 import MealDetailsModal from "./mealsDetailmodal";
+import { useStationLabels } from "@/app/hooks/useStationLabels";
 import { useSocket } from "../context/SocketContext";
 import { useTimeFormat } from "@/app/hooks/useTimeFormat";
 import { BookingQuickView } from "./booking-quick-view";
@@ -115,10 +116,9 @@ const liveStatusDetail = (booking: any, extraSeconds: number): string => {
   return parts.join(" · ");
 };
 
-// Two stations can share a model name (both "HASHPC01"), which made two
-// different PCs look like one PC with two gamers. Add the station number or
-// id when a label is not unique, and flag two live rows on the same console.
-const labelLiveConsoles = (rows: any[]) => {
+// Every station shows its standard label ("PC 03"); the machine name ("HASHPC01")
+// is kept as consoleModel for secondary text. Two live rows on one console are flagged.
+const labelLiveConsoles = (rows: any[], labelFor: (id: unknown, fallback?: string) => string = (_id, f = "") => f) => {
   const live = rows.filter((row) => !row.awaitingPayment);
   const idsByLabel = new Map<string, Set<string>>();
   const rowsByConsole = new Map<string, number>();
@@ -135,8 +135,10 @@ const labelLiveConsoles = (rows: any[]) => {
     const label = String(row.consoleType || "");
     const id = row.consoleId == null ? "" : String(row.consoleId);
     if (!label || !id) return row;
-    const next = { ...row };
-    if ((idsByLabel.get(label)?.size || 0) > 1) {
+    const next = { ...row, consoleModel: label };
+    const standard = labelFor(id, "");
+    if (standard) next.consoleType = standard;
+    else if ((idsByLabel.get(label)?.size || 0) > 1) {
       const code = String(row.consoleCode || row.consoleNumber || "").trim();
       next.consoleType = `${label} (${code && code !== label && code !== id ? code : `ID ${id}`})`;
     }
@@ -612,6 +614,7 @@ interface CurrentSlotsProps {
 
 export function CurrentSlots({ currentSlots: initialSlots, historyBookings: initialHistoryBookings = [], refreshSlots, setRefreshSlots }: CurrentSlotsProps) {
   const { time: showClock, range: showRange } = useTimeFormat();
+  const { labelFor } = useStationLabels();
   const { socket, isConnected, joinVendor } = useSocket()
   
   const [currentSlots, setCurrentSlots] = useState(initialSlots || [])
@@ -867,13 +870,14 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
 
   // Update filtered slots and timers
   useEffect(() => {
-    const mergedSlots = labelLiveConsoles(groupAwaitingPayment(mergeConsecutiveBookings(currentSlots)));
+    const mergedSlots = labelLiveConsoles(groupAwaitingPayment(mergeConsecutiveBookings(currentSlots)), labelFor);
     const filtered = searchQuery
       ? mergedSlots.filter(
           (slot) =>
             (slot.username || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
             (getBookingPhone(slot).toLowerCase()).includes(searchQuery.toLowerCase()) ||
-            (slot.consoleType || '').toLowerCase().includes(searchQuery.toLowerCase())
+            (slot.consoleType || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+            (slot.consoleModel || '').toLowerCase().includes(searchQuery.toLowerCase())
         )
       : mergedSlots;
     setFilteredSlots(filtered);
@@ -890,7 +894,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
       duration: slot.runtime ? Math.max(1,Math.floor((Date.parse(slot.runtime.reserved_until)-Date.parse(slot.runtime.started_at))/1000)) : calculateDuration(slot.startTime || '', slot.endTime || ''),
     }));
     setTimers(initialTimers);
-  }, [currentSlots, searchQuery]);
+  }, [currentSlots, searchQuery, labelFor]);
 
   const filteredHistoryBookings = useMemo(() => {
     if (!Array.isArray(historyRows)) return [];
@@ -1417,6 +1421,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
                               const explicitLooksNumeric = /^[0-9]+$/.test(explicitLabel);
                               const preferredAssignedLabel = memberConsoleId ? assignedLabelById.get(memberConsoleId) : undefined;
                               const memberConsoleLabel = String(
+                                (memberConsoleId ? labelFor(memberConsoleId, "") : "") ||
                                 preferredAssignedLabel ||
                                 (!explicitLooksNumeric ? explicitLabel : "") ||
                                 (memberConsoleId ? `Console-${memberConsoleId}` : "Unassigned")
@@ -1824,7 +1829,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
                     {filteredHistoryBookings.map((b: any, i: number) => {
                       const normalizedStatus = normalizeHistoryStatus(b);
                       const statusLabel = historyStatusLabel(normalizedStatus, b);
-                      const systemText = `${b.consoleName || b.consoleType || "Console"}${b.consoleBrand ? ` • ${b.consoleBrand}` : ""}${b.consoleNumber ? ` • ${b.consoleNumber}` : ""}`;
+                      const systemText = labelFor(b.consoleId, "") ? `${labelFor(b.consoleId)}${b.consoleName ? ` · ${b.consoleName}` : ""}` : `${b.consoleName || b.consoleType || "Console"}${b.consoleBrand ? ` • ${b.consoleBrand}` : ""}${b.consoleNumber ? ` • ${b.consoleNumber}` : ""}`;
                       const bookingPhone = getBookingPhone(b);
                       return (
                         <div
@@ -1874,7 +1879,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
                       {filteredHistoryBookings.map((b: any, i: number) => {
                         const normalizedStatus = normalizeHistoryStatus(b);
                         const statusLabel = historyStatusLabel(normalizedStatus, b);
-                        const systemText = `${b.consoleName || b.consoleType || "Console"}${b.consoleBrand ? ` • ${b.consoleBrand}` : ""}${b.consoleNumber ? ` • ${b.consoleNumber}` : ""}`;
+                        const systemText = labelFor(b.consoleId, "") ? `${labelFor(b.consoleId)}${b.consoleName ? ` · ${b.consoleName}` : ""}` : `${b.consoleName || b.consoleType || "Console"}${b.consoleBrand ? ` • ${b.consoleBrand}` : ""}${b.consoleNumber ? ` • ${b.consoleNumber}` : ""}`;
                         const bookingPhone = getBookingPhone(b);
                         return (
                           <tr key={`${b.bookingId || i}-${b.date}`} className="dashboard-module-row transition-colors">

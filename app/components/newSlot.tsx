@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils"
 import { contiguousDeskSlots, coveringDeskSlots } from "@/lib/desk-time-range"
 import { StationFloorPicker, useDeskStations, useStationLayout, type PickerStation } from "./station-map/station-picker"
 import { applyLocalPositions, zoomKey } from "@/lib/station-map-storage"
-import { bookingWindowOf, istAt, windowAvailability, type WindowBooking } from "@/lib/schedule-map"
+import { bookingWindowOf, istAt, ownSessionBusy, windowAvailability, type WindowBooking } from "@/lib/schedule-map"
 import { STATION_STATE_LABEL, buildStations, istClockOf } from "@/lib/station-map"
 import { deskSubtotal, rateLabel, resolveSessionRate, useDeskCards } from "./desk-rate-card"
 import { useFlexQuote, useFlexSettings } from "./booking/flex-start-picker"
@@ -580,7 +580,8 @@ export function SlotBookingForm({
     if (preset?.stationId) setStationAuto(false)
     if (!selectedSlots.length) {
       setTimeMode("quick"); setDurationMin(preset?.durationMin || 60)
-      if (preset?.startClock && (presetDate || preset.startClock > now)) { setStartKey("custom"); setCustomClock(preset.startClock) }
+      // An extension always starts at the booking's end, even when that is in the past (overtime).
+      if (preset?.startClock && (presetDate || preset.mode === "extend" || preset.startClock > now)) { setStartKey("custom"); setCustomClock(preset.startClock) }
       else setStartKey("now")
       return
     }
@@ -1449,7 +1450,13 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
   const flexUnits = flexQuote?.units || 1
   // Station now or at start: "Auto-assign" leaves it to the server (now) or to the start dialog (later).
   const flexConsoleIds = !stationAuto && stationIds.length === flexUnits ? stationIds : null
-  const flexActive = flexMode && !!flexQuote && flexQuote.available !== false && (stationAuto || !!flexConsoleIds)
+  // Extend: the player's own running session holds the station into overtime on the
+  // booking service; that must never block their own extension (a later booking still does).
+  const isExtend = preset?.mode === "extend"
+  const extendStartMs = isExtend ? istAt(startDate, clockToMinutes(startClock) ?? 0) : 0
+  const ownQuoteRow = isExtend ? (flexQuote?.stations || flexProblem?.stations || []).find(row => row.console_id === preset?.stationId) : undefined
+  const extendOwnBusy = isExtend && ownSessionBusy(ownQuoteRow, extendStartMs)
+  const flexActive = flexMode && !!flexQuote && (flexQuote.available !== false || extendOwnBusy) && (stationAuto || !!flexConsoleIds)
   // Rate-card desks (not custom start): stations free for the whole of the held slots.
   const deskQuantity = isSquadMode && squadConsoleGroup === "pc" ? squadPlayerCount : 1
   const deskStations = useDeskStations({
@@ -1475,7 +1482,9 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     const rows: any[] = [...(Array.isArray(floorLanding?.upcomingBookings) ? floorLanding.upcomingBookings : []), ...(Array.isArray(floorLanding?.currentSlots) ? floorLanding.currentSlots : [])]
     const bookings = rows.map(bookingWindowOf).filter((b): b is WindowBooking => !!b && b.bookingId !== (preset?.extendsBookingId ?? -1))
     const start = istAt(startDate, startMinutes)
-    return windowAvailability(floorStations, bookings, { start, end: start + durationMin * 60000 }, Date.now(), Number(activePickerConsole) || null).stations
+    // Extending: the player's own live session never blocks their own station.
+    const floor = floorStations.map(st => preset?.mode === "extend" && st.id === preset.stationId ? { ...st, state: "free" as const, end: null } : st)
+    return windowAvailability(floor, bookings, { start, end: start + durationMin * 60000 }, Date.now(), Number(activePickerConsole) || null).stations
   }, [quoteUnverified, startClock, startDate, durationMin, floorLanding, floorStations, activePickerConsole, preset?.extendsBookingId])
   const pickerStations: PickerStation[] = useMemo(() => {
     const gameId = Number(activePickerConsole)
@@ -1494,7 +1503,8 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
       const st = floorStations.find(item => item.id === id)
       const flexRow = flexById.get(id)
       const knownState = known?.get(id)?.state
-      const available = known ? knownState === "free" : stationSource === "flex" ? !!flexRow?.available : stationSource === "desk" ? deskIds.has(id) : false
+      const ownStation = isExtend && id === preset?.stationId
+      const available = (ownStation && (extendOwnBusy || (known && knownState === "busy"))) || (known ? knownState === "free" : stationSource === "flex" ? !!flexRow?.available : stationSource === "desk" ? deskIds.has(id) : false)
       // A live session only explains a clash for today's bookings.
       const liveToday = startDate === istDate()
       const liveState = liveToday && st?.state && st.state !== "free" ? st.state : "booked"
@@ -1518,7 +1528,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         available, state: available ? "free" : !stationSource ? (st?.state || "free") : liveState, reason, caption,
       }
     })
-  }, [activePickerConsole, pickerConsoleItem, stationSource, flexQuote, flexProblem, deskStations.rows, floorStations, showClock, startDate, quoteUnverified, fallbackAvailability])
+  }, [activePickerConsole, pickerConsoleItem, stationSource, flexQuote, flexProblem, deskStations.rows, floorStations, showClock, startDate, quoteUnverified, fallbackAvailability, isExtend, extendOwnBusy, preset?.stationId])
   const stationAvailableKey = pickerStations.filter(st => st.available).map(st => st.id).join(",")
   // Drop picks that stopped being free; re-pick the station chosen on the floor map when it is free.
   useEffect(() => {
@@ -2342,10 +2352,14 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
     const quoteRow = (flexQuote?.stations || flexProblem?.stations || []).find(row => row.console_id === preset?.stationId)
     const startMinutes = clockToMinutes(startClock) ?? 0
     const endLabel = windowEnd ? showClock(clock(windowEnd)) : showClock(`${String(Math.floor((startMinutes + durationMin) / 60) % 24).padStart(2, "0")}:${String((startMinutes + durationMin) % 60).padStart(2, "0")}`)
-    const maxMinutes = quoteRow && !quoteRow.available ? Math.floor((quoteRow.max_minutes_available || 0) / CUSTOM_STEP_MINUTES) * CUSTOM_STEP_MINUTES : null
+    // Overtime is inside the extension (it starts at the booked end); chips are time from now.
+    const overMin = Math.max(0, Math.ceil((Date.now() - extendStartMs) / 60000))
+    const laterBooking = !!quoteRow && !quoteRow.available && !extendOwnBusy
+    const fitMinutes = laterBooking ? Math.max(0, (quoteRow?.max_minutes_available || 0) - overMin) : null
+    const maxMinutes = fitMinutes !== null ? Math.floor(fitMinutes / 5) * 5 : null
     const busyFrom = quoteRow?.next_busy_at ? showClock(String(quoteRow.next_busy_at).slice(11, 16)) : null
-    const blockedNote = quoteRow && !quoteRow.available
-      ? `${code} is booked${busyFrom ? ` from ${busyFrom}` : " for part of this time"}${maxMinutes ? `, max +${durationLabel(maxMinutes)}` : ""}.`
+    const blockedNote = laterBooking
+      ? `Next booking on ${code}${busyFrom ? ` at ${busyFrom}` : ""}${maxMinutes ? `: max +${durationLabel(maxMinutes)}` : ": no time left to extend"}.`
       : !flexMode && timeStatus ? timeStatus : ""
     const extendChoices = [15, 30, 45, 60, 90, 120]
     const needsPlayer = !name.trim() || (bookingFieldConfig.phone.visible && bookingFieldConfig.phone.required && !phone.trim())
@@ -2365,7 +2379,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Until</p>
                 <p className="text-3xl font-semibold leading-tight tabular-nums text-foreground">{endLabel}</p>
-                <p className="text-xs tabular-nums text-muted-foreground">from {showClock(startClock)} · +{durationLabel(durationMin)}</p>
+                <p className="text-xs tabular-nums text-muted-foreground">{overMin > 0 ? `+${durationLabel(Math.max(0, durationMin - overMin))} from now` : `from ${showClock(startClock)} · +${durationLabel(durationMin)}`}</p>
               </div>
               <div className="text-right">
                 <p className="text-[11px] text-muted-foreground">Extra · GST incl.</p>
@@ -2374,9 +2388,14 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
             </div>
             <div className={segGroup} role="radiogroup" aria-label="Extra time">
               {extendChoices.map(m => (
-                <button key={m} type="button" role="radio" aria-checked={durationMin === m} disabled={isSubmitting} onClick={() => setDurationMin(m)} className={segItem(durationMin === m)}>+{chipDurationLabel(m)}</button>
+                <button key={m} type="button" role="radio" aria-checked={durationMin === overMin + m} disabled={isSubmitting} onClick={() => setDurationMin(overMin + m)} className={segItem(durationMin === overMin + m)}>+{chipDurationLabel(m)}</button>
               ))}
             </div>
+            {overMin > 0 && (
+              <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200">
+                Over by {durationLabel(overMin)} since {showClock(startClock)}. The extension starts at {showClock(startClock)}, so the overtime is included in this price and is not charged again at checkout.
+              </p>
+            )}
             {flexLoading ? <p role="status" className="text-xs text-muted-foreground">Checking {code}…</p>
               : quoteUnverified ? (
                 <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
@@ -2386,10 +2405,10 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
               ) : blockedNote ? (
                 <div role="status" className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
                   <span>{blockedNote}</span>
-                  {maxMinutes ? <button type="button" className="shrink-0 font-semibold underline" onClick={() => setDurationMin(maxMinutes)}>Use +{durationLabel(maxMinutes)}</button> : null}
+                  {maxMinutes ? <button type="button" className="shrink-0 font-semibold underline" onClick={() => setDurationMin(overMin + maxMinutes)}>Use +{durationLabel(maxMinutes)}</button> : null}
                 </div>
               ) : flexProblem ? <p role="status" className="text-xs text-amber-300">{flexProblem.message}</p>
-              : <p role="status" className="text-xs text-emerald-400">{code} is free until {endLabel}.</p>}
+              : <p role="status" className="text-xs text-emerald-400">Stays on {code} until {endLabel}.</p>}
             {needsPlayer && (
               <div className="grid grid-cols-2 gap-2">
                 <input value={name} onChange={e => handleNameInputChange(e.target.value)} placeholder="Player Name" aria-label="Player name" className="h-10 rounded-lg border border-border bg-background px-3 text-sm" />
