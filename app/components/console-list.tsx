@@ -59,7 +59,12 @@ interface ConsoleListProps {
   refreshKey?: number;
 }
 
+import { useStationLabels } from "@/app/hooks/useStationLabels";
+import { stationCodes } from "@/lib/station-map";
+
 export function ConsoleList({ onEdit, refreshKey = 0 }: ConsoleListProps) {
+  // Standard station label ("PC 03") as the title; the machine name is secondary.
+  const { labelFor } = useStationLabels();
   const [historyConsole,setHistoryConsole]=useState<{id:number;name:string}|null>(null);
   const [tvConsole,setTvConsole]=useState<{id:number;name:string}|null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: number; name: string } | null>(null);
@@ -147,6 +152,8 @@ export function ConsoleList({ onEdit, refreshKey = 0 }: ConsoleListProps) {
 
 
 
+  const ownCodes = stationCodes((Array.isArray(data) ? data : []).map((item: any) => ({ id: Number(item.id), number: item.number, type: item.type, console_display_name: item.consoleDisplayName || item.console_display_name })));
+  const stationLabel = (id: number, fallback: string) => labelFor(id, ownCodes.get(Number(id)) || fallback);
   const consolelistdata = data.map((item: any) => {
     const normalizedType = normalizeConsoleSlug(String(item.type || "")) || "unknown";
     const occupancyState = String(item.occupancyState || "").toLowerCase() || (item.status ? "free" : "occupied");
@@ -379,10 +386,10 @@ export function ConsoleList({ onEdit, refreshKey = 0 }: ConsoleListProps) {
                           </div>
                           <div className="min-w-0 flex-1">
                             <h3 title={console.name} className="dash-title line-clamp-2 !text-base leading-tight">
-                              {console.name}
+                              {stationLabel(console.id, console.name)}
                             </h3>
-                            <p className="text-xs text-muted-foreground">
-                              {console.number}
+                            <p className="truncate text-xs text-muted-foreground" title={console.name}>
+                              {console.name}
                             </p>
                           </div>
                         </div>
@@ -484,11 +491,11 @@ export function ConsoleList({ onEdit, refreshKey = 0 }: ConsoleListProps) {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuItem onSelect={() => setHistoryConsole({ id: console.id, name: console.name })}>
+                            <DropdownMenuItem onSelect={() => setHistoryConsole({ id: console.id, name: `${stationLabel(console.id, console.name)} · ${console.name}` })}>
                               <History className="mr-2 h-4 w-4" />Session history
                             </DropdownMenuItem>
                             {console.type !== "pc" && tvAvailable && (
-                              <DropdownMenuItem onSelect={() => setTvConsole({ id: console.id, name: console.name })}>
+                              <DropdownMenuItem onSelect={() => setTvConsole({ id: console.id, name: `${stationLabel(console.id, console.name)} · ${console.name}` })}>
                                 <Tv className="mr-2 h-4 w-4" />Console Lock TV
                               </DropdownMenuItem>
                             )}
@@ -498,7 +505,7 @@ export function ConsoleList({ onEdit, refreshKey = 0 }: ConsoleListProps) {
                               </DropdownMenuItem>
                             )}
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem disabled={deletingConsoleId !== null} onSelect={() => setDeleteTarget({ id: console.id, name: console.name })}
+                            <DropdownMenuItem disabled={deletingConsoleId !== null} onSelect={() => setDeleteTarget({ id: console.id, name: `${stationLabel(console.id, console.name)} · ${console.name}` })}
                               className="text-red-400 focus:bg-red-500/15 focus:text-red-300">
                               <Trash2 className="mr-2 h-4 w-4" />Delete console
                             </DropdownMenuItem>

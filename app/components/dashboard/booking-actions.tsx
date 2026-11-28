@@ -12,7 +12,8 @@ import { buttonVariants } from "@/components/ui/button"
 import { creditAuthHeaders } from "@/lib/credit-auth"
 import { BOOKING_URL, DASHBOARD_URL } from "@/src/config/env"
 import { useApiClient } from "@/app/hooks/useApiClient"
-import { SessionConsoleDialog, type SessionConsole } from "../session-console-dialog"
+import { type SessionConsole } from "../session-console-dialog"
+import { CheckInMapDialog } from "./check-in-dialog"
 
 const refreshDashboard = () => { if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("refresh-dashboard")) }
 
@@ -86,28 +87,52 @@ export function useCheckIn(vendorId: number | null, onStarted: () => void) {
     }
   }
 
+  // One tap on a free tile selects it (squads pick several); Start sends the existing call.
   const dialog = (
-    <SessionConsoleDialog
+    <CheckInMapDialog
       open={!!state}
-      onClose={() => { setState(null); request.current += 1 }}
-      consoles={consoles}
-      selectedIds={selected}
-      requiredCount={state?.need || 1}
-      system={state?.system || ""}
+      title={String(state?.booking?.username || "Guest")}
+      subtitle={[state?.system, state?.booking?.time].filter(Boolean).join(" · ")}
+      gameId={Number(state?.gameId) || 0}
+      freeIds={consoles.map(c => c.consoleId)}
+      selected={selected}
+      need={state?.need || 1}
       loading={loading}
       submitting={submitting}
       error={error}
+      onClose={() => { setState(null); request.current += 1 }}
       onSelect={id => {
         if (submitting || loading || !state) return
         setError("")
-        if (!state.squad) { setSelected([id]); void submit([id]); return }
+        if (!state.squad) { setSelected([id]); return }
         setSelected(prev => prev.includes(id) ? prev.filter(x => x !== id) : prev.length >= state.need ? prev : [...prev, id])
       }}
       onRetry={() => { if (state) void load(state.gameId, [], []) }}
       onStart={() => void submit()}
     />
   )
-  return { open, dialog }
+  /** Start a booking on one chosen station straight away (drag from Coming up, after a confirm). */
+  const startOn = async (booking: any, consoleId: number) => {
+    const gameId = String(booking?.game_id ?? booking?.gameId ?? "").trim()
+    const bookingId = String(booking?.bookingId ?? booking?.bookId ?? "").trim()
+    if (!gameId || !bookingId || !vendorId) { toast.error("Unable to start session: booking details are incomplete."); return false }
+    if (inFlight.current) return false
+    inFlight.current = true
+    try {
+      await api.post(`${DASHBOARD_URL}/api/updateDeviceStatus/consoleTypeId/${gameId}/console/${consoleId}/bookingId/${bookingId}/vendor/${vendorId}`, undefined,
+        { headers: creditAuthHeaders(), timeoutMs: 12_000, retries: 0 })
+      toast.success("Session started")
+      onStarted()
+      return true
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Unable to start the session. Please retry.")
+      return false
+    } finally {
+      refreshDashboard()
+      inFlight.current = false
+    }
+  }
+  return { open, dialog, startOn }
 }
 
 /** Cancel booking: the Upcoming list's dialog (repayment choice for paid bookings, reason). */

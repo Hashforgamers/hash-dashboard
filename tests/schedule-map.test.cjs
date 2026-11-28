@@ -106,12 +106,36 @@ test('in-session actions follow what the live row allows',()=>{
 
 test('extension starts at the booking end so its own booking never blocks it',()=>{
   const live={end:ist(D,'16:19')+30000,bookingId:77,liveSlot:{bookId:77,date:D,startTime:'02:49 PM',endTime:'04:19 PM'}}
-  const r=m.extensionStart(live,now) // runtime end 16:19:30, booking end 16:19
-  assert.equal(r.start,ist(D,'16:19'));assert.equal(r.extendsBookingId,77)
+  const r=m.extensionStart(live,ist(D,'16:00')) // runtime end 16:19:30, booking end 16:19
+  assert.equal(r.start,ist(D,'16:19'));assert.equal(r.extendsBookingId,77);assert.equal(r.overtimeMinutes,0)
   const w=m.windowAvailability([st(3,{state:'busy',end:ist(D,'16:19'),start:ist(D,'14:49'),bookingId:77})],[],{start:r.start,end:r.start+15*60000},now,7)
   assert.equal(w.stations.get(3).state,'free')
-  const over=m.extensionStart({end:ist(D,'15:00'),bookingId:77,liveSlot:{bookId:77,date:D,startTime:'02:00 PM',endTime:'03:00 PM'}},now)
-  assert.equal(over.extendsBookingId,null);assert.ok(over.start>=now)
+})
+
+test('extension in overtime still chains to the own booking and includes the overtime',()=>{
+  const live={end:ist(D,'16:19'),bookingId:1304,liveSlot:{bookId:1304,date:D,startTime:'02:49 PM',endTime:'04:19 PM'}}
+  const r=m.extensionStart(live,ist(D,'16:55'))
+  assert.equal(r.start,ist(D,'16:19'));assert.equal(r.extendsBookingId,1304);assert.equal(r.overtimeMinutes,36)
+})
+
+test('the own running session reported busy by the quote does not block; a later booking does',()=>{
+  const start=ist(D,'16:19')
+  assert.equal(m.ownSessionBusy({available:false,next_busy_at:'2026-11-28T14:49:00+05:30'},start),true) // her own 2:49 session
+  assert.equal(m.ownSessionBusy({available:false,next_busy_at:null},start),true)
+  assert.equal(m.ownSessionBusy({available:false,next_busy_at:'2026-11-28T18:30:00+05:30'},start),false) // someone else at 6:30
+  assert.equal(m.ownSessionBusy({available:true},start),false)
+  assert.equal(m.ownSessionBusy(undefined,start),false)
+})
+
+test('dropping a Coming up booking: free station of its type, within its check-in window',()=>{
+  const b=up({}) // PC (game 7) 15:30–16:30
+  const free={state:'free',gameId:7,code:'PC 05'}
+  assert.equal(m.dropValidity(b,free,ist(D,'15:27'),clock).enabled,true)
+  assert.equal(m.dropValidity(b,free,ist(D,'15:00'),clock).reason,'Check-in opens at 15:25')
+  assert.equal(m.dropValidity(b,{...free,gameId:8,code:'PS 01'},ist(D,'15:27'),clock).reason,'PS 01 is a different console type')
+  assert.equal(m.dropValidity(b,{...free,state:'busy'},ist(D,'15:27'),clock).reason,'PC 05 is in use')
+  assert.equal(m.dropValidity(b,{...free,state:'booked',upcoming:[{bookingId:99,start:ist(D,'15:40')}]},ist(D,'15:27'),clock).reason,'PC 05 is booked from 15:40')
+  assert.equal(m.dropValidity(b,{...free,state:'booked',upcoming:[{bookingId:40,start:ist(D,'15:30')}]},ist(D,'15:27'),clock).enabled,true)
 })
 
 test('coming up: the same booking listed twice shows once; squad stations stay',()=>{

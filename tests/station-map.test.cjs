@@ -13,9 +13,19 @@ test('IST parsing handles 12-hour clocks, Flask dates and windows past midnight'
   assert.equal(m.istClockOf(ist('2026-11-27','09:05')),'09:05')
 })
 
-test('tile codes are short, typed and unique even for duplicate names',()=>{
-  const codes=m.stationCodes([{id:1,number:1,type:'pc'},{id:2,number:1,type:'pc'},{id:3,number:2,type:'playstation'},{id:4,type:'vr_headset'}])
-  assert.equal(codes.get(1),'PC 01·1');assert.equal(codes.get(2),'PC 01·2');assert.equal(codes.get(3),'PS 02');assert.equal(codes.get(4),'VR #4')
+test('one standard label: per-type 01.. numbering, stable, never the console id',()=>{
+  // Three PCs all named HASHPC01 with the same number 1, one numbered 2, one without a number.
+  const pcs=[{id:31,number:1,type:'pc'},{id:12,number:1,type:'pc'},{id:20,number:2,type:'pc'},{id:5,number:1,type:'pc'},{id:40,type:'pc'}]
+  const codes=m.stationCodes([...pcs,{id:3,number:2,type:'playstation'},{id:4,number:1,type:'ps5'},{id:9,type:'vr_headset'},{id:7,type:'racing_rig',console_display_name:'Racing Rig'}])
+  // PC 2 is the only unique number, so it comes first; the rest follow by id.
+  assert.equal(codes.get(20),'PC 01');assert.equal(codes.get(5),'PC 02');assert.equal(codes.get(12),'PC 03');assert.equal(codes.get(31),'PC 04');assert.equal(codes.get(40),'PC 05')
+  // playstation and ps5 share the PS prefix and one sequence: no duplicate PS 01.
+  assert.equal(codes.get(4),'PS 01');assert.equal(codes.get(3),'PS 02')
+  assert.equal(codes.get(9),'VR 01');assert.equal(codes.get(7),'RR 01')
+  for(const code of codes.values())assert.match(code,/^[A-Z]{2,3} \d{2}$/)
+  // Same input in another order (another staff member, another reload): same labels.
+  const again=m.stationCodes([...pcs].reverse())
+  for(const p of pcs)assert.equal(again.get(p.id),m.stationCodes(pcs).get(p.id))
 })
 
 const now=ist('2026-11-27','15:00')
@@ -164,7 +174,7 @@ test('New session asks for the player name before the phone; extend sheet too',(
 test('a failed quote falls back to known stations and never prices the session at ₹0',()=>{
   const form=fs.readFileSync(path.join(__dirname,'../app/components/newSlot.tsx'),'utf8')
   assert.match(form,/const quoteUnverified = stationSource === "flex" && !flexLoading && !flexQuote/)
-  assert.match(form,/const available = known \? knownState === "free"/)
+  assert.match(form,/\(known \? knownState === "free"/)
   assert.match(form,/priceKnown \? formatRupees\(totalAmount\) : "—"/)
   const picker=fs.readFileSync(path.join(__dirname,'../app/components/booking/flex-start-picker.tsx'),'utf8')
   assert.match(picker,/send\(1\)/);assert.match(picker,/15_000/)
