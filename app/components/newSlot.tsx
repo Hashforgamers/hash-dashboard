@@ -11,6 +11,7 @@ import { contiguousDeskSlots, coveringDeskSlots } from "@/lib/desk-time-range"
 import { StationFloorPicker, useDeskStations, useStationLayout, type PickerStation } from "./station-map/station-picker"
 import { applyLocalPositions, zoomKey } from "@/lib/station-map-storage"
 import { bookingWindowOf, istAt, ownSessionBusy, windowAvailability, type WindowBooking } from "@/lib/schedule-map"
+import { EXTEND_SERVER_OUTDATED, extendBody, extendEndpointMissing, extendErrorText, extendUrl } from "@/lib/extend-booking"
 import { STATION_STATE_LABEL, buildStations, isLiveState, istClockOf } from "@/lib/station-map"
 import { deskSubtotal, rateLabel, resolveSessionRate, useDeskCards } from "./desk-rate-card"
 import { useFlexQuote, useFlexSettings } from "./booking/flex-start-picker"
@@ -1473,6 +1474,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     // Live states only need to be fresh when the form opens or data arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [isOpen, floorConsoles, floorLanding, floorLayout.local])
+  const extendStationCode = (isExtend && floorStations.find(st => st.id === preset?.stationId)?.code) || "This station"
   const quoteUnverified = stationSource === "flex" && !flexLoading && !flexQuote && !!flexProblem
     && !(flexProblem.stations && flexProblem.stations.length) && ["network", "error"].includes(flexProblem.code)
   const fallbackAvailability = useMemo(() => {
@@ -2231,7 +2233,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         bookingHeaders.Authorization = `Bearer ${dashboardToken}`
       }
 
-      const result = await api.post<any, string>(
+      const createViaNewBooking = () => api.post<any, string>(
         `${BOOKING_URL}/api/newBooking/vendor/${vendorId}`,
         JSON.stringify(bookingData),
         {
@@ -2240,6 +2242,29 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
           retries: 0,
         }
       )
+      let result: any
+      const extendingId = isExtend && flexActive && flexQuote?.extends_booking_id ? Number(flexQuote.extends_booking_id) : 0
+      if (extendingId) {
+        // Dedicated extend endpoint: the server keeps the player's own station and starts
+        // at the booked end. An older backend (404) falls back to the chained newBooking.
+        try {
+          result = await api.post<any, string>(extendUrl(BOOKING_URL, vendorId, extendingId), JSON.stringify(extendBody({
+            minutes: flexQuote!.window.duration_minutes,
+            paymentType: bookingData.paymentType,
+            deskProfile: deskCard?.profile, deskRevision: deskCard?.revision, pricingGame,
+            deskPricingMode: bookingData.deskPricingMode, waiveOffAmount, selectedMeals: bookingData.selectedMeals,
+          })), { headers: bookingHeaders, timeoutMs: 45_000, retries: 0 })
+        } catch (error) {
+          if (!extendEndpointMissing(error)) throw Object.assign(error as object, { extendStation: extendStationCode })
+          try {
+            result = await createViaNewBooking()
+          } catch (fallback) {
+            throw Object.assign(fallback as object, { extendStation: extendStationCode, extendOutdated: true })
+          }
+        }
+      } else {
+        result = await createViaNewBooking()
+      }
 
 
 
@@ -2274,7 +2299,11 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
       const status = Number((error as { status?: number })?.status || 0)
       const uncertain = !status || status >= 500 || status === 408
       setSubmissionUncertain(uncertain)
-      setSubmitError(uncertain
+      const extendInfo = error as { extendStation?: string; extendOutdated?: boolean }
+      const extendText = extendInfo?.extendStation && !uncertain ? extendErrorText(error, extendInfo.extendStation) : ""
+      setSubmitError(extendText
+        ? (extendInfo.extendOutdated ? `${EXTEND_SERVER_OUTDATED}. ${extendText}` : extendText)
+        : uncertain
         ? `Booking confirmation did not arrive. The booking may already have been saved. Close this form and check Booking Records${paymentType === 'Pass' ? ' and pass usage' : ''} before submitting again.`
         : message)
     } finally {
