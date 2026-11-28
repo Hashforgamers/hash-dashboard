@@ -11,6 +11,7 @@ import {useStationLabels} from '@/app/hooks/useStationLabels';
 import {BOOKING_URL} from '@/src/config/env';
 import {creditAuthHeaders} from '@/lib/credit-auth';
 import {newestFirst, requestDisplayName, waitingLabel, whenLabel} from '@/lib/pay-at-cafe';
+import {FRESH_ROW, useFreshKeys} from '@/app/components/dashboard/rail-card';
 
 export type PayAtCafeRequest = {
   bookingId:number; vendorId?:number; batch_id?:string; username?:string; emitted_at?:string;
@@ -28,7 +29,6 @@ export function uniqueCafeRequests(rows:PayAtCafeRequest[], vendorId:number):Pay
   });
 }
 const keyOf=(row:PayAtCafeRequest)=>row.batch_id?`batch:${row.batch_id}`:`booking:${row.bookingId}`;
-const VISIBLE=3;
 
 export default function PayAtCafeRequests({vendorId,onCount,onDetails}:{vendorId:number|null;onCount?:(count:number)=>void;onDetails?:(row:PayAtCafeRequest,label:{name:string;station:string})=>void}){
   const {activeStaff,can}=useAccess();
@@ -42,6 +42,8 @@ export default function PayAtCafeRequests({vendorId,onCount,onDetails}:{vendorId
   const [rowErrors,setRowErrors]=useState<Record<string,string>>({});
   const [leaving,setLeaving]=useState<Record<string,boolean>>({});
   const [now,setNow]=useState(()=>Date.now());
+  const [below,setBelow]=useState(0);
+  const list=useRef<HTMLUListElement|null>(null);
   const controller=useRef<AbortController|null>(null);
   const locks=useRef(new Set<string>());
   const context=useRef('');
@@ -97,9 +99,12 @@ export default function PayAtCafeRequests({vendorId,onCount,onDetails}:{vendorId
     finally{locks.current.delete(k);setBusy(b=>{const n={...b};delete n[k];return n;});}
   }
 
-  const more=Math.max(0,visibleCount-VISIBLE);
-  return <section className="gaming-panel shrink-0 rounded-xl border border-border p-3" aria-label="Pay at Cafe requests">
-    <header className="mb-2 flex items-center gap-2 px-1">
+  const fresh=useFreshKeys(requests.map(keyOf));
+  // Rows still below the visible part of the list: the card keeps its size and scrolls.
+  const measure=()=>{const el=list.current;if(!el){setBelow(0);return;}const edge=el.scrollTop+el.clientHeight;setBelow(Array.from(el.children).filter(li=>(li as HTMLElement).offsetTop+8>=edge).length);};
+  useEffect(()=>{measure();if(typeof window==='undefined')return;window.addEventListener('resize',measure);return()=>window.removeEventListener('resize',measure);},[requests.length,loading]);
+  return <section className="rail-card gaming-panel flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border p-3" aria-label="Pay at Cafe requests">
+    <header className="mb-2 flex shrink-0 items-center gap-2 px-1">
       <Wallet className="h-4 w-4 text-muted-foreground"/>
       <h2 className="t-section-title text-foreground">Pay at Cafe</h2>
       {visibleCount>0&&<span className="dash-chip rounded-full bg-amber-500/15 text-amber-300">{visibleCount}</span>}
@@ -110,10 +115,10 @@ export default function PayAtCafeRequests({vendorId,onCount,onDetails}:{vendorId
       </span>
     </header>
     {error&&<p role="alert" className="mx-1 mb-1 text-xs text-red-300">{error} <button type="button" className="font-semibold underline" onClick={()=>void refresh()}>Retry</button></p>}
-    {loading?<p className="flex items-center gap-2 px-2 py-3 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin"/>Loading requests…</p>
-    :requests.length===0?(!error&&<p className="px-2 py-3 text-xs text-muted-foreground">No pending requests</p>)
-    :<div className="relative">
-      <ul className="max-h-[18.5rem] divide-y divide-white/[0.07] overflow-y-auto overscroll-contain" aria-label="Pending requests">
+    {loading?<p className="m-auto flex items-center gap-2 px-2 py-3 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin"/>Loading requests…</p>
+    :requests.length===0?(!error&&<p className="m-auto px-2 py-3 text-center text-xs text-muted-foreground">No pending requests</p>)
+    :<div className="relative flex min-h-0 flex-1 flex-col">
+      <ul ref={list} onScroll={measure} className="min-h-0 flex-1 divide-y divide-white/[0.07] overflow-y-auto overscroll-contain" aria-label="Pending requests">
         {requests.map(row=>{
           const k=keyOf(row);
           const name=requestDisplayName(row.username,row.customer_phone);
@@ -123,7 +128,7 @@ export default function PayAtCafeRequests({vendorId,onCount,onDetails}:{vendorId
           const wait=waitingLabel(row.emitted_at,now);
           const amount=Number(row.total_amount??row.slot_price?.single_slot_price??0);
           const doing=busy[k];
-          return <li key={k} className={cn('py-1 transition-all duration-200',leaving[k]&&'pointer-events-none -translate-x-3 opacity-0')}>
+          return <li key={k} className={cn('rounded-lg py-1 transition-all duration-200',fresh.has(k)&&FRESH_ROW,leaving[k]&&'pointer-events-none -translate-x-3 opacity-0')}>
             <div className="flex items-start gap-2 rounded-lg px-2 pt-1.5 hover:bg-muted/40">
               <button type="button" onClick={()=>onDetails?.(row,{name,station:ids.length?station:''})} disabled={!onDetails}
                 className="min-w-0 flex-1 text-left disabled:cursor-default" title={onDetails?'Open booking details':undefined}>
@@ -146,7 +151,7 @@ export default function PayAtCafeRequests({vendorId,onCount,onDetails}:{vendorId
           </li>;
         })}
       </ul>
-      {more>0&&<p className="pointer-events-none mt-1 border-t border-white/[0.07] px-2 pt-1.5 text-center text-xs text-muted-foreground">+{more} more · scroll the list</p>}
+      {below>0&&<p className="pointer-events-none shrink-0 border-t border-white/[0.07] px-2 pt-1.5 text-center text-xs text-muted-foreground">+{below} more · scroll the list</p>}
     </div>}
   </section>;
 }
