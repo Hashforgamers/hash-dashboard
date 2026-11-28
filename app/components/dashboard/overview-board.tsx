@@ -18,6 +18,7 @@ import { durationLabel, formatRupees } from "@/lib/desk-bill"
 import { StationMapView, focusStation, requestStationBooking } from "../station-map/station-map-view"
 import { CurrentSlots } from "../current-slot"
 import PayAtCafeRequests from "../pay-at-cafe-requests"
+import { FRESH_ROW, RailCard, RailEmpty, useFreshKeys } from "./rail-card"
 import { requestTimeRange } from "@/lib/pay-at-cafe"
 
 type View = "map" | "list"
@@ -63,7 +64,9 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
     return dedupeBookings(rows.map(bookingWindowOf).filter((b): b is WindowBooking => !!b && b.end > now)).sort((a, b) => a.start - b.start)
   }, [landing, now])
   const attention = useMemo(() => needsAttention(stations), [stations])
-  const soon = upcoming.filter(b => b.start <= now + 3 * 3600_000).slice(0, 8)
+  const soon = upcoming.filter(b => b.start <= now + 3 * 3600_000).slice(0, 12)
+  const freshAttention = useFreshKeys(attention.map(item => `${item.kind}-${item.stationId}`))
+  const freshSoon = useFreshKeys(soon.map(b => `${b.bookingId}-${b.start}`))
   const [openBooking, setOpenBooking] = useState<string | null>(null)
   // Drag a Coming up booking onto a free tile (or pick it, then tap a tile) to start it there.
   const [placing, setPlacing] = useState<{ booking: WindowBooking; name: string } | null>(null)
@@ -95,17 +98,18 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-12">
         {/* Floor / Live sessions */}
         <section className="gaming-panel flex min-h-[560px] min-w-0 flex-col overflow-hidden rounded-xl border border-border p-4 xl:col-span-8 xl:min-h-0 2xl:col-span-9" aria-label="Floor">
-          <header className="mb-3 flex flex-wrap items-center gap-3">
-            <div className="min-w-0">
+          {/* One line that never wraps: a Pay at Cafe pill appearing must not push the floor down. */}
+          <header className="mb-3 flex items-center gap-3">
+            <div className="min-w-0 flex-1 basis-0">
               <h2 className="t-section-title text-foreground">{view === "map" ? "Floor" : "Live sessions"}</h2>
-              <p className="text-xs text-muted-foreground">{view === "map" ? "Tap a station to start, extend or end a session" : "Release, add meals and settle from the table"}</p>
+              <p className="truncate text-xs text-muted-foreground">{view === "map" ? "Tap a station to start, extend or end a session" : "Release, add meals and settle from the table"}</p>
             </div>
             {/* One slim strip instead of KPI cards: the map chips, Needs attention and Coming up cover the rest. */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-l border-border pl-4 text-sm" aria-label="Today at a glance">
+            <div className="flex shrink-0 items-center gap-x-3 border-l border-border pl-3 text-sm whitespace-nowrap" aria-label="Today at a glance">
               <span className="inline-flex items-center gap-2">
                 <span className="tabular-nums font-semibold text-foreground">{availability.all.inUse}</span>
                 <span className="text-muted-foreground">of {availability.all.total} in use</span>
-                <span aria-hidden className="block h-1.5 w-16 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-primary" style={{ width: `${Math.round((availability.all.inUse / Math.max(1, availability.all.total)) * 100)}%` }} /></span>
+                <span aria-hidden className="hidden h-1.5 w-16 overflow-hidden 2xl:block rounded-full bg-muted"><span className="block h-full rounded-full bg-primary" style={{ width: `${Math.round((availability.all.inUse / Math.max(1, availability.all.total)) * 100)}%` }} /></span>
               </span>
 
               {!!payAtCafe && payAtCafe > 0 && (
@@ -114,7 +118,7 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
                 </button>
               )}
             </div>
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ml-auto flex shrink-0 items-center gap-2">
               <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-1" role="radiogroup" aria-label="Floor view">
                 {([["map", LayoutGrid, "Map"], ["list", List, "List"]] as const).map(([key, Icon, label]) => (
                   <button key={key} type="button" role="radio" aria-checked={view === key} onClick={() => pickView(key)}
@@ -138,19 +142,19 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
         </section>
 
         {/* Rail */}
-        <aside className="flex min-h-0 min-w-0 flex-col gap-3 xl:col-span-4 xl:overflow-y-auto 2xl:col-span-3" aria-label="Needs attention and upcoming">
-          <RailCard title="Needs attention" count={attention.length} icon={AlertTriangle}>
-            {attention.length === 0 ? <Empty text="All sessions on track" /> : attention.slice(0, 6).map(item => (
-              <RailRow key={`${item.kind}-${item.stationId}`} onClick={() => openStation(item.stationId)}
+        <aside className="overview-rail min-w-0 xl:col-span-4 xl:overflow-y-auto 2xl:col-span-3" aria-label="Needs attention and upcoming">
+          <div className="rail-slot rail-slot-attention"><RailCard title="Needs attention" count={attention.length} icon={AlertTriangle}>
+            {attention.length === 0 ? <RailEmpty text="All sessions on track" /> : attention.map(item => (
+              <RailRow key={`${item.kind}-${item.stationId}`} fresh={freshAttention.has(`${item.kind}-${item.stationId}`)} onClick={() => openStation(item.stationId)}
                 lead={<span className={cn("dash-chip",
                   item.kind === "overtime" ? "bg-red-500/15 text-red-300" : item.kind === "ending" ? "bg-amber-500/15 text-amber-300" : "bg-muted text-muted-foreground")}>{item.code}</span>}
                 title={item.player}
                 meta={item.kind === "unpaid" ? `${formatRupees(item.amountDue)} due · ${remainingLabel(item.remainingMs)}` : `${remainingLabel(item.remainingMs)}${item.amountDue > 0 ? ` · ${formatRupees(item.amountDue)} due` : ""}`}
                 tone={item.kind === "overtime" ? "text-red-300" : item.kind === "ending" ? "text-amber-300" : "text-muted-foreground"} />
             ))}
-          </RailCard>
+          </RailCard></div>
 
-          <div id="overview-pay-at-cafe" className="shrink-0 rounded-xl transition-shadow"><PayAtCafeRequests vendorId={vendorId} onCount={setPayAtCafe}
+          <div id="overview-pay-at-cafe" className="rail-slot rail-slot-pay rounded-xl transition-shadow"><PayAtCafeRequests vendorId={vendorId} onCount={setPayAtCafe}
             onDetails={(row, label) => {
               const booking = bookingWindowOf({ bookingId: row.bookingId, username: label.name, customer_phone: row.customer_phone || "",
                 customer_email: row.customer_email || undefined, date: row.date, time: requestTimeRange(row),
@@ -158,8 +162,8 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
               if (booking) actions.details({ booking, code: label.station, name: "" })
             }} /></div>
 
-          <RailCard title="Coming up" count={soon.length} icon={CalendarClock} action={<button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={onOpenSchedule}>Schedule</button>}>
-            {soon.length === 0 ? <Empty text="Nothing in the next 3 hours" /> : soon.map(b => {
+          <div className="rail-slot rail-slot-coming"><RailCard title="Coming up" count={soon.length} icon={CalendarClock} action={<button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={onOpenSchedule}>Schedule</button>}>
+            {soon.length === 0 ? <RailEmpty text="Nothing in the next 3 hours" /> : soon.map(b => {
               const key = `${b.bookingId}-${b.start}`
               const code = stationCode(b.stationId)
               const pay = b.raw ? paymentLabel(b.raw) : null
@@ -170,7 +174,7 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
                       title="Click for actions, or drag onto a free station to start"
                       onDragStart={e => { e.dataTransfer.effectAllowed = "copy"; e.dataTransfer.setData("text/plain", String(b.bookingId || "")); setOpenBooking(null); startPlacing(b) }}
                       onDragEnd={() => window.setTimeout(() => setPlacing(null), 50)}
-                      className={cn("group flex w-full cursor-grab items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-muted/60 active:cursor-grabbing", (openBooking === key || placing?.booking === b) && "bg-muted/60")}>
+                      className={cn("group flex w-full cursor-grab items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-muted/60 active:cursor-grabbing", (openBooking === key || placing?.booking === b) && "bg-muted/60", freshSoon.has(key) && FRESH_ROW)}>
                       <span className="w-[4.25rem] shrink-0 text-xs font-semibold tabular-nums text-foreground">{showClock(istClockOf(b.start))}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium text-foreground">{b.name}</span>
@@ -200,7 +204,7 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
                 </Popover>
               )
             })}
-          </RailCard>
+          </RailCard></div>
         </aside>
       </div>
       {actions.host}
@@ -230,25 +234,9 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
 
 const refreshDashboard = () => { if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("refresh-dashboard")) }
 
-function RailCard({ title, count, icon: Icon, action, children }: {
-  title: string; count: number; icon: React.ComponentType<{ className?: string }>; action?: React.ReactNode; children: React.ReactNode
-}) {
+function RailRow({ lead, title, meta, tone, onClick, fresh }: { lead: React.ReactNode; title: string; meta: string; tone: string; onClick: () => void; fresh?: boolean }) {
   return (
-    <section className="gaming-panel shrink-0 rounded-xl border border-border p-3" aria-label={title}>
-      <header className="mb-2 flex items-center gap-2 px-1">
-        <Icon className="h-4 w-4 text-muted-foreground" />
-        <h2 className="t-section-title text-foreground">{title}</h2>
-        {count > 0 && <span className="dash-chip rounded-full bg-muted text-foreground">{count}</span>}
-        <span className="ml-auto">{action}</span>
-      </header>
-      <div className="space-y-1">{children}</div>
-    </section>
-  )
-}
-
-function RailRow({ lead, title, meta, tone, onClick }: { lead: React.ReactNode; title: string; meta: string; tone: string; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className="group flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-muted/60">
+    <button type="button" onClick={onClick} className={cn("group flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-muted/60", fresh && FRESH_ROW)}>
       {lead}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-foreground">{title}</span>
@@ -259,6 +247,3 @@ function RailRow({ lead, title, meta, tone, onClick }: { lead: React.ReactNode; 
   )
 }
 
-function Empty({ text }: { text: string }) {
-  return <p className="px-2 py-3 text-xs text-muted-foreground">{text}</p>
-}

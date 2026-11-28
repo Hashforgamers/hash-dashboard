@@ -462,3 +462,16 @@ svg[data-search-icon],
 
 /* Pay at Cafe card in the Overview rail: same title size as the other rail cards. */
 .dashboard-typography #overview-pay-at-cafe h2 { font-size: 15px; line-height: 20px; font-weight: 600; }
+
+/* Overview rail: three fixed regions beside the floor. Card heights never follow their
+   content, so new Pay at Cafe requests or attention items never move the cards below. */
+.overview-rail { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.overview-rail > .rail-slot { flex: none; min-height: 0; display: flex; flex-direction: column; }
+.overview-rail > .rail-slot > * { flex: 1; min-height: 0; }
+.overview-rail > .rail-slot-attention { height: 260px; }
+.overview-rail > .rail-slot-pay { height: 230px; }
+.overview-rail > .rail-slot-coming { height: 300px; }
+@media (min-width: 1280px) and (min-height: 760px) {
+  .overview-rail { display: grid; grid-template-rows: minmax(150px, 38fr) minmax(170px, 24fr) minmax(170px, 38fr); height: 100%; overflow: hidden; }
+  .overview-rail > .rail-slot-attention, .overview-rail > .rail-slot-pay, .overview-rail > .rail-slot-coming { height: auto; }
+}
