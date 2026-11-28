@@ -415,3 +415,9 @@ export function normaliseLayout(positions: SavePosition[], zones: Zone[]): { pos
   }))
   return { positions: outPositions, zones: outZones }
 }
+
+/** The bottom station bar repeats what the floor map shows, so it stays off Dashboard and Gaming Stations. */
+export function stationBarVisible(pathname: string): boolean {
+  const path = String(pathname || "")
+  return !["/dashboard", "/gaming", "/select-cafe"].some(prefix => path === prefix || path.startsWith(`${prefix}/`))
+}

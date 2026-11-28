@@ -223,3 +223,12 @@ test('"+ New session" opens on the console type the floor map is showing',()=>{
   const form=fs.readFileSync(path.join(__dirname,'../app/components/newSlot.tsx'),'utf8')
   assert.match(form,/setStationIds\(\[\]\); setStationAuto\(true\); setPreferredStation\(null\); setPickerConsole\(""\)/)
 })
+
+test('bottom station bar: hidden where the floor map shows availability, same count elsewhere',()=>{
+  for(const p of ['/dashboard','/dashboard/','/gaming','/gaming/x','/select-cafe'])assert.equal(m.stationBarVisible(p),false,p)
+  for(const p of ['/bookings','/transactions','/games','/dashboarding'])assert.equal(m.stationBarVisible(p),true,p)
+  const layout=fs.readFileSync(path.join(__dirname,'../app/(layout)/dashboard-layout.tsx'),'utf8')
+  assert.match(layout,/availabilitySummary\(stations\)\.types/)
+  assert.match(layout,/current\.used \+= t\.inUse/)
+  assert.match(layout,/stationBarVisible\(pathname\) && <StatusBar/)
+})
