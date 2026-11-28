@@ -9,6 +9,8 @@ import CreditAccountModal, { type MonthlyCreditAccountSummary } from "./credit-a
 import { UpiQrPanel, cancelUpiQr, createUpiQr, useUpiQrPolling, type UpiQrState } from "./upi-qr-collect";
 import { useTimeFormat } from "@/app/hooks/useTimeFormat";
 import { TimeField } from "./time-field";
+import { useStationLabels } from "@/app/hooks/useStationLabels";
+import { istClockOf } from "@/lib/station-map";
 import { durationLabel, endChoices, formatRupees, istIso } from "@/lib/desk-bill";
 
 interface ExtraBookingOverlayProps {
@@ -78,6 +80,8 @@ interface RuntimeBill {
     cafe_policy_credit_paise?: number;
     pricing_error?: string;
   };
+  // Additive (hfg-dashboard): play the kiosk did not meter because it stopped reporting.
+  offline_overtime?: { last_seen_at: string; metered_until: string; unmetered_seconds: number; extra_paise: number; until: string } | null;
 }
 
 // Desk payment modes the session engine records for kiosk extra time. Credit and
@@ -111,6 +115,8 @@ interface ReleaseQuote {
 
 const istDate = (naive?: string | null) => (naive ? new Date(`${naive.slice(0, 19)}+05:30`) : null);
 const clockOfIso = (naive?: string | null) => (naive ? naive.slice(11, 16) : "");
+// Session-engine times are UTC ("…Z"); show them on the cafe clock.
+const utcClock = (iso?: string | null) => (iso && Number.isFinite(Date.parse(iso)) ? istClockOf(Date.parse(iso)) : "");
 
 interface VendorUserSummary {
   id?: number;
@@ -132,6 +138,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   releaseSlot,
 }) => {
   const { time: showClock } = useTimeFormat();
+  const { labelFor, machineName } = useStationLabels();
   const [paymentMode, setPaymentMode] = useState("cash");
   const [loading, setLoading] = useState(false);
   const [waiveOffAmount, setWaiveOffAmount] = useState<string>("");
@@ -157,6 +164,9 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const runtimeId = selectedSlot?.runtime?.runtime_id as string | undefined;
   const meteredByKiosk = Boolean(runtimeId);
   const [runtimeBill, setRuntimeBill] = useState<RuntimeBill | null>(null);
+  // Staff confirmed the gamer kept playing while the PC kiosk was not reporting.
+  const [countOffline, setCountOffline] = useState(false);
+  useEffect(() => { if (!showOverlay) setCountOffline(false) }, [showOverlay]);
   const [runtimeError, setRuntimeError] = useState("");
   const runtimeLock = useRef(false);
   // A closed session left only its bill: no running clock and no PC to free.
@@ -396,7 +406,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     try {
       let bill = await cafeCall<RuntimeBill>(prefix);
       if (!bill.ended_at) {
-        bill = await cafeCall<RuntimeBill>(`${prefix}/end`, { mode: "now", revision: bill.revision, idempotency_key: `checkout-${runtimeId}-${bill.revision}-end` });
+        bill = await cafeCall<RuntimeBill>(`${prefix}/end`, { mode: "now", revision: bill.revision, idempotency_key: `checkout-${runtimeId}-${bill.revision}-end${countOffline ? "-offline" : ""}`, count_offline_play: countOffline || undefined });
       }
       setRuntimeBill(bill);
       if (bill.billing.requires_reconciliation) {
@@ -819,7 +829,8 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const pendingReduction = releaseEligible ? Number(releaseQuote?.pending_reduction || 0) : 0;
   const parsedWaiveOff = (parseFloat(waiveOffAmount) || 0) + pendingReduction;
   const dueBeforeWaive = computedExtraAmount + pendingMealsAmount + historicalPendingExtraAmount + pendingBaseAmount;
-  const kioskDuePaise = meteredByKiosk ? Number(runtimeBill?.billing.amount_due_paise || 0) : 0;
+  const offlinePlay = meteredByKiosk && runtimeBill && !runtimeBill.ended_at ? runtimeBill.offline_overtime || null : null;
+  const kioskDuePaise = meteredByKiosk ? Number(runtimeBill?.billing.amount_due_paise || 0) + (countOffline && offlinePlay ? Number(offlinePlay.extra_paise || 0) : 0) : 0;
   const kioskDue = kioskDuePaise / 100;
   // PC time joins the booking bill when a discount is given (so it can cover the
   // PC time too) or when credit / UPI QR collects it. Otherwise it is paid directly.
@@ -905,9 +916,10 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
               <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
                 <div className="min-w-0">
                   <h2 id="extra-payment-title" className="text-lg font-semibold text-foreground">End session</h2>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {selectedSlot.username} · {selectedSlot.consoleType}{selectedSlot.consoleNumber ? ` #${selectedSlot.consoleNumber}` : ""} · {isGroupBill ? groupBookingIds.map((id) => `#${id}`).join(", ") : `#${resolveBookingId(selectedSlot) || "—"}`}
+                  <p className="truncate text-sm text-foreground">
+                    {labelFor(selectedSlot.consoleId, selectedSlot.consoleType || "Station")} · {selectedSlot.username} · {isGroupBill ? groupBookingIds.map((id) => `#${id}`).join(", ") : `#${resolveBookingId(selectedSlot) || "—"}`}
                   </p>
+                  {machineName(selectedSlot.consoleId) && <p className="truncate text-[11px] text-muted-foreground">{machineName(selectedSlot.consoleId)}</p>}
                 </div>
                 <button type="button" aria-label="Close" disabled={loading} onClick={() => setShowOverlay(false)} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted disabled:opacity-50"><X className="h-4 w-4" /></button>
               </div>
@@ -957,8 +969,22 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                     )}
                     {meteredByKiosk ? (
                       <div className={rowCls}>
-                        <span className="text-muted-foreground">PC extra time{runtimeBill && !runtimeBill.ended_at ? " (still running)" : ""}</span>
+                        <span className="text-muted-foreground">PC extra time{runtimeBill && !runtimeBill.ended_at ? " (live)" : ""}</span>
                         <span className="tabular-nums text-foreground">{runtimeBill ? rupees(kioskDuePaise) : runtimeError ? "Unavailable" : "…"}</span>
+                      </div>
+                    ) : null}
+                    {meteredByKiosk && offlinePlay ? (
+                      <div className="space-y-1.5 py-2 text-xs">
+                        <p className="text-amber-300">
+                          The PC stopped reporting at {showClock(utcClock(offlinePlay.last_seen_at))}, so {durationLabel(Math.round(offlinePlay.unmetered_seconds / 60))} of play after {showClock(utcClock(offlinePlay.metered_until))} is not metered.
+                        </p>
+                        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md border border-border bg-muted/30 px-2.5 py-2">
+                          <span className="flex items-center gap-2 text-foreground">
+                            <input type="checkbox" checked={countOffline} onChange={(e) => setCountOffline(e.target.checked)} />
+                            Player kept playing: charge until now
+                          </span>
+                          <span className="tabular-nums text-foreground">+{rupees(Number(offlinePlay.extra_paise || 0))}</span>
+                        </label>
                       </div>
                     ) : !sessionClosed && (computedExtraAmount > 0 || overtimeMinutes > 0) ? (
                       <div className={rowCls}>

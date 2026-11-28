@@ -4,6 +4,7 @@ import { createPortal } from "react-dom"
 import { toast } from "sonner"
 import {
   Check, Clock, Eye, LayoutGrid, Maximize2, Minus, Move, Phone, Play, Plus, Power, RotateCcw, Tag, Trash2, X,
+  UtensilsCrossed,
 } from "lucide-react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Button } from "@/components/ui/button"
@@ -18,8 +19,9 @@ import {
   type Cell, type Station, type StationState, type Zone,
 } from "@/lib/station-map"
 import { formatRupees } from "@/lib/desk-bill"
-import { bookingWindowOf, extensionStart } from "@/lib/schedule-map"
+import { bookingWindowOf, dropValidity, extensionStart, type WindowBooking } from "@/lib/schedule-map"
 import { BookingDetailsDialog } from "../dashboard/booking-card"
+import MealDetailsModal from "../mealsDetailmodal"
 import ExtraBookingOverlay from "../extraBookingOverlay"
 import { BookingQuickView } from "../booking-quick-view"
 import { calculateExtraAmount, calculateExtraTime, formatTime, normalizeLiveSlot, releaseSlot } from "../current-slot"
@@ -51,10 +53,14 @@ export function focusStation(stationId: number) {
   window.dispatchEvent(new CustomEvent(FOCUS_STATION_EVENT, { detail: { stationId } }))
 }
 
-export function StationMapView({ embedded = false, actions }: {
+export function StationMapView({ embedded = false, actions, placing = null, onPlace, onCancelPlace }: {
   /** Dashboard overview: no Arrange (that stays in Gaming Stations), own zoom memory. */
   embedded?: boolean
   actions?: React.ReactNode
+  /** An upcoming booking being placed (dragged from Coming up, or picked then tapped). */
+  placing?: { booking: WindowBooking; name: string } | null
+  onPlace?: (station: Station) => void
+  onCancelPlace?: () => void
 } = {}) {
   const { vendorId, consoles, landingData, refreshConsoles, refreshLanding, consolesLoading } = useDashboardData()
   const { can } = useAccess()
@@ -98,6 +104,7 @@ export function StationMapView({ embedded = false, actions }: {
   const [saving, setSaving] = useState(false)
   const [endSlot, setEndSlot] = useState<any | null>(null)
   const [details, setDetails] = useState<Station | null>(null)
+  const [meals, setMeals] = useState<{ bookingId: string; name: string } | null>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
@@ -188,6 +195,12 @@ export function StationMapView({ embedded = false, actions }: {
     : [...types].sort((a, b) => b.count - a.count)[0]?.type || ""
   const typeStations = useMemo(() => stations.filter(s => s.type === activeType), [stations, activeType])
   useEffect(() => setZoomType(activeType), [activeType])
+  useEffect(() => {
+    if (!placing) return
+    const type = stationsRef.current.find(st => st.gameId === placing.booking.gameId)?.type
+    if (type) setTypeFilter(type)
+    setOpenId(null)
+  }, [placing, setTypeFilter])
   const counts = useMemo(() => stateCounts(typeStations), [typeStations])
   const occupied = stations.filter(s => s.state === "busy" || s.state === "ending").length
 
@@ -315,7 +328,7 @@ export function StationMapView({ embedded = false, actions }: {
     const next = extensionStart(s, now)
     const handled = requestStationBooking({
       type: s.type, gameId: s.gameId ?? undefined, stationId: s.id, mode: "extend",
-      startClock: istClockOf(next.start), durationMin: minutes,
+      startClock: istClockOf(next.start), durationMin: minutes + next.overtimeMinutes,
       customer: s.player ? { name: s.player, phone: s.phone } : undefined,
       extendsBookingId: next.extendsBookingId ?? undefined,
     })
@@ -406,6 +419,13 @@ export function StationMapView({ embedded = false, actions }: {
         </div>
       )}
 
+      {placing && !arranging && (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-100">
+          Drop <span className="font-semibold">{placing.name}</span> on a highlighted free station, or tap one.
+          <button type="button" className="ml-auto rounded-md border border-emerald-400/40 px-2.5 py-1 text-xs font-semibold hover:bg-emerald-500/20" onClick={onCancelPlace}>Cancel</button>
+        </div>
+      )}
+
       {mapLayout.local && !arranging && (
         <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
           This layout is saved on this device only: {mapLayout.serverReady === false ? "the server is not updated for floor maps yet." : "it has not reached the server yet."} It syncs automatically.
@@ -485,6 +505,20 @@ export function StationMapView({ embedded = false, actions }: {
                   />
                 )
                 const note = arranging ? null : tileFootnote(s)
+                const drop = placing && !arranging ? dropValidity(placing.booking, s, now, ms => showClock(istClockOf(ms))) : null
+                if (drop) {
+                  return (
+                    <div key={s.id} data-station-id={s.id}
+                      className={cn("absolute z-10 rounded-lg transition-[opacity,box-shadow] duration-150", drop.enabled ? "ring-2 ring-emerald-400/80 ring-offset-2 ring-offset-background" : "opacity-35")}
+                      style={{ ...at(cell), width: CELL_W, height: CELL_H }} title={drop.enabled ? `Start ${placing!.name} on ${s.code}` : drop.reason}
+                      onDragOver={e => { if (drop.enabled) { e.preventDefault(); e.dataTransfer.dropEffect = "copy" } }}
+                      onDrop={e => { e.preventDefault(); if (drop.enabled) onPlace?.(s) }}
+                      onClickCapture={e => { e.preventDefault(); e.stopPropagation(); if (drop.enabled) onPlace?.(s); else toast.info(drop.reason) }}>
+                      {note && <p className={cn("absolute inset-x-0.5 bottom-0 truncate text-[11px] leading-4 tabular-nums", note.tone)}>{note.text}</p>}
+                      {tile}
+                    </div>
+                  )
+                }
                 return (
                   <div key={s.id} data-station-id={s.id} className={cn("absolute z-10 transition-[left,top,opacity] duration-200", dimmed && "pointer-events-none opacity-20")}
                     style={{ ...at(cell), width: CELL_W, height: CELL_H }}>
@@ -495,7 +529,8 @@ export function StationMapView({ embedded = false, actions }: {
                         <PopoverContent side="right" align="start" sideOffset={8} collisionPadding={12} className="w-[320px] bg-popover p-0">
                           <StationPopover station={s} now={now} showClock={showClock} canBook={canBook}
                             onStart={() => startSession(s)} onExtend={m => extend(s, m)} onEnd={() => endSession(s)}
-                            onDetails={() => { setOpenId(null); setDetails(s) }} onClose={() => setOpenId(null)} />
+                            onDetails={() => { setOpenId(null); setDetails(s) }} onClose={() => setOpenId(null)}
+                            onMeals={() => { setOpenId(null); if (s.bookingId) setMeals({ bookingId: String(s.bookingId), name: s.player || "Guest" }) }} />
                         </PopoverContent>
                       </Popover>
                     )}
@@ -522,8 +557,9 @@ export function StationMapView({ embedded = false, actions }: {
         />,
         document.body,
       )}
+      {meals && <MealDetailsModal isOpen onClose={() => setMeals(null)} bookingId={meals.bookingId} customerName={meals.name} initialMode="add" vendorId={vendorId ? String(vendorId) : undefined} />}
       {details && (
-        <BookingDetailsDialog live vendorId={vendorId} code={details.code} name={details.fullName}
+        <BookingDetailsDialog live vendorId={vendorId} onMeals={() => { const d = details; setDetails(null); if (d.bookingId) setMeals({ bookingId: String(d.bookingId), name: d.player || "Guest" }) }} code={details.code} name={details.fullName}
           booking={(details.liveSlot && bookingWindowOf(details.liveSlot)) || {
             bookingId: details.bookingId, name: details.player || "Guest", phone: details.phone, start: details.start ?? now, end: details.end ?? now,
             stationId: details.id, gameId: details.gameId, status: "current", raw: details.liveSlot || {},
@@ -534,7 +570,8 @@ export function StationMapView({ embedded = false, actions }: {
   )
 }
 
-function StationPopover({ station: s, now, showClock, canBook, onStart, onExtend, onEnd, onDetails, onClose }: {
+function StationPopover({ station: s, now, showClock, canBook, onStart, onExtend, onEnd, onDetails, onClose, onMeals }: {
+  onMeals: () => void
   station: Station
   now: number
   showClock: (value: string) => string
@@ -546,6 +583,7 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onExtend
   onClose: () => void
 }) {
   const live = s.state === "busy" || s.state === "ending"
+  const overtime = live && s.remainingMs !== null && s.remainingMs < 0
   const tail = phoneTail(s.phone)
   const clock = (ms: number) => showClock(istClockOf(ms))
   const label = "text-[11px] font-medium uppercase tracking-wider text-muted-foreground"
@@ -555,9 +593,15 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onExtend
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="text-lg font-semibold leading-none text-foreground">{s.code}</span>
-            <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium", STATE_STYLE[s.state].tile.split(" hover:")[0], STATE_STYLE[s.state].text)}>
-              <StateDot state={s.state} className="h-1.5 w-1.5" />{STATION_STATE_LABEL[s.state]}
-            </span>
+            {overtime ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-red-500/40 bg-red-500/10 px-2 py-0.5 text-[11px] font-semibold text-red-300">
+                <StateDot state="ending" className="h-1.5 w-1.5 !bg-red-400" />Overtime {remainingLabel(s.remainingMs).replace(" over", "")}
+              </span>
+            ) : (
+              <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium", STATE_STYLE[s.state].tile.split(" hover:")[0], STATE_STYLE[s.state].text)}>
+                <StateDot state={s.state} className="h-1.5 w-1.5" />{STATION_STATE_LABEL[s.state]}
+              </span>
+            )}
           </div>
           <p className="mt-1 truncate text-xs text-muted-foreground" title={s.fullName}>{s.typeName} · {s.fullName}</p>
         </div>
@@ -581,8 +625,12 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onExtend
           </div>
           <dl className="grid grid-cols-2 gap-3 text-xs">
             <div><dt className={label}>Rate</dt><dd className="mt-0.5 text-foreground">{s.slotPrice != null ? `${formatRupees(s.slotPrice)} / slot` : s.typeName}</dd></div>
-            <div><dt className={label}>Amount</dt><dd className={cn("mt-0.5 tabular-nums", s.amountDue > 0 ? "text-amber-300" : "text-emerald-300")}>{s.amountDue > 0 ? `${formatRupees(s.amountDue)} due` : "Paid"}</dd></div>
+            <div><dt className={label}>Amount</dt><dd className={cn("mt-0.5 tabular-nums", s.amountDue > 0 || overtime ? "text-amber-300" : "text-emerald-300")}>{s.amountDue > 0 ? `${formatRupees(s.amountDue)} due` : overtime ? "Paid + extra time due" : "Paid"}</dd></div>
           </dl>
+          <button type="button" onClick={onMeals} disabled={!s.bookingId}
+            className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-card text-sm font-medium text-foreground transition-colors hover:border-primary/60 hover:bg-primary/10 disabled:opacity-45">
+            <UtensilsCrossed className="h-3.5 w-3.5" />Add meal / snacks
+          </button>
           {canBook && s.end !== null && (
             <div>
               <p className={label}>Extend</p>

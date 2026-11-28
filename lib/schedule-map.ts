@@ -285,18 +285,34 @@ export function liveActions(s: Pick<Station, "end" | "bookingId" | "liveSlot" | 
 }
 
 /**
- * Extending a live session: start where the booking is scheduled to end so
- * the booking service excludes the session's own booking (extendsBookingId).
- * Overtime (the scheduled end has passed) starts now without chaining.
+ * Extending a live session always chains onto the player's own booking on the
+ * same station (extendsBookingId), starting at its booked end:
+ * - before the end: the extra time follows on seamlessly;
+ * - in overtime: the extension still starts at the booked end, so the overtime
+ *   minutes are inside the extension (checkout prices overtime only after the
+ *   chained end, so nothing is billed twice). overtimeMinutes is added to the
+ *   chosen extra time so the session ends that long after now.
  */
-export function extensionStart(st: Pick<Station, "end" | "bookingId" | "liveSlot">, now: number): { start: number; extendsBookingId: number | null } {
+export function extensionStart(st: Pick<Station, "end" | "bookingId" | "liveSlot">, now: number): { start: number; extendsBookingId: number | null; overtimeMinutes: number } {
   const scheduled = st.liveSlot ? bookingWindowOf(st.liveSlot)?.end ?? null : null
   const end = scheduled ?? st.end
-  if (end !== null && end > now) {
-    const exact = Math.ceil(end / MINUTE) * MINUTE
-    return { start: exact, extendsBookingId: scheduled !== null && st.bookingId ? st.bookingId : null }
-  }
-  return { start: Math.ceil(now / MINUTE) * MINUTE, extendsBookingId: null }
+  if (end === null) return { start: Math.ceil(now / MINUTE) * MINUTE, extendsBookingId: null, overtimeMinutes: 0 }
+  const start = Math.round(end / MINUTE) * MINUTE
+  const overtimeMinutes = Math.max(0, Math.ceil((now - start) / MINUTE))
+  return { start, extendsBookingId: st.bookingId ?? null, overtimeMinutes }
+}
+
+/**
+ * Which station-busy report is the player's own session: the booking service
+ * holds a running session's station into its overtime, so for an extension
+ * that report must not block. A later booking (busy from after the extension
+ * starts) still does.
+ */
+export function ownSessionBusy(row: { available: boolean; next_busy_at?: string | null } | undefined, extensionStartMs: number): boolean {
+  if (!row || row.available) return false
+  if (!row.next_busy_at) return true
+  const at = Date.parse(row.next_busy_at)
+  return !Number.isFinite(at) || at <= extensionStartMs
 }
 
 /**
@@ -317,4 +333,25 @@ export function dedupeBookings(list: WindowBooking[]): WindowBooking[] {
     if ((flexB && !flexSeen) || (flexB === flexSeen && (b.stationId && !seen.stationId))) byId.set(b.bookingId, b)
   }
   return [...out, ...byId.values()]
+}
+
+/**
+ * Can this upcoming booking be started on this station by dropping it there?
+ * Same rules as Check in, plus the station must be free now and of the
+ * booking's console type.
+ */
+export function dropValidity(
+  b: Pick<WindowBooking, "start" | "end" | "bookingId" | "raw" | "gameId">,
+  st: Pick<Station, "state" | "gameId" | "code"> & { upcoming?: { bookingId: number | null; start: number }[] },
+  now: number,
+  clock: (ms: number) => string,
+): ActionRule {
+  if (b.gameId && st.gameId && b.gameId !== st.gameId) return no(`${st.code} is a different console type`)
+  if (st.state === "offline") return no(`${st.code} is offline`)
+  if (st.state === "busy" || st.state === "ending") return no(`${st.code} is in use`)
+  const next = st.upcoming?.[0]
+  if (st.state === "booked" && next && next.bookingId !== b.bookingId) return no(`${st.code} is booked from ${clock(next.start)}`)
+  const rules = upcomingActions(b, now, clock)
+  if (!rules.checkIn.enabled) return rules.checkIn
+  return ok
 }

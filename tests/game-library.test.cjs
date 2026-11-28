@@ -65,14 +65,15 @@ test('pagination clamps the page and windows the buttons', () => {
   assert.equal(JSON.stringify(lib.pageWindow(1, 3)), JSON.stringify([1, 2, 3]));
 });
 
-test('station labels match Gaming Stations, with duplicates disambiguated and a fallback', () => {
+test('station labels match Gaming Stations: one standard per-type number, duplicates get their own', () => {
   const names = lib.stationNames([
     { id: 101, number: 1, type: 'pc', console_display_name: 'PC', name: 'HASHPC01' },
     { id: 102, number: 1, type: 'pc', console_display_name: 'PC', name: 'HASHPC01' },
     { id: 120, number: 3, type: 'playstation', console_display_name: 'PS5', name: 'PS5 03' },
   ]);
-  assert.equal(lib.stationLabel({ id: 120, console_number: 3, console_type: 'ps5' }, names).code, 'PS 03');
-  assert.equal(lib.stationLabel({ id: 101, console_number: 1, console_type: 'pc' }, names).code, 'PC 01·101');
+  assert.equal(lib.stationLabel({ id: 120, console_number: 3, console_type: 'ps5' }, names).code, 'PS 01');
+  assert.equal(lib.stationLabel({ id: 101, console_number: 1, console_type: 'pc' }, names).code, 'PC 01');
+  assert.equal(lib.stationLabel({ id: 102, console_number: 1, console_type: 'pc' }, names).code, 'PC 02');
   assert.equal(lib.stationLabel({ id: 102, console_number: 1, console_type: 'pc' }, names).name, 'HASHPC01');
   assert.equal(lib.stationLabel({ id: 999, console_number: 4, console_type: 'xbox' }, names).code, 'Xbox #4');
 });

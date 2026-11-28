@@ -11,6 +11,8 @@ import { useTimeFormat } from "@/app/hooks/useTimeFormat"
 import { buildStations, istClockOf, phoneTail, remainingLabel } from "@/lib/station-map"
 import { bookingWindowOf, dedupeBookings, needsAttention, overviewKpis, paymentLabel, type WindowBooking } from "@/lib/schedule-map"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import type { Station } from "@/lib/station-map"
 import { BookingSummary, PayChip, UpcomingActionGrid, useBookingActionHost } from "./booking-card"
 import { durationLabel, formatRupees } from "@/lib/desk-bill"
 import { StationMapView, focusStation, requestStationBooking } from "../station-map/station-map-view"
@@ -45,7 +47,17 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
   const [view, setView] = useState<View>("map")
   useEffect(() => setView(readView(vendorId)), [vendorId])
   const pickView = (next: View) => { setView(next); try { localStorage.setItem(viewKey(vendorId), next) } catch { /* ignore */ } }
+  // Revenue stays hidden until the owner reveals it; the choice is remembered on this device.
   const [showMoney, setShowMoney] = useState(false)
+  useEffect(() => { try { setShowMoney(localStorage.getItem("hash.dashboard.showRevenue") === "1") } catch { /* ignore */ } }, [])
+  const toggleMoney = () => setShowMoney(v => { try { localStorage.setItem("hash.dashboard.showRevenue", v ? "0" : "1") } catch { /* ignore */ } return !v })
+  const showPayAtCafe = () => {
+    const card = document.getElementById("overview-pay-at-cafe")
+    if (!card) return
+    card.scrollIntoView({ behavior: "smooth", block: "center" })
+    card.classList.add("ring-2", "ring-amber-400/70")
+    window.setTimeout(() => card.classList.remove("ring-2", "ring-amber-400/70"), 1600)
+  }
   const [payAtCafe, setPayAtCafe] = useState<number | null>(null)
 
   const stations = useMemo(() => buildStations(consoles, landing, now), [consoles, landing, now])
@@ -57,6 +69,11 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
   const attention = useMemo(() => needsAttention(stations), [stations])
   const soon = upcoming.filter(b => b.start <= now + 3 * 3600_000).slice(0, 8)
   const [openBooking, setOpenBooking] = useState<string | null>(null)
+  // Drag a Coming up booking onto a free tile (or pick it, then tap a tile) to start it there.
+  const [placing, setPlacing] = useState<{ booking: WindowBooking; name: string } | null>(null)
+  const [confirmPlace, setConfirmPlace] = useState<{ booking: WindowBooking; station: Station } | null>(null)
+  const [starting, setStarting] = useState(false)
+  const startPlacing = (b: WindowBooking) => { if (view !== "map") pickView("map"); setPlacing({ booking: b, name: b.name }) }
   const actions = useBookingActionHost(vendorId, () => { setOpenBooking(null); refreshDashboard() })
   const stationCode = (id: number | null) => stations.find(s => s.id === id)?.code
 
@@ -74,25 +91,6 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto xl:overflow-hidden">
-      {/* KPI row */}
-      <div className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6 sm:gap-3" aria-label="Today at a glance">
-        <Kpi icon={MonitorPlay} tone="primary" label="Occupancy" value={`${kpis.occupied}/${kpis.total}`}
-          foot={<span className="block h-1.5 w-full overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-primary transition-[width]" style={{ width: `${Math.round(occupancy * 100)}%` }} /></span>} />
-        <Kpi icon={CalendarClock} tone="primary" label="Live sessions" value={String(kpis.live)}
-          foot={<span className={kpis.overtime ? "text-red-300" : ""}>{kpis.overtime ? `${kpis.overtime} overtime` : isConnected ? "Live" : "Syncing"}</span>} />
-        <Kpi icon={AlarmClock} tone="amber" label="Ending soon" value={String(kpis.endingSoon)} foot={kpis.overtime ? `${kpis.overtime} already over time` : "10 min or less left"} />
-        <Kpi icon={CalendarClock} tone="violet" label="Next hour" value={String(kpis.upcomingHour)} foot="Bookings starting" />
-        {isOwner ? (
-          <Kpi icon={IndianRupee} tone="emerald" label="Today (net)"
-            value={showMoney ? formatRupees(stats.netEarnings) : "₹•••••"}
-            foot={showMoney ? `${formatRupees(stats.netPendingAmount)} pending` : `${stats.todayBookings} bookings`}
-            action={<button type="button" aria-label={showMoney ? "Hide amounts" : "Show amounts"} onClick={() => setShowMoney(v => !v)} className="text-muted-foreground hover:text-foreground">{showMoney ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}</button>} />
-        ) : (
-          <Kpi icon={CalendarClock} tone="emerald" label="Bookings today" value={String(stats.todayBookings)} foot="All consoles" />
-        )}
-        <Kpi icon={Wallet} tone="amber" label="Pay at Cafe" value={payAtCafe === null ? "–" : String(payAtCafe)} foot={payAtCafe ? "Waiting for approval" : "No requests"} />
-      </div>
-
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-12">
         {/* Floor / Live sessions */}
         <section className="gaming-panel flex min-h-[560px] min-w-0 flex-col overflow-hidden rounded-xl border border-border p-4 xl:col-span-8 xl:min-h-0 2xl:col-span-9" aria-label="Floor">
@@ -100,6 +98,26 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
             <div className="min-w-0">
               <h2 className="text-base font-semibold text-foreground">{view === "map" ? "Floor" : "Live sessions"}</h2>
               <p className="text-xs text-muted-foreground">{view === "map" ? "Tap a station to start, extend or end a session" : "Release, add meals and settle from the table"}</p>
+            </div>
+            {/* One slim strip instead of KPI cards: the map chips, Needs attention and Coming up cover the rest. */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-l border-border pl-4 text-sm" aria-label="Today at a glance">
+              <span className="inline-flex items-center gap-2" title={`${kpis.occupied} of ${kpis.total} stations in use`}>
+                <span className="tabular-nums font-semibold text-foreground">{kpis.occupied}/{kpis.total}</span>
+                <span className="text-muted-foreground">in use</span>
+                <span aria-hidden className="block h-1.5 w-16 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-primary" style={{ width: `${Math.round(occupancy * 100)}%` }} /></span>
+              </span>
+              {isOwner && (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="text-muted-foreground">Today</span>
+                  <span className="tabular-nums font-semibold text-foreground">{showMoney ? formatRupees(stats.netEarnings) : "₹•••••"}</span>
+                  <button type="button" aria-label={showMoney ? "Hide today's revenue" : "Show today's revenue"} onClick={toggleMoney} className="text-muted-foreground hover:text-foreground">{showMoney ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}</button>
+                </span>
+              )}
+              {!!payAtCafe && payAtCafe > 0 && (
+                <button type="button" onClick={showPayAtCafe} className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/25">
+                  <Wallet className="h-3.5 w-3.5" />{payAtCafe} Pay at Cafe
+                </button>
+              )}
             </div>
             <div className="ml-auto flex items-center gap-2">
               <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-1" role="radiogroup" aria-label="Floor view">
@@ -115,7 +133,8 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
             </div>
           </header>
           <div className="min-h-0 flex-1">
-            {view === "map" ? <StationMapView embedded /> : (
+            {view === "map" ? <StationMapView embedded placing={placing} onCancelPlace={() => setPlacing(null)}
+              onPlace={station => { if (placing) setConfirmPlace({ booking: placing.booking, station }); setPlacing(null) }} /> : (
               <div className="relative h-full overflow-hidden">
                 <CurrentSlots currentSlots={landing?.currentSlots} historyBookings={landing?.historyBookings || []} refreshSlots={refreshSlots} setRefreshSlots={setRefreshSlots} />
               </div>
@@ -136,7 +155,7 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
             ))}
           </RailCard>
 
-          <div className="shrink-0"><PayAtCafeRequests vendorId={vendorId} onCount={setPayAtCafe} /></div>
+          <div id="overview-pay-at-cafe" className="shrink-0 rounded-xl transition-shadow"><PayAtCafeRequests vendorId={vendorId} onCount={setPayAtCafe} /></div>
 
           <RailCard title="Coming up" count={soon.length} icon={CalendarClock} action={<button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={onOpenSchedule}>Schedule</button>}>
             {soon.length === 0 ? <Empty text="Nothing in the next 3 hours" /> : soon.map(b => {
@@ -146,7 +165,11 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
               return (
                 <Popover key={key} open={openBooking === key} onOpenChange={open => setOpenBooking(open ? key : null)}>
                   <PopoverTrigger asChild>
-                    <button type="button" className={cn("group flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-muted/60", openBooking === key && "bg-muted/60")}>
+                    <button type="button" draggable
+                      title="Click for actions, or drag onto a free station to start"
+                      onDragStart={e => { e.dataTransfer.effectAllowed = "copy"; e.dataTransfer.setData("text/plain", String(b.bookingId || "")); setOpenBooking(null); startPlacing(b) }}
+                      onDragEnd={() => window.setTimeout(() => setPlacing(null), 50)}
+                      className={cn("group flex w-full cursor-grab items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-muted/60 active:cursor-grabbing", (openBooking === key || placing?.booking === b) && "bg-muted/60")}>
                       <span className="w-[4.25rem] shrink-0 text-xs font-semibold tabular-nums text-foreground">{showClock(istClockOf(b.start))}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium text-foreground">{b.name}</span>
@@ -167,6 +190,10 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
                       </div>
                       <BookingSummary booking={b} code={code} />
                       <UpcomingActionGrid booking={b} code={code || ""} name={stations.find(s => s.id === b.stationId)?.fullName || ""} now={now} host={actions} before={() => setOpenBooking(null)} />
+                      <button type="button" onClick={() => { setOpenBooking(null); startPlacing(b) }}
+                        className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-emerald-500/50 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/10">
+                        Place on the map (pick a free station)
+                      </button>
                     </div>
                   </PopoverContent>
                 </Popover>
@@ -176,34 +203,31 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
         </aside>
       </div>
       {actions.host}
+      <Dialog open={!!confirmPlace} onOpenChange={next => { if (!next && !starting) setConfirmPlace(null) }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Start {confirmPlace?.booking.name} on {confirmPlace?.station.code} now?</DialogTitle>
+            <DialogDescription>
+              {confirmPlace ? `Booking ${confirmPlace.booking.bookingId ? `#${confirmPlace.booking.bookingId} · ` : ""}${showClock(istClockOf(confirmPlace.booking.start))} – ${showClock(istClockOf(confirmPlace.booking.end))} · ${confirmPlace.station.fullName}` : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" disabled={starting} onClick={() => setConfirmPlace(null)}>Cancel</Button>
+            <Button type="button" className="ui-action-primary gap-1.5" disabled={starting} onClick={async () => {
+              if (!confirmPlace) return
+              setStarting(true)
+              const ok = await actions.startOn(confirmPlace.booking, confirmPlace.station.id)
+              setStarting(false)
+              if (ok) setConfirmPlace(null)
+            }}>{starting ? "Starting…" : `Start on ${confirmPlace?.station.code || ""}`}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
 
 const refreshDashboard = () => { if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("refresh-dashboard")) }
-
-const TONES = {
-  primary: "bg-primary/12 text-primary",
-  amber: "bg-amber-500/12 text-amber-400",
-  emerald: "bg-emerald-500/12 text-emerald-400",
-  violet: "bg-muted station-booked-text",
-}
-
-function Kpi({ icon: Icon, tone, label, value, foot, action }: {
-  icon: React.ComponentType<{ className?: string }>; tone: keyof typeof TONES; label: string; value: string; foot?: React.ReactNode; action?: React.ReactNode
-}) {
-  return (
-    <div className="gaming-kpi-card flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3">
-      <div className="flex items-center gap-2">
-        <span className={cn("grid h-7 w-7 place-items-center rounded-md", TONES[tone])}><Icon className="h-3.5 w-3.5" /></span>
-        <span className="truncate text-xs font-medium text-muted-foreground">{label}</span>
-        {action && <span className="ml-auto">{action}</span>}
-      </div>
-      <p className="text-2xl font-semibold leading-none tracking-tight tabular-nums text-foreground">{value}</p>
-      {foot && <div className="truncate text-[11px] text-muted-foreground">{foot}</div>}
-    </div>
-  )
-}
 
 function RailCard({ title, count, icon: Icon, action, children }: {
   title: string; count: number; icon: React.ComponentType<{ className?: string }>; action?: React.ReactNode; children: React.ReactNode

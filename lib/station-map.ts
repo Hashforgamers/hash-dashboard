@@ -136,18 +136,36 @@ function typePrefix(slug: string, name: string): string {
   return (letters[0] || "ST").slice(0, 2).toUpperCase()
 }
 
-/** Short tile codes like "PC 01"; duplicates get the console id so every tile is distinct. */
+export function stationPrefix(slug: string, name = ""): string {
+  return typePrefix(String(slug || ""), String(name || ""))
+}
+
+/**
+ * The one station label used everywhere: "<Type> <NN>" numbered per type from
+ * 01 (PC 01, PC 02 … PS 01, VR 01). Order is stable and the same for every
+ * staff member: a station's own number when it is set and unique within its
+ * type, then the rest by console id (creation order). The machine name
+ * ("HASHPC01") and the internal id are secondary text only.
+ */
 export function stationCodes(consoles: { id: number; number?: unknown; type?: string; console_display_name?: string }[]): Map<number, string> {
-  const raw = new Map<number, string>()
+  const groups = new Map<string, { id: number; number: number | null }[]>()
   for (const c of consoles) {
-    const n = Number(c.number)
+    const id = Number(c.id)
+    if (!Number.isFinite(id) || id <= 0) continue
     const prefix = typePrefix(String(c.type || ""), String(c.console_display_name || ""))
-    raw.set(c.id, Number.isFinite(n) && n > 0 ? `${prefix} ${String(n).padStart(2, "0")}` : `${prefix} #${c.id}`)
+    const n = Number(c.number)
+    const list = groups.get(prefix) || []
+    list.push({ id, number: Number.isInteger(n) && n > 0 ? n : null })
+    groups.set(prefix, list)
   }
-  const counts = new Map<string, number>()
-  raw.forEach(code => counts.set(code, (counts.get(code) || 0) + 1))
   const result = new Map<number, string>()
-  raw.forEach((code, id) => result.set(id, (counts.get(code) || 0) > 1 ? `${code}·${id}` : code))
+  groups.forEach((list, prefix) => {
+    const counts = new Map<number, number>()
+    list.forEach(item => { if (item.number !== null) counts.set(item.number, (counts.get(item.number) || 0) + 1) })
+    const key = (item: { id: number; number: number | null }) => item.number !== null && counts.get(item.number) === 1 ? item.number : Infinity
+    list.sort((a, b) => key(a) - key(b) || a.id - b.id)
+    list.forEach((item, index) => result.set(item.id, `${prefix} ${String(index + 1).padStart(2, "0")}`))
+  })
   return result
 }
 
