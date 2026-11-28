@@ -29,3 +29,14 @@ test('primary action: collect with exact amount, or End session when nothing is 
   assert.equal(m.collectLabel(166.04,'upi_qr',fmt),'Show QR for ₹166.04')
   assert.equal(m.collectLabel(0.001,'cash',fmt),'End session')
 })
+
+test('unreported PC play is charged by default and can be switched off',()=>{
+  const offline={extra_paise:16604}
+  assert.equal(m.chargeUnmetered(offline,false),true)            // default when the note appears
+  assert.equal(m.kioskDueWithUnmetered(1000,offline,m.chargeUnmetered(offline,false)),17604)
+  assert.equal(m.chargeUnmetered(offline,true),false)            // staff switched it off
+  assert.equal(m.kioskDueWithUnmetered(1000,offline,false),1000)
+  // no note (kiosk kept reporting): nothing extra, and the end call sends no flag
+  assert.equal(m.chargeUnmetered(null,false),false)
+  assert.equal(m.kioskDueWithUnmetered(1000,null,true),1000)
+})

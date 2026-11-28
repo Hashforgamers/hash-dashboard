@@ -35,3 +35,13 @@ export function collectLabel(payable: number, method: string, fmt: (v: number) =
   if (method === "upi_qr") return `Show QR for ${fmt(payable)}`
   return `Collect ${fmt(payable)} & end`
 }
+
+/** Unreported PC play is charged by default whenever there is some; staff may skip it. */
+export function chargeUnmetered(offline: { extra_paise?: number } | null | undefined, skipped: boolean) {
+  return !!offline && !skipped
+}
+
+/** PC extra time to collect, in paise: metered amount plus unreported play when charged. */
+export function kioskDueWithUnmetered(meteredPaise: number, offline: { extra_paise?: number } | null | undefined, charge: boolean) {
+  return Math.round(Number(meteredPaise || 0)) + (charge && offline ? Math.round(Number(offline.extra_paise || 0)) : 0)
+}
