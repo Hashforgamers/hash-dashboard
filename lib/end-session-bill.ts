@@ -1,0 +1,37 @@
+// End session bill: amounts shown exactly as recorded, plus the session strip. Pure, unit-tested.
+
+/** Rupees to paise without float drift (166.04 → 16604). */
+export const toPaise = (rupees: number) => Math.round(Number(rupees || 0) * 100)
+
+/**
+ * One formatter for every amount on a bill. Charges are recorded in paise, so when any
+ * line has paise the whole bill shows 2 decimals (₹100.00 / ₹166.04); a bill of whole
+ * rupees stays whole (₹100 / ₹166). Display never rounds away paise that are charged.
+ */
+export function billFormatter(amounts: number[]) {
+  const withPaise = amounts.some(a => toPaise(a) % 100 !== 0)
+  return (value: number) => {
+    const p = Math.abs(toPaise(value))
+    const text = withPaise
+      ? (p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      : Math.round(p / 100).toLocaleString("en-IN")
+    return `${value < 0 && p ? "−" : ""}₹${text}`
+  }
+}
+
+/** Booked vs extra for the strip: minutes and the booked share of the bar. */
+export function sessionStrip(bookedMinutes: number, playedMinutes: number) {
+  const booked = Math.max(0, Math.round(bookedMinutes || 0))
+  const played = Math.max(0, Math.round(playedMinutes || 0))
+  const extra = Math.max(0, played - booked)
+  const span = Math.max(booked, played, 1)
+  return { booked, played, extra, unused: Math.max(0, booked - played), bookedPct: Math.round((Math.min(booked, played || booked) / span) * 100), extraPct: Math.round((extra / span) * 100) }
+}
+
+/** "Collect ₹166.04 & end" / "End session" when nothing is due. */
+export function collectLabel(payable: number, method: string, fmt: (v: number) => string) {
+  if (toPaise(payable) <= 0) return "End session"
+  if (method === "credit") return `Add ${fmt(payable)} to credit & end`
+  if (method === "upi_qr") return `Show QR for ${fmt(payable)}`
+  return `Collect ${fmt(payable)} & end`
+}

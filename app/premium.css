@@ -2846,12 +2846,8 @@ h6 {
   border-color: #35353b;
 }
 .session-settlement-modal input { background: #18181b; font-variant-numeric: tabular-nums; }
-.session-settlement-modal [role="radio"] { min-height: 64px; }
-.session-settlement-modal [role="radio"][aria-checked="true"] {
-  background: #173b32;
-  border-color: #10b981;
-  box-shadow: none;
-}
+/* Compact segmented choices (play ended, payment method); selection styling comes from the component. */
+.session-settlement-modal [role="radio"] { min-height: 36px; }
 .session-settlement-modal .settlement-actions button { min-height: 40px; }
 .session-settlement-modal strong,
 .session-settlement-modal .font-bold { font-variant-numeric: tabular-nums; }
