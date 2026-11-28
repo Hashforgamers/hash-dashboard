@@ -1,12 +1,16 @@
 // Station floor map: pure helpers (no imports) shared by the Gaming Stations map
 // and the New session station picker. Times are IST like the rest of the desk.
 
-export type StationState = "free" | "busy" | "ending" | "booked" | "offline"
+export type StationState = "free" | "busy" | "ending" | "overtime" | "booked" | "offline"
+
+/** In use: a session is running (on time, ending soon, or past its end). */
+export const isLiveState = (state: unknown): boolean => state === "busy" || state === "ending" || state === "overtime"
 
 export const STATION_STATE_LABEL: Record<StationState, string> = {
   free: "Free",
   busy: "In session",
   ending: "Ending soon",
+  overtime: "Overtime",
   booked: "Booked soon",
   offline: "Offline",
 }
@@ -225,7 +229,7 @@ export function buildStations(consoles: any[], landing: any, now: number): Stati
     const remainingMs = end !== null ? end - now : null
     let state: StationState = "free"
     if (offline) state = "offline"
-    else if (occupied) state = remainingMs !== null && remainingMs <= ENDING_SOON_MINUTES * 60000 ? "ending" : "busy"
+    else if (occupied) state = remainingMs !== null && remainingMs < 0 ? "overtime" : remainingMs !== null && remainingMs <= ENDING_SOON_MINUTES * 60000 ? "ending" : "busy"
     else if (next[0] && next[0].start - now <= BOOKED_SOON_MINUTES * 60000) state = "booked"
 
     const span = start !== null && end !== null ? end - start : 0
@@ -257,10 +261,57 @@ export function buildStations(consoles: any[], landing: any, now: number): Stati
   })
 }
 
-export function stateCounts(stations: Station[]): Record<StationState, number> {
-  const counts: Record<StationState, number> = { free: 0, busy: 0, ending: 0, booked: 0, offline: 0 }
+export function stateCounts(stations: Pick<Station, "state">[]): Record<StationState, number> {
+  const counts: Record<StationState, number> = { free: 0, busy: 0, ending: 0, overtime: 0, booked: 0, offline: 0 }
   for (const s of stations) counts[s.state] += 1
   return counts
+}
+
+export type AvailabilityCounts = {
+  total: number
+  inUse: number // busy + ending + overtime
+  free: number // free + booked soon (bookable now)
+  bookedSoon: number
+  ending: number
+  overtime: number
+  offline: number
+}
+
+function countOf(list: Pick<Station, "state">[]): AvailabilityCounts {
+  const c = stateCounts(list)
+  return {
+    total: list.length,
+    inUse: c.busy + c.ending + c.overtime,
+    free: c.free + c.booked,
+    bookedSoon: c.booked,
+    ending: c.ending,
+    overtime: c.overtime,
+    offline: c.offline,
+  }
+}
+
+/**
+ * The one availability count every screen uses (header, console tabs, legend,
+ * Needs attention): overall and per console type. Overtime is in use.
+ */
+export function availabilitySummary(stations: Pick<Station, "state" | "type" | "typeName">[]): {
+  all: AvailabilityCounts
+  types: ({ type: string; name: string } & AvailabilityCounts)[]
+  present: StationState[] // states shown on the floor, for the legend
+} {
+  const groups = new Map<string, { name: string; list: Pick<Station, "state">[] }>()
+  for (const s of stations) {
+    const g = groups.get(s.type) || { name: s.typeName, list: [] }
+    g.list.push(s)
+    groups.set(s.type, g)
+  }
+  const order: StationState[] = ["free", "busy", "ending", "overtime", "booked", "offline"]
+  const seen = new Set(stations.map(s => s.state))
+  return {
+    all: countOf(stations),
+    types: Array.from(groups, ([type, g]) => ({ type, name: g.name, ...countOf(g.list) })),
+    present: order.filter(state => seen.has(state)),
+  }
 }
 
 /**

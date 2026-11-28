@@ -443,3 +443,22 @@ svg[data-search-icon],
 .station-booked-tile:hover { border-color: rgb(216 180 254 / 0.8); }
 .station-booked-dot { background-color: rgb(192 132 252); }
 .station-booked-text { color: rgb(216 180 254); }
+
+/* Doubled class: wins over the theme's heading rules (.dashboard-typography h2). */
+/* ===== Dashboard type scale (Overview, floor maps, rail, popovers, booking dialogs) =====
+   One set of sizes so headers, lists and tiles line up. Colour stays with the element. */
+.t-section-title.t-section-title, .dashboard-typography .t-section-title { font-size: 15px; line-height: 20px; font-weight: 600; letter-spacing: -0.005em; }
+.t-body.t-body, .dashboard-typography .t-body { font-size: 14px; line-height: 20px; }
+.t-body-strong.t-body-strong, .dashboard-typography .t-body-strong { font-size: 14px; line-height: 20px; font-weight: 500; }
+.t-meta.t-meta, .dashboard-typography .t-meta { font-size: 12px; line-height: 16px; }
+.t-caption.t-caption, .dashboard-typography .t-caption { font-size: 11px; line-height: 14px; }
+.t-label.t-label, .dashboard-typography .t-label { font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
+.t-num { font-variant-numeric: tabular-nums; }
+.t-num-lg.t-num-lg, .dashboard-typography .t-num-lg { font-size: 20px; line-height: 24px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+/* Card headers share one height and padding. */
+.dash-card-header { display: flex; min-height: 40px; align-items: center; gap: 12px; }
+/* One badge look (station code chips, pay chips, attention). */
+.dash-chip.dash-chip, .dashboard-typography .dash-chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 6px; font-size: 11px; line-height: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Pay at Cafe card in the Overview rail: same title size as the other rail cards. */
+.dashboard-typography #overview-pay-at-cafe h2 { font-size: 15px; line-height: 20px; font-weight: 600; }

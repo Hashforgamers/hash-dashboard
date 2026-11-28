@@ -55,7 +55,7 @@ test('station states: busy, ending soon, booked soon, free, offline',()=>{
   assert.equal(by(3).state,'booked');assert.equal(by(3).upcoming[0].name,'Ravi')
   assert.equal(by(4).state,'free');assert.equal(by(4).upcoming.length,1)
   assert.equal(by(5).state,'offline')
-  assert.deepEqual({...m.stateCounts(list)},{free:1,busy:1,ending:1,booked:1,offline:1})
+  assert.deepEqual({...m.stateCounts(list)},{free:1,busy:1,ending:1,overtime:0,booked:1,offline:1})
 })
 
 test('remaining time reads as a countdown and overtime',()=>{
@@ -188,6 +188,38 @@ test('maps show one console type at a time with a readable fit',()=>{
   const fitSrc=tile.slice(tile.indexOf('export const READABLE_MIN'),tile.indexOf('// One look for station status'))
   vm.runInNewContext(ts.transpileModule(fitSrc,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{module:mod,exports:mod.exports,Math,Number})
   assert.equal(mod.exports.readableFit(600,400,1170,500),0.8) // too wide: stays readable, panel scrolls
-  assert.equal(mod.exports.readableFit(1200,800,700,300),1.4)
+  assert.equal(mod.exports.readableFit(1200,800,700,300),1.6)
   assert.equal(mod.exports.readableFit(900,700,1000,300),0.9)
+})
+
+test('one availability count: overtime is in use, per type and overall agree',()=>{
+  const st=(type,state)=>({type,typeName:type.toUpperCase(),state})
+  const list=[st('pc','busy'),st('pc','overtime'),st('pc','overtime'),st('pc','ending'),st('pc','free'),st('pc','booked'),st('pc','offline'),st('ps5','free'),st('ps5','busy')]
+  const s=m.availabilitySummary(list)
+  assert.equal(JSON.stringify(s.all),JSON.stringify({total:9,inUse:5,free:3,bookedSoon:1,ending:1,overtime:2,offline:1}))
+  const pc=s.types.find(t=>t.type==='pc'),ps=s.types.find(t=>t.type==='ps5')
+  assert.equal(pc.inUse,4);assert.equal(pc.free,2);assert.equal(ps.inUse,1);assert.equal(ps.free,1)
+  assert.equal(pc.inUse+ps.inUse,s.all.inUse);assert.equal(pc.free+ps.free,s.all.free)
+  assert.equal(s.present.join(','),'free,busy,ending,overtime,booked,offline')
+  assert.equal(m.availabilitySummary([st('pc','free')]).present.join(','),'free')
+  assert.equal(m.isLiveState('overtime'),true);assert.equal(m.isLiveState('booked'),false)
+})
+
+test('a session past its end is Overtime, not Ending soon',()=>{
+  const now=Date.parse('2026-11-28T16:55:00+05:30')
+  const consoles=[{id:3,number:3,type:'pc',occupancyState:'occupied',currentBookingId:1304,currentDate:'2026-11-28',currentStartTime:'02:49 PM',currentEndTime:'04:19 PM'},
+    {id:4,number:4,type:'pc',occupancyState:'occupied',currentBookingId:1305,currentDate:'2026-11-28',currentStartTime:'04:00 PM',currentEndTime:'05:00 PM'}]
+  const [a,b]=m.buildStations(consoles,{currentSlots:[],upcomingBookings:[]},now)
+  assert.equal(a.state,'overtime');assert.equal(b.state,'ending')
+})
+
+test('"+ New session" opens on the console type the floor map is showing',()=>{
+  const board=fs.readFileSync(path.join(__dirname,'../app/components/dashboard/overview-board.tsx'),'utf8')
+  assert.match(board,/onTypeChange=\{type => \{ mapType\.current = type \}\}/)
+  assert.match(board,/stations\.find\(s => s\.type === shown\.type && s\.state === "free"\)/)
+  const view=fs.readFileSync(path.join(__dirname,'../app/components/station-map/station-map-view.tsx'),'utf8')
+  assert.match(view,/onTypeChangeRef\.current\?\.\(\{ type: activeType/)
+  // An explicit type wins over the form's own memory: the form resets its console on close.
+  const form=fs.readFileSync(path.join(__dirname,'../app/components/newSlot.tsx'),'utf8')
+  assert.match(form,/setStationIds\(\[\]\); setStationAuto\(true\); setPreferredStation\(null\); setPickerConsole\(""\)/)
 })

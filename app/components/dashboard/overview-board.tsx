@@ -1,5 +1,5 @@
 "use client"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import {
   AlarmClock, AlertTriangle, CalendarClock, ChevronRight, X, Eye, EyeOff, IndianRupee, LayoutGrid, List, MonitorPlay, Plus, Wallet,
@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { useDashboardData } from "@/app/context/DashboardDataContext"
 import { useTimeFormat } from "@/app/hooks/useTimeFormat"
-import { buildStations, istClockOf, phoneTail, remainingLabel } from "@/lib/station-map"
+import { availabilitySummary, buildStations, istClockOf, phoneTail, remainingLabel } from "@/lib/station-map"
 import { bookingWindowOf, dedupeBookings, needsAttention, overviewKpis, paymentLabel, type WindowBooking } from "@/lib/schedule-map"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -47,10 +47,6 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
   const [view, setView] = useState<View>("map")
   useEffect(() => setView(readView(vendorId)), [vendorId])
   const pickView = (next: View) => { setView(next); try { localStorage.setItem(viewKey(vendorId), next) } catch { /* ignore */ } }
-  // Revenue stays hidden until the owner reveals it; the choice is remembered on this device.
-  const [showMoney, setShowMoney] = useState(false)
-  useEffect(() => { try { setShowMoney(localStorage.getItem("hash.dashboard.showRevenue") === "1") } catch { /* ignore */ } }, [])
-  const toggleMoney = () => setShowMoney(v => { try { localStorage.setItem("hash.dashboard.showRevenue", v ? "0" : "1") } catch { /* ignore */ } return !v })
   const showPayAtCafe = () => {
     const card = document.getElementById("overview-pay-at-cafe")
     if (!card) return
@@ -65,7 +61,6 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
     const rows: any[] = Array.isArray(landing?.upcomingBookings) ? landing.upcomingBookings : []
     return dedupeBookings(rows.map(bookingWindowOf).filter((b): b is WindowBooking => !!b && b.end > now)).sort((a, b) => a.start - b.start)
   }, [landing, now])
-  const kpis = useMemo(() => overviewKpis(stations, upcoming, now), [stations, upcoming, now])
   const attention = useMemo(() => needsAttention(stations), [stations])
   const soon = upcoming.filter(b => b.start <= now + 3 * 3600_000).slice(0, 8)
   const [openBooking, setOpenBooking] = useState<string | null>(null)
@@ -82,12 +77,17 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
     if (view !== "map") pickView("map")
     window.setTimeout(() => focusStation(id), view === "map" ? 0 : 120)
   }
+  // "+ New session" opens on the console type the floor map is showing (PC tab -> PC).
+  const mapType = useRef<{ type: string; gameId: number | null } | null>(null)
   const newSession = () => {
-    const free = stations.find(s => s.state === "free") || stations[0]
-    if (!free) { toast.info("Add a station in Gaming Stations first."); return }
-    if (!requestStationBooking({ type: free.type, gameId: free.gameId ?? undefined })) toast.info("Booking form is still loading. Try again in a moment.")
+    const shown = mapType.current
+    const pick = (shown && (stations.find(s => s.type === shown.type && s.state === "free") || stations.find(s => s.type === shown.type)))
+      || stations.find(s => s.state === "free") || stations[0]
+    if (!pick) { toast.info("Add a station in Gaming Stations first."); return }
+    if (!requestStationBooking({ type: pick.type, gameId: pick.gameId ?? undefined })) toast.info("Booking form is still loading. Try again in a moment.")
   }
-  const occupancy = kpis.total ? kpis.occupied / kpis.total : 0
+
+  const availability = useMemo(() => availabilitySummary(stations), [stations])
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto xl:overflow-hidden">
@@ -96,23 +96,17 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
         <section className="gaming-panel flex min-h-[560px] min-w-0 flex-col overflow-hidden rounded-xl border border-border p-4 xl:col-span-8 xl:min-h-0 2xl:col-span-9" aria-label="Floor">
           <header className="mb-3 flex flex-wrap items-center gap-3">
             <div className="min-w-0">
-              <h2 className="text-base font-semibold text-foreground">{view === "map" ? "Floor" : "Live sessions"}</h2>
+              <h2 className="t-section-title text-foreground">{view === "map" ? "Floor" : "Live sessions"}</h2>
               <p className="text-xs text-muted-foreground">{view === "map" ? "Tap a station to start, extend or end a session" : "Release, add meals and settle from the table"}</p>
             </div>
             {/* One slim strip instead of KPI cards: the map chips, Needs attention and Coming up cover the rest. */}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-l border-border pl-4 text-sm" aria-label="Today at a glance">
-              <span className="inline-flex items-center gap-2" title={`${kpis.occupied} of ${kpis.total} stations in use`}>
-                <span className="tabular-nums font-semibold text-foreground">{kpis.occupied}/{kpis.total}</span>
-                <span className="text-muted-foreground">in use</span>
-                <span aria-hidden className="block h-1.5 w-16 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-primary" style={{ width: `${Math.round(occupancy * 100)}%` }} /></span>
+              <span className="inline-flex items-center gap-2">
+                <span className="tabular-nums font-semibold text-foreground">{availability.all.inUse}</span>
+                <span className="text-muted-foreground">of {availability.all.total} in use</span>
+                <span aria-hidden className="block h-1.5 w-16 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-primary" style={{ width: `${Math.round((availability.all.inUse / Math.max(1, availability.all.total)) * 100)}%` }} /></span>
               </span>
-              {isOwner && (
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="text-muted-foreground">Today</span>
-                  <span className="tabular-nums font-semibold text-foreground">{showMoney ? formatRupees(stats.netEarnings) : "₹•••••"}</span>
-                  <button type="button" aria-label={showMoney ? "Hide today's revenue" : "Show today's revenue"} onClick={toggleMoney} className="text-muted-foreground hover:text-foreground">{showMoney ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}</button>
-                </span>
-              )}
+
               {!!payAtCafe && payAtCafe > 0 && (
                 <button type="button" onClick={showPayAtCafe} className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/25">
                   <Wallet className="h-3.5 w-3.5" />{payAtCafe} Pay at Cafe
@@ -133,7 +127,7 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
             </div>
           </header>
           <div className="min-h-0 flex-1">
-            {view === "map" ? <StationMapView embedded placing={placing} onCancelPlace={() => setPlacing(null)}
+            {view === "map" ? <StationMapView embedded placing={placing} onTypeChange={type => { mapType.current = type }} onCancelPlace={() => setPlacing(null)}
               onPlace={station => { if (placing) setConfirmPlace({ booking: placing.booking, station }); setPlacing(null) }} /> : (
               <div className="relative h-full overflow-hidden">
                 <CurrentSlots currentSlots={landing?.currentSlots} historyBookings={landing?.historyBookings || []} refreshSlots={refreshSlots} setRefreshSlots={setRefreshSlots} />
@@ -147,7 +141,7 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
           <RailCard title="Needs attention" count={attention.length} icon={AlertTriangle}>
             {attention.length === 0 ? <Empty text="All sessions on track" /> : attention.slice(0, 6).map(item => (
               <RailRow key={`${item.kind}-${item.stationId}`} onClick={() => openStation(item.stationId)}
-                lead={<span className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
+                lead={<span className={cn("dash-chip",
                   item.kind === "overtime" ? "bg-red-500/15 text-red-300" : item.kind === "ending" ? "bg-amber-500/15 text-amber-300" : "bg-muted text-muted-foreground")}>{item.code}</span>}
                 title={item.player}
                 meta={item.kind === "unpaid" ? `${formatRupees(item.amountDue)} due · ${remainingLabel(item.remainingMs)}` : `${remainingLabel(item.remainingMs)}${item.amountDue > 0 ? ` · ${formatRupees(item.amountDue)} due` : ""}`}
@@ -173,7 +167,7 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
                       <span className="w-[4.25rem] shrink-0 text-xs font-semibold tabular-nums text-foreground">{showClock(istClockOf(b.start))}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium text-foreground">{b.name}</span>
-                        <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums text-muted-foreground">
+                        <span className="mt-0.5 flex flex-wrap items-center gap-1.5 t-caption tabular-nums text-muted-foreground">
                           {code ? <span className="rounded bg-muted px-1.5 py-px font-semibold text-foreground">{code}</span> : <span className="rounded bg-amber-500/15 px-1.5 py-px text-amber-300">No station yet</span>}
                           {pay && <PayChip label={pay} />}
                           <span>{durationLabel(Math.round((b.end - b.start) / 60000))}</span>
@@ -185,7 +179,7 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
                   <PopoverContent side="left" align="start" sideOffset={8} collisionPadding={12} className="w-[320px] bg-popover p-0">
                     <div className="space-y-3 p-4 text-sm">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Upcoming booking{b.bookingId ? ` · #${b.bookingId}` : ""}</p>
+                        <p className="t-label">Upcoming booking{b.bookingId ? ` · #${b.bookingId}` : ""}</p>
                         <button type="button" aria-label="Close" className="text-muted-foreground hover:text-foreground" onClick={() => setOpenBooking(null)}><X className="h-4 w-4" /></button>
                       </div>
                       <BookingSummary booking={b} code={code} />
@@ -236,8 +230,8 @@ function RailCard({ title, count, icon: Icon, action, children }: {
     <section className="gaming-panel shrink-0 rounded-xl border border-border p-3" aria-label={title}>
       <header className="mb-2 flex items-center gap-2 px-1">
         <Icon className="h-4 w-4 text-muted-foreground" />
-        <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-        {count > 0 && <span className="rounded-full bg-muted px-2 text-[11px] font-semibold tabular-nums text-foreground">{count}</span>}
+        <h2 className="t-section-title text-foreground">{title}</h2>
+        {count > 0 && <span className="dash-chip rounded-full bg-muted text-foreground">{count}</span>}
         <span className="ml-auto">{action}</span>
       </header>
       <div className="space-y-1">{children}</div>
