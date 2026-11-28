@@ -6,7 +6,7 @@
  * (POST /auth/customer/hfg-cafe) and keeps the Medusa customer token here.
  */
 import { createHash } from "node:crypto"
-import { cafeStoreEmail, cartView, orderDetail, orderSummary, parseAddress, productCard, productDetail } from "./shape"
+import { cafeStoreEmail, cartView, savedAddresses, orderDetail, orderSummary, parseAddress, productCard, productDetail } from "./shape"
 
 const MEDUSA_URL = () => (process.env.HASH_MEDUSA_URL || "https://hash-medusa.onrender.com").replace(/\/$/, "")
 const DASHBOARD_URL = () => (process.env.HFG_DASHBOARD_URL || process.env.NEXT_PUBLIC_DASHBOARD_URL || "").replace(/\/$/, "")
@@ -218,6 +218,19 @@ async function requireCart(b: Buyer, cartId: unknown) {
   return cart
 }
 
+/* -------------------------------------------------------- addresses */
+const sameAddress = (a: any, b: any) =>
+  String(a.address_1 || "").trim().toLowerCase() === String(b.address_1 || "").trim().toLowerCase() &&
+  String(a.postal_code || "").trim() === String(b.postal_code || "").trim() &&
+  String(a.first_name || "").trim().toLowerCase() === String(b.first_name || "").trim().toLowerCase()
+
+async function saveAddress(b: Buyer, address: any) {
+  const data = await medusa(b, "/store/customers/me/addresses?limit=50")
+  if ((data?.addresses || []).some((a: any) => sameAddress(a, address))) return
+  const { country_code, ...rest } = address
+  await medusa(b, "/store/customers/me/addresses", { method: "POST", body: { ...rest, country_code: country_code || "in" } })
+}
+
 /* -------------------------------------------------------------- ops */
 type Op = (b: Buyer, args: any) => Promise<any>
 
@@ -230,6 +243,15 @@ export const shopOps: Record<string, Op> = {
   /** The cafe's own name, contact and address, to start the delivery form. */
   async buyer(b) {
     return { buyer: await cafeProfile(b) }
+  },
+
+  /** Delivery addresses to pick from: the cafe profile's, then ones saved on earlier orders. */
+  async addresses(b) {
+    const [buyer, saved] = await Promise.all([
+      cafeProfile(b),
+      medusa(b, "/store/customers/me/addresses?limit=20").then((d) => d?.addresses || []).catch(() => []),
+    ])
+    return { buyer, saved: savedAddresses(saved) }
   },
 
   async product(_b, args) {
@@ -292,6 +314,8 @@ export const shopOps: Record<string, Op> = {
     const calc = await medusa(b, `/store/shipping-options/${option.id}/calculate`, { method: "POST", body: { cart_id: cart.id, data: {} } })
     const deliveryAmount = Number(calc?.shipping_option?.calculated_price?.calculated_amount ?? calc?.shipping_option?.amount ?? 0)
     const selected = await medusa(b, `/store/carts/${cart.id}/shipping-methods`, { method: "POST", body: { option_id: option.id, data: {} } })
+    // Remember a new address for next time; never block checkout on it.
+    if (args.save) await saveAddress(b, address).catch(() => undefined)
     return {
       cart: cartView(selected?.cart),
       cartId: cart.id,

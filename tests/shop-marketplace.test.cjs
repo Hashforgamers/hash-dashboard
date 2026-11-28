@@ -123,3 +123,16 @@ test('a rejected store account creation is reported, not hidden behind a retry m
   ]));
   await assert.rejects(server.shopOps.orders({dashToken: 'dash-token-long-enough-3', vendorId: 7}, {}), /Email is required/);
 });
+
+test('saved addresses come newest first and only when usable; completeness gates checkout', () => {
+  const list = shape.savedAddresses([
+    {id: 'a1', first_name: 'A', address_1: 'Old Rd', postal_code: '560001', created_at: '2026-01-01'},
+    {id: 'a2', first_name: 'B', address_1: 'New Rd', postal_code: '560002', created_at: '2026-06-01'},
+    {id: 'a3', first_name: 'C', address_1: '', postal_code: '560003'},
+  ]);
+  assert.deepEqual(list.map(a => a.id), ['a2', 'a1']);
+  const full = {first_name: 'Asha', address_1: '12 MG Road', city: 'Bengaluru', province: 'KA', postal_code: '560001', phone: '98765 43210'};
+  assert.equal(shape.addressComplete(full), true);
+  assert.equal(shape.addressComplete({...full, city: ''}), false);
+  assert.equal(shape.addressComplete({...full, postal_code: '5600'}), false);
+});

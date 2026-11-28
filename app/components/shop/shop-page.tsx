@@ -99,6 +99,7 @@ export default function ShopPage() {
     const q = query.trim().toLowerCase()
     return products.filter((p) => (!category || p.categoryId === category) && (!q || `${p.title} ${p.vendorName} ${p.category}`.toLowerCase().includes(q)))
   }, [products, query, category])
+  const sellers = useMemo(() => Object.fromEntries(products.map((p) => [p.id, p.vendorName])), [products])
   const usedCategories = categories.filter((c) => products.some((p) => p.categoryId === c.id))
 
   const cartCount = cart?.items.reduce((n, i) => n + i.quantity, 0) || 0
@@ -183,7 +184,7 @@ export default function ShopPage() {
             </div>
           )
         ) : view === "cart" ? (
-          <CartCheckout cart={cart} cartId={cartId} onCart={applyCart} onBrowse={() => setView("products")}
+          <CartCheckout cart={cart} cartId={cartId} sellers={sellers} onCart={applyCart} onBrowse={() => setView("products")}
             onOrdered={(id) => { void orders.refresh(true).catch(() => undefined); go({ view: "orders", order: id }) }} />
         ) : (
           <div className="space-y-4">
