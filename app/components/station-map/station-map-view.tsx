@@ -108,7 +108,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   const [saving, setSaving] = useState(false)
   const [endSlot, setEndSlot] = useState<any | null>(null)
   const [details, setDetails] = useState<Station | null>(null)
-  const [meals, setMeals] = useState<{ bookingId: string; name: string } | null>(null)
+  const [meals, setMeals] = useState<{ bookingId: string; name: string; station?: string } | null>(null)
   // The tile under the pointer while placing a booking (drag or tap).
   const [dropHover, setDropHover] = useState<number | null>(null)
   useEffect(() => { if (!placing) setDropHover(null) }, [placing])
@@ -581,7 +581,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
                           <StationPopover station={s} now={now} showClock={showClock} canBook={canBook}
                             onStart={() => startSession(s)} onCheckIn={() => checkInBooking(s)} onExtend={m => extend(s, m)} onEnd={() => endSession(s)}
                             onDetails={() => { setOpenId(null); setDetails(s) }} onClose={() => setOpenId(null)}
-                            onMeals={() => { setOpenId(null); if (s.bookingId) setMeals({ bookingId: String(s.bookingId), name: s.player || "Guest" }) }} />
+                            onMeals={() => { setOpenId(null); if (s.bookingId) setMeals({ bookingId: String(s.bookingId), name: s.player || "Guest", station: s.code }) }} />
                         </PopoverContent>
                       </Popover>
                     )}
@@ -618,9 +618,9 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
         document.body,
       )}
       {checkIn.dialog}
-      {meals && <MealDetailsModal isOpen onClose={() => setMeals(null)} bookingId={meals.bookingId} customerName={meals.name} initialMode="add" vendorId={vendorId ? String(vendorId) : undefined} />}
+      {meals && <MealDetailsModal isOpen onClose={() => setMeals(null)} bookingId={meals.bookingId} customerName={meals.name} stationLabel={meals.station} initialMode="add" vendorId={vendorId ? String(vendorId) : undefined} />}
       {details && (
-        <BookingDetailsDialog live vendorId={vendorId} onMeals={() => { const d = details; setDetails(null); if (d.bookingId) setMeals({ bookingId: String(d.bookingId), name: d.player || "Guest" }) }} code={details.code} name={details.fullName}
+        <BookingDetailsDialog live vendorId={vendorId} onMeals={() => { const d = details; setDetails(null); if (d.bookingId) setMeals({ bookingId: String(d.bookingId), name: d.player || "Guest", station: d.code }) }} code={details.code} name={details.fullName}
           booking={(details.liveSlot && bookingWindowOf(details.liveSlot)) || {
             bookingId: details.bookingId, name: details.player || "Guest", phone: details.phone, start: details.start ?? now, end: details.end ?? now,
             stationId: details.id, gameId: details.gameId, status: "current", raw: details.liveSlot || {},

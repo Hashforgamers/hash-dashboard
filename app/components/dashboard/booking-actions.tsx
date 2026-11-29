@@ -16,8 +16,28 @@ import { type SessionConsole } from "../session-console-dialog"
 import { CheckInMapDialog } from "./check-in-dialog"
 import { useStationLabels } from "@/app/hooks/useStationLabels"
 import { MOVE_SERVER_OUTDATED, heldConsoleIds, moveErrorText, moveUrl, needsMove } from "@/lib/station-move"
+import { visitBookingIds } from "@/lib/booking-visits"
 
 const refreshDashboard = () => { if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("refresh-dashboard")) }
+
+/**
+ * Start a booking -- or a back-to-back visit (2:00-3:00 + 3:00-4:00) -- on its
+ * station(s) in one call: a visit goes through assignConsoleToMultipleBookings
+ * (same payload as the Upcoming list), a single booking through updateDeviceStatus.
+ */
+function startCall(row: any, gameId: string, bookingId: string, vendorId: number, primary: number, extra: number[], squad: boolean) {
+  const ids = visitBookingIds(row)
+  if (ids.length > 1) {
+    return {
+      url: `${DASHBOARD_URL}/api/assignConsoleToMultipleBookings`,
+      body: JSON.stringify({ console_id: primary, game_id: Number(gameId), booking_ids: ids, vendor_id: vendorId, additional_console_ids: squad ? extra : [] }) as string | undefined,
+    }
+  }
+  return {
+    url: `${DASHBOARD_URL}/api/updateDeviceStatus/consoleTypeId/${gameId}/console/${primary}/bookingId/${bookingId}/vendor/${vendorId}`,
+    body: squad ? JSON.stringify({ additional_console_ids: extra }) : undefined,
+  }
+}
 
 /** Check-in: pick the station (the booking's own one preselected) and start the session. */
 export function useCheckIn(vendorId: number | null, onStarted: () => void) {
@@ -80,9 +100,13 @@ export function useCheckIn(vendorId: number | null, onStarted: () => void) {
   /** Moves the booking onto `consoleId` when it is held on another station. Throws plain text. */
   const moveIfNeeded = async (booking: any, bookingId: string, consoleId: number) => {
     if (!needsMove(booking, consoleId)) return
+    // A back-to-back visit moves together: every booking in it holds the same station.
+    const ids = visitBookingIds(booking)
     try {
-      await api.post(moveUrl(BOOKING_URL, vendorId as number, bookingId), JSON.stringify({ console_id: consoleId }),
-        { headers: { ...creditAuthHeaders(), "Content-Type": "application/json" }, timeoutMs: 12_000, retries: 0 })
+      for (const id of ids.length ? ids : [Number(bookingId)]) {
+        await api.post(moveUrl(BOOKING_URL, vendorId as number, id), JSON.stringify({ console_id: consoleId }),
+          { headers: { ...creditAuthHeaders(), "Content-Type": "application/json" }, timeoutMs: 12_000, retries: 0 })
+      }
     } catch (e) {
       const text = moveErrorText(e, labelFor(consoleId, `Station ${consoleId}`))
       // Older booking service without /move: a booking not pinned by a rate card can still start elsewhere, as before.
@@ -98,10 +122,10 @@ export function useCheckIn(vendorId: number | null, onStarted: () => void) {
     if (inFlight.current || loading || chosen.length !== state.need) return
     inFlight.current = true; setSubmitting(true); setError("")
     const [primary, ...extra] = chosen
-    const url = `${DASHBOARD_URL}/api/updateDeviceStatus/consoleTypeId/${state.gameId}/console/${primary}/bookingId/${state.bookingId}/vendor/${vendorId}`
+    const call = startCall(state.booking, state.gameId, state.bookingId, vendorId as number, primary, extra, state.squad)
     try {
       if (!state.squad) await moveIfNeeded(state.booking, state.bookingId, primary)
-      await api.post(url, state.squad ? JSON.stringify({ additional_console_ids: extra }) : undefined, { headers: creditAuthHeaders(), timeoutMs: 12_000, retries: 0 })
+      await api.post(call.url, call.body, { headers: creditAuthHeaders(), timeoutMs: 12_000, retries: 0 })
       setState(null)
       toast.success("Session started")
       onStarted()
@@ -118,7 +142,8 @@ export function useCheckIn(vendorId: number | null, onStarted: () => void) {
     <CheckInMapDialog
       open={!!state}
       title={String(state?.booking?.username || "Guest")}
-      subtitle={[state?.system, state?.booking?.time].filter(Boolean).join(" · ")}
+      subtitle={[state?.system, state?.booking?.visit_time || state?.booking?.time,
+        visitBookingIds(state?.booking).length > 1 ? `${visitBookingIds(state?.booking).length} bookings, one session` : ""].filter(Boolean).join(" · ")}
       gameId={Number(state?.gameId) || 0}
       held={state?.held || []}
       changing={!!state?.changing}
@@ -149,8 +174,8 @@ export function useCheckIn(vendorId: number | null, onStarted: () => void) {
     inFlight.current = true
     try {
       await moveIfNeeded(booking, bookingId, consoleId)
-      await api.post(`${DASHBOARD_URL}/api/updateDeviceStatus/consoleTypeId/${gameId}/console/${consoleId}/bookingId/${bookingId}/vendor/${vendorId}`, undefined,
-        { headers: creditAuthHeaders(), timeoutMs: 12_000, retries: 0 })
+      const call = startCall(booking, gameId, bookingId, vendorId, consoleId, [], false)
+      await api.post(call.url, call.body, { headers: creditAuthHeaders(), timeoutMs: 12_000, retries: 0 })
       toast.success("Session started")
       onStarted()
       return true
@@ -194,7 +219,7 @@ export function CancelBookingDialog({ booking, paid, onClose, onDone }: { bookin
           <h3 className="text-sm font-semibold text-foreground">Cancel Booking</h3>
           <button type="button" aria-label="Close" onClick={onClose} className="rounded-full border border-border p-1 text-muted-foreground hover:bg-muted"><X className="h-4 w-4" /></button>
         </div>
-        <p className="mt-1 text-xs text-foreground">{booking?.username || "Guest"} · {booking?.time || ""} · #{booking?.bookingId}</p>
+        <p className="mt-1 text-xs text-foreground">{booking?.username || "Guest"} · {booking?.visit_time || booking?.time || ""} · {visitBookingIds(booking).map(id => `#${id}`).join(" + ")}</p>
         <p className="mt-2 text-xs text-muted-foreground">{paid ? "This booking is paid. Choose how you will repay the user." : "This booking is unpaid. The slot will be released immediately."}</p>
         {paid && (
           <div className="mt-4 space-y-2">
@@ -250,7 +275,7 @@ export function NoShowDialog({ booking, onClose, onDone }: { booking: any; onClo
           <h3 className="text-sm font-semibold text-foreground">Mark Booking As No Show</h3>
           <button type="button" aria-label="Close" onClick={onClose} className="rounded-full border border-border p-1 text-muted-foreground hover:bg-muted"><X className="h-4 w-4" /></button>
         </div>
-        <p className="mt-2 text-xs text-muted-foreground">This marks the booking as no-show, releases the slot, and updates settlement in real time.</p>
+        <p className="mt-2 text-xs text-muted-foreground">{visitBookingIds(booking).length > 1 ? `This marks all ${visitBookingIds(booking).length} bookings of this visit (${visitBookingIds(booking).map(id => `#${id}`).join(", ")}) as no-show` : "This marks the booking as no-show"}, releases the slot, and updates settlement in real time.</p>
         <div className="mt-4 space-y-2">
           <label className="text-xs font-medium text-muted-foreground" htmlFor="noshow-reason">Reason (optional)</label>
           <textarea id="noshow-reason" rows={2} value={reason} onChange={e => setReason(e.target.value)} placeholder="User did not arrive..." className="w-full rounded-md border border-border bg-muted/70 px-3 py-2 text-xs text-foreground" />

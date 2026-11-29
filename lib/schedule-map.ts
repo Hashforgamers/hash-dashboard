@@ -250,6 +250,8 @@ const no = (reason: string): ActionRule => ({ enabled: false, reason })
 
 /** "Paid" | "Part paid" | "Payment due" | "Payment unverified", as the Upcoming list labels it. */
 export function paymentLabel(row: any): string {
+  // A back-to-back visit (lib/booking-visits) carries the label of all its bookings.
+  if (row?.merged_payment_badge) return String(row.merged_payment_badge)
   const details = row?.squadDetails || {}
   const status = String(row?.settlement_status || row?.settlementStatus || details.settlement_status || details.settlementStatus || "").toLowerCase()
   if (["paid", "completed", "settled", "done"].includes(status)) return "Paid"
