@@ -271,6 +271,7 @@ export default function ConsolePricing() {
         if (!consoleType) return;
         next[consoleType] = {
           base_price: Number(item?.base_price ?? 0),
+          charge_mode: item?.charge_mode === "per_hour" ? "per_hour" : "per_session",
           tiers: Array.isArray(item?.tiers)
             ? item.tiers.map((tier: any) => ({
                 id: String(tier?.id ?? `${consoleType}-tier-${Date.now()}-${Math.random()}`),
@@ -981,6 +982,14 @@ export default function ConsolePricing() {
     setControllerPricingChanged(true);
   };
 
+  const setControllerChargeMode = (consoleType: string, mode: "per_session" | "per_hour") => {
+    setControllerPricing((prev) => ({
+      ...prev,
+      [consoleType]: { ...(prev[consoleType] || { base_price: 0, tiers: [] }), charge_mode: mode },
+    }));
+    setControllerPricingChanged(true);
+  };
+
   const calculateControllerTotal = (consoleType: string, quantity: number) => {
     const config = controllerPricing[consoleType];
     if (!config || quantity <= 0) return 0;
@@ -1028,10 +1037,11 @@ export default function ConsolePricing() {
         acc[consoleType.type] = {
           base_price: Math.max(0, Number(config.base_price || 0)),
           tiers: normalizedTiers,
+          charge_mode: config.charge_mode || "per_session",
         };
         return acc;
       },
-      {} as Record<string, { base_price: number; tiers: Array<{ quantity: number; total_price: number }> }>
+      {} as Record<string, { base_price: number; tiers: Array<{ quantity: number; total_price: number }>; charge_mode: string }>
     );
 
     try {
@@ -1516,8 +1526,29 @@ export default function ConsolePricing() {
 
                   <CardContent className="space-y-3 p-4">
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <span className="table-header-text">Charge extra controllers</span>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <div className="inline-flex rounded-lg border border-border bg-muted/30 p-1" role="radiogroup" aria-label="Charge extra controllers">
+                            {([["per_session", "Per session (flat)"], ["per_hour", "Per hour"]] as const).map(([mode, label]) => {
+                              const active = (config.charge_mode || "per_session") === mode;
+                              return (
+                                <button key={mode} type="button" role="radio" aria-checked={active} onClick={() => setControllerChargeMode(console.type, mode)}
+                                  className={`h-8 rounded-md px-3 text-sm font-medium transition-colors ${active ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/40" : "text-muted-foreground hover:text-foreground"}`}>
+                                  {label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <p className="body-text-muted text-xs">
+                            {(config.charge_mode || "per_session") === "per_hour"
+                              ? `₹${config.base_price} per controller per hour, in 30-minute blocks (30 min = ₹${Math.round(config.base_price / 2 * 100) / 100}). Tier offers apply to the hourly price.`
+                              : `₹${config.base_price} per controller for the whole session, however long it is.`}
+                          </p>
+                        </div>
+                      </div>
                       <div className="space-y-1.5">
-                        <label className="table-header-text">Base Price (1 Controller)</label>
+                        <label className="table-header-text">Base Price (1 Controller){(config.charge_mode || "per_session") === "per_hour" ? " per hour" : ""}</label>
                         <Input
                           type="number"
                           min={0}
@@ -1587,12 +1618,19 @@ export default function ConsolePricing() {
                     </div>
 
                     <div className="dashboard-module-surface rounded-lg p-3">
-                      <p className="table-header-text mb-2">Pricing Preview</p>
+                      <p className="table-header-text mb-2">Pricing Preview{(config.charge_mode || "per_session") === "per_hour" ? " · per hour of the session" : " · per session"}</p>
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                         {controllerPreviewQuantities.map((qty) => (
                           <div key={`${console.type}-${qty}`} className="dashboard-module-card rounded-md p-2">
                             <p className="body-text-muted">{qty} controller{qty > 1 ? "s" : ""}</p>
-                            <p className="stat-value text-foreground">₹{calculateControllerTotal(console.type, qty)}</p>
+                            {(config.charge_mode || "per_session") === "per_hour" ? (
+                              <>
+                                <p className="stat-value text-foreground">₹{calculateControllerTotal(console.type, qty)}<span className="text-xs font-normal text-muted-foreground"> / hour</span></p>
+                                <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">1h ₹{calculateControllerTotal(console.type, qty)} · 2h ₹{calculateControllerTotal(console.type, qty) * 2}</p>
+                              </>
+                            ) : (
+                              <p className="stat-value text-foreground">₹{calculateControllerTotal(console.type, qty)}<span className="text-xs font-normal text-muted-foreground"> / session</span></p>
+                            )}
                           </div>
                         ))}
                       </div>

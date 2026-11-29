@@ -53,6 +53,8 @@ export interface ControllerTier {
 export interface ControllerPricingRule {
   base_price: number;
   tiers: ControllerTier[];
+  /** Additive: once per session (default) or per hour of the session in 30-minute blocks. */
+  charge_mode?: "per_session" | "per_hour";
 }
 
 export type SquadPricingState = Record<string, Record<string, number>>;

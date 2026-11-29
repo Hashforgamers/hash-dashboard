@@ -2,6 +2,7 @@
 import { buttonVariants } from "@/components/ui/button";
 import { useEffect, useState, type ReactNode } from "react"
 import { ConsoleLinks } from "./desk-console-mapping"
+import { RateCardsOverview } from "./rate-card-view"
 import { BOOKING_URL } from "@/src/config/env"
 import { creditAuthHeaders } from "@/lib/credit-auth"
 
@@ -135,11 +136,9 @@ export default function DeskRateEditor({ vendor, games, baseRate, title }: { ven
     <>
       {mode === "variants" && baseRate && <details className="rounded border p-3"><summary className="cursor-pointer text-xs">Customer app default slot rate</summary><div className="mt-3">{baseRate}</div></details>}
       <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium">Rate cards · standard and game-specific</span><div className="flex gap-2"><button className={button} disabled={busy} onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Hide archived" : "Show archived"}</button><button className={button} disabled={busy || !game} onClick={() => { setEditing(null); setDraft(blankDefinition()); setStatus("") }}>+ New rate card</button></div></div>
-      <div className="space-y-2">{gameCards.filter(card => showArchived || !card.archived).map(card => <div key={card.profile} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
-        <div><p className="text-sm font-medium">{rateLabel(card)}</p><p className="text-xs text-muted-foreground">{card.definition.game_variant ? `Only ${card.definition.game_variant}` : "Standard games"} · {card.definition.model_name} · {card.definition.rules.length} rules · {card.archived ? "Archived" : card.is_active ? "Enabled" : "Disabled"}</p></div>
-        <div className="flex flex-wrap gap-2">{!card.archived && <><button className={button} disabled={busy} onClick={() => edit(card)}>Edit</button><button className={button} disabled={busy} onClick={() => edit(card, true)}>Duplicate</button><button className={button} disabled={busy} onClick={() => maintain(card, { is_active: !card.is_active })}>{card.is_active ? "Disable" : "Enable"}</button></>}
-          <button className={button} disabled={busy} onClick={() => maintain(card, { archived: !card.archived })}>{card.archived ? "Restore" : "Archive"}</button></div>
-      </div>)}{!gameCards.length && !draft && <p className="text-sm text-muted-foreground">Create a rate card to start custom pricing.</p>}</div>
+      <RateCardsOverview cards={gameCards.filter(card => showArchived || !card.archived)} actions={card => <>{!card.archived && <><button className={button} disabled={busy} onClick={() => edit(card)}>Edit</button><button className={button} disabled={busy} onClick={() => edit(card, true)}>Duplicate</button><button className={button} disabled={busy} onClick={() => maintain(card, { is_active: !card.is_active })}>{card.is_active ? "Disable" : "Enable"}</button></>}
+          <button className={button} disabled={busy} onClick={() => maintain(card, { archived: !card.archived })}>{card.archived ? "Restore" : "Archive"}</button></>} />
+      <div>{!gameCards.length && !draft && <p className="text-sm text-muted-foreground">Create a rate card to start custom pricing.</p>}</div>
       {draft && <form className="space-y-4 rounded-lg border p-3" onSubmit={async e => {
         e.preventDefault(); setSaving(true); setStatus("")
         try {
@@ -158,7 +157,7 @@ export default function DeskRateEditor({ vendor, games, baseRate, title }: { ven
         </div>
         <p className="text-xs text-muted-foreground">Leave Special game empty for your normal rate card. Enter a title such as GTA 6 to charge this rate only when staff select that game. Flutter app bookings continue to use the standard app slot price.</p>
         <ConsoleLinks vendor={vendor} game={Number(game)} screen={draft.screen_size_inches} value={draft.console_ids || []} onChange={ids => setDraft({ ...draft, console_ids: ids })} />
-        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={draft.controllers_included} onChange={e => setDraft({ ...draft, controllers_included: e.target.checked })} />Controllers included in these rates</label>
+        <label className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={draft.controllers_included} onChange={e => setDraft({ ...draft, controllers_included: e.target.checked })} /><span>Controllers included in these rates<span className="block text-muted-foreground">When on, extra controllers aren&apos;t charged for bookings on this rate card. Turn it off to charge them with your Controllers price.</span></span></label>
         <div className="flex items-center justify-between"><h4 className="text-sm font-medium">Price rules</h4><button type="button" disabled={draft.rules.length >= 100 || busy} className={button} onClick={() => setDraft({ ...draft, rules: [...draft.rules, blankRule()] })}>+ Add rule</button></div>
         <p className="text-xs text-muted-foreground">Ranges include both ends. Leave maximum time blank for no limit. Rules must not overlap.</p>
         <div className="space-y-3">{draft.rules.map((rule, index) => <fieldset key={index} className="rounded-lg border p-3"><legend className="px-1 text-xs">Rule {index + 1}</legend>
