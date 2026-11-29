@@ -3,9 +3,12 @@ import { useEffect, useState } from "react"
 import { BOOKING_URL } from "@/src/config/env"
 import { creditAuthHeaders } from "@/lib/credit-auth"
 import { rateLabel, useDeskCards } from "./desk-rate-card"
+import { useStationLabels } from "@/app/hooks/useStationLabels"
 export type PhysicalConsole = { id: number; name: string; screen_size_inches: number | null }
 export function ConsoleLinks({ vendor, game, screen, value, onChange }: {vendor:number|null;game:number;screen:number|null;value:number[];onChange:(ids:number[])=>void}) {
   const [rows,setRows]=useState<PhysicalConsole[]>([]),[error,setError]=useState("")
+  // Standard station labels (PS 01, PC 02…) first; the machine name stays as secondary text.
+  const { labelFor } = useStationLabels()
   useEffect(()=>{const abort=new AbortController();setRows([]);setError("");if(vendor&&game)fetch(`${BOOKING_URL}/api/vendor/${vendor}/desk-consoles/${game}`,{headers:creditAuthHeaders(),signal:abort.signal}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||"Unable to load consoles");if(!abort.signal.aborted)setRows(d)}).catch(e=>{if(!abort.signal.aborted)setError(e.message)});return()=>abort.abort()},[vendor,game])
   const eligibleIds = rows.filter(row => !screen || row.screen_size_inches === screen).map(row => row.id)
   const allSelected = eligibleIds.every(id => value.includes(id))
@@ -19,7 +22,7 @@ export function ConsoleLinks({ vendor, game, screen, value, onChange }: {vendor:
         {allSelected ? "Clear selection" : "Select all compatible consoles"}
       </button>
     )}
-    <div className="grid gap-2 sm:grid-cols-2">{rows.map(row=>{const mismatch=!!screen&&row.screen_size_inches!==screen;return <label key={row.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={value.includes(row.id)} disabled={mismatch&&!value.includes(row.id)} onChange={e=>onChange(e.target.checked?[...value,row.id]:value.filter(id=>id!==row.id))}/>{row.name}{row.screen_size_inches?` · ${row.screen_size_inches}″`:""}{mismatch&&<span className="text-xs text-amber-500">TV size differs</span>}</label>})}</div>
+    <div className="grid gap-2 sm:grid-cols-2">{rows.map(row=>{const mismatch=!!screen&&row.screen_size_inches!==screen;return <label key={row.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={value.includes(row.id)} disabled={mismatch&&!value.includes(row.id)} onChange={e=>onChange(e.target.checked?[...value,row.id]:value.filter(id=>id!==row.id))}/><span className="font-semibold">{labelFor(row.id,row.name)}{row.screen_size_inches?` · ${row.screen_size_inches}″`:""}</span><span className="truncate text-xs text-muted-foreground">{row.name}</span>{mismatch&&<span className="text-xs text-amber-500">TV size differs</span>}</label>})}</div>
     {!error&&!rows.length&&<p className="text-xs text-muted-foreground">Add physical consoles in Console Management first.</p>}
   </fieldset>
 }

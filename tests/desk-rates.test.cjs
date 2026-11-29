@@ -1,6 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript'),path=require('node:path')
 const mod={exports:{}}
-vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../app/components/desk-rate-card.tsx'),'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{module:mod,exports:mod.exports,require:n=>n.startsWith('@/')||n==='./desk-console-mapping'?{}:require(n)})
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../app/components/desk-rate-card.tsx'),'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{module:mod,exports:mod.exports,require:n=>n.startsWith('@/')||n==='./desk-console-mapping'||n==='./rate-card-view'?{}:require(n)})
 const rule=changes=>({min_minutes:1,max_minutes:null,min_players:1,max_players:8,unit_minutes:60,per_player:true,amount:'100',...changes})
 const price=(rules,minutes,players=1)=>mod.exports.deskSubtotal({definition:{rules}},minutes,players)
 test('Cafe-defined duration tiers use exact inclusive boundaries',()=>{
