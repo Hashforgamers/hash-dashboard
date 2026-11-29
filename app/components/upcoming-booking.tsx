@@ -25,6 +25,7 @@ import MealDetailsModal from "./mealsDetailmodal";
 import { useSocket } from "../context/SocketContext";
 import { useApiClient } from "@/app/hooks/useApiClient";
 import { useTimeFormat } from "@/app/hooks/useTimeFormat";
+import { backToBackRuns, combinedPaymentLabel, visitGroupKey } from "@/lib/booking-visits";
 
 
 // Helper function for getting platform icons
@@ -230,71 +231,34 @@ const mergeConsecutiveBookings = (bookings: any[]) => {
     hours = hours % 12 || 12;
     return `${hours}:${minutes} ${period}`;
   };
-  const awaitingAcceptance = (booking: any) =>
-    String(booking?.bookingRecordStatus || booking?.status || "").toLowerCase() === "pending_acceptance";
-  const groupKey = (booking: any) => {
-    const userId = booking?.userId || booking?.user_id;
-    const owner = userId ? `u${userId}` : `b${booking?.bookingId}`;
-    const gameId = booking?.game_id || booking?.gameId || "unknown";
-    const reservation = [...(booking?.squadDetails?.desk_console_ids || [])].sort((a: number, b: number) => a - b).join(",");
-    // A slot still waiting for the cafe to accept it needs its own Accept/Reject.
-    return `${owner}_${gameId}_${awaitingAcceptance(booking) ? "await" : "ok"}_${reservation}`;
-  };
+  // Grouping rules live in lib/booking-visits (shared with the Overview rail).
+  const { runs, untimed } = backToBackRuns(
+    bookings,
+    (booking: any) => {
+      const range = getBookingTimeRange(booking);
+      return range ? { start: range.start.getTime(), end: range.end.getTime() } : null;
+    },
+    visitGroupKey,
+    (booking: any) => Number(booking?.bookingId) || 0,
+  );
 
-  const timed: Array<{ booking: any; start: number; end: number }> = [];
-  const untimed: any[] = [];
-  for (const booking of bookings) {
-    const range = getBookingTimeRange(booking);
-    if (range) timed.push({ booking, start: range.start.getTime(), end: range.end.getTime() });
-    else untimed.push({ ...booking, merged_booking_ids: [booking?.bookingId], duration: 1 });
-  }
-
-  const groups = new Map<string, typeof timed>();
-  for (const item of timed) {
-    const key = groupKey(item.booking);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key)!.push(item);
-  }
-
-  const mergedResults: any[] = [...untimed];
-  const flush = (run: typeof timed) => {
-    const first = run[0].booking;
-    const start = run[0].start;
-    const end = Math.max(...run.map((r) => r.end));
-    const members = run.map((r) => r.booking);
+  const mergedResults: any[] = untimed.map((booking) => ({ ...booking, merged_booking_ids: [booking?.bookingId], duration: 1 }));
+  for (const run of runs) {
+    const members = run.items;
+    const first = members[0];
     const codes = Array.from(new Set(members.map((b) => b?.access_code || b?.accessCode).filter(Boolean)));
-    const badges = Array.from(new Set(members.map((b) => paymentBadge(b))));
     mergedResults.push({
       ...first,
-      time: `${to12Hour(new Date(start))} - ${to12Hour(new Date(end))}`,
+      time: `${to12Hour(new Date(run.start))} - ${to12Hour(new Date(run.end))}`,
       merged_booking_ids: members.map((b) => b.bookingId),
       merged_bookings: members,
       merged_access_codes: codes,
-      merged_payment_badge: badges.length > 1 ? (badges.includes("Paid") ? "Part paid" : "Payment due") : badges[0],
+      merged_payment_badge: combinedPaymentLabel(members.map((b) => paymentBadge(b))),
       total_price: members.reduce((sum, b) => sum + (Number(b?.slot_price) || 0), 0),
       duration: members.length,
+      ...(run.duplicate ? { duplicate_booking: true } : {}),
     });
-  };
-
-  groups.forEach((items) => {
-    items.sort((a, b) => a.start - b.start || Number(a.booking?.bookingId) - Number(b.booking?.bookingId));
-    // The same gamer holding the same time twice is a duplicate, not a longer
-    // visit: keep each on its own card, flagged, so the extra can be cancelled.
-    const duplicates = new Set<any>();
-    items.forEach((item, i) => items.forEach((other, j) => {
-      if (i !== j && item.start < other.end && other.start < item.end) duplicates.add(item.booking);
-    }));
-    const runs: Array<typeof timed> = [];
-    for (const item of items) {
-      const run = runs.find((r) => r[r.length - 1].end === item.start
-        && !duplicates.has(item.booking) && !duplicates.has(r[r.length - 1].booking));
-      if (run) run.push(item); else runs.push([item]);
-    }
-    for (const run of runs) {
-      flush(run);
-      if (duplicates.has(run[0].booking)) mergedResults[mergedResults.length - 1].duplicate_booking = true;
-    }
-  });
+  }
 
   const startOf = (booking: any) => getBookingTimeRange(booking)?.start.getTime() ?? 0;
   return mergedResults.sort((a, b) => {

@@ -10,7 +10,7 @@ import { useSocket } from "@/app/context/SocketContext"
 import { buildStations, isLiveState, istClockOf, phoneTail, type Station } from "@/lib/station-map"
 import { applyLocalPositions, zoomKey } from "@/lib/station-map-storage"
 import {
-  bookingWindowOf, extensionStart, gapStartAt, liveActions, hourlyDensity, istAt, istDayOf, istMinutesOf, slotCapacityFor, stationDayBlocks, windowAvailability,
+  bookingWindowOf, extensionStart, gapStartAt, liveActions, hourlyDensity, paymentLabel, istAt, istDayOf, istMinutesOf, slotCapacityFor, stationDayBlocks, windowAvailability,
   type StationWindow, type WindowBooking, type WindowState,
 } from "@/lib/schedule-map"
 import { CUSTOM_STEP_MINUTES, DURATION_CHIPS, chipDurationLabel, durationLabel, formatRupees } from "@/lib/desk-bill"
@@ -19,6 +19,7 @@ import MealDetailsModal from "../mealsDetailmodal"
 import { calculateExtraAmount, calculateExtraTime, formatTime, normalizeLiveSlot, releaseSlot } from "../current-slot"
 import { ActionButton } from "./booking-actions"
 import { BookingSummary, UpcomingActionGrid, useBookingActionHost } from "./booking-card"
+import { groupVisits, visitBookingIds } from "@/lib/booking-visits"
 import { useFlexQuote, useFlexSettings } from "../booking/flex-start-picker"
 import { FloorCanvas, SELECTED_TILE, SelectedBadge, useStationLayout } from "../station-map/station-picker"
 import { StateDot, StationTile } from "../station-map/station-tile"
@@ -348,11 +349,11 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
                 <PopoverContent align="start" sideOffset={6} className="w-[380px] bg-popover p-0">
                   <p className="border-b border-border px-4 py-2.5 t-section-title text-foreground">No station yet · {dayLabel(day, today)}</p>
                   <div className="max-h-[360px] divide-y divide-border overflow-y-auto">
-                    {unassigned.map(b => (
+                    {groupVisits(unassigned, paymentLabel).map(b => (
                       <div key={`${b.bookingId}-${b.start}`} className="space-y-2 px-4 py-3">
                         <div className="flex items-baseline justify-between gap-3 text-sm">
                           <span className="truncate font-medium text-foreground">{b.name}</span>
-                          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{clockMs(b.start)} – {clockMs(b.end)}{b.bookingId ? ` · #${b.bookingId}` : ""}</span>
+                          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{clockMs(b.start)} – {clockMs(b.end)}{b.bookingId ? ` · ${visitBookingIds(b.raw || { bookingId: b.bookingId }).map(id => `#${id}`).join(" + ")}` : ""}</span>
                         </div>
                         <UpcomingActionGrid booking={b} code="" name={consoleItem?.name || ""} now={now} host={actions} compact before={() => setOpenId(null)} />
                       </div>
