@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { toast } from "sonner"
 import {
-  AlertTriangle, Check, Clock, Eye, LayoutGrid, Maximize2, Minus, Move, Phone, Play, Plus, Power, RotateCcw, Tag, Trash2, X,
+  AlertTriangle, ArrowRightLeft, Check, Clock, Eye, LayoutGrid, LogIn, Maximize2, Minus, Move, Phone, Play, Plus, Power, RotateCcw, Tag, Trash2, X,
   UtensilsCrossed,
 } from "lucide-react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -21,6 +21,8 @@ import {
 import { formatRupees } from "@/lib/desk-bill"
 import { bookingWindowOf, dropValidity, extensionStart, type WindowBooking } from "@/lib/schedule-map"
 import { BookingDetailsDialog } from "../dashboard/booking-card"
+import { useCheckIn } from "../dashboard/booking-actions"
+import { needsMove, walkInWindow } from "@/lib/station-move"
 import MealDetailsModal from "../mealsDetailmodal"
 import ExtraBookingOverlay from "../extraBookingOverlay"
 import { BookingQuickView } from "../booking-quick-view"
@@ -107,6 +109,11 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   const [endSlot, setEndSlot] = useState<any | null>(null)
   const [details, setDetails] = useState<Station | null>(null)
   const [meals, setMeals] = useState<{ bookingId: string; name: string } | null>(null)
+  // The tile under the pointer while placing a booking (drag or tap).
+  const [dropHover, setDropHover] = useState<number | null>(null)
+  useEffect(() => { if (!placing) setDropHover(null) }, [placing])
+  // Booked-soon tiles check in their own booking (same flow as Coming up), not a New session.
+  const checkIn = useCheckIn(vendorId, () => refreshAll())
   const viewportRef = useRef<HTMLDivElement>(null)
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
@@ -353,6 +360,12 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
     })
     if (!handled) toast.info("Booking form is still loading. Try again in a moment.")
   }
+  const checkInBooking = (s: Station) => {
+    const next = s.upcoming[0]
+    if (!next) return startSession(s)
+    setOpenId(null)
+    checkIn.open(next.raw || { bookingId: next.bookingId, game_id: next.gameId ?? s.gameId, username: next.name }, s.id)
+  }
   const endSession = (s: Station) => {
     if (!s.liveSlot) return
     setOpenId(null)
@@ -530,14 +543,31 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
                 )
                 const drop = placing && !arranging ? dropValidity(placing.booking, s, now, ms => showClock(istClockOf(ms))) : null
                 if (drop) {
+                  const hot = drop.enabled && dropHover === s.id
+                  const move = drop.enabled && needsMove(placing!.booking.raw, s.id)
                   return (
-                    <div key={s.id} data-station-id={s.id}
-                      className={cn("absolute z-10 rounded-lg transition-[opacity,box-shadow] duration-150", drop.enabled ? "ring-2 ring-emerald-400/80 ring-offset-2 ring-offset-background" : "opacity-35")}
-                      style={{ ...at(cell), width: CELL_W, height: CELL_H }} title={drop.enabled ? `Start ${placing!.name} on ${s.code}` : drop.reason}
-                      onDragOver={e => { if (drop.enabled) { e.preventDefault(); e.dataTransfer.dropEffect = "copy" } }}
-                      onDrop={e => { e.preventDefault(); if (drop.enabled) onPlace?.(s) }}
+                    <div key={s.id} data-station-id={s.id} data-drop-target={drop.enabled ? (hot ? "active" : "valid") : "invalid"}
+                      className={cn("absolute rounded-lg transition-[opacity,box-shadow,transform] duration-150",
+                        hot ? "z-20 scale-[1.06] ring-[3px] ring-emerald-400 ring-offset-2 ring-offset-background shadow-lg shadow-emerald-500/30"
+                          : drop.enabled ? "z-10 ring-1 ring-emerald-400/60 ring-offset-2 ring-offset-background" : "z-10 opacity-35")}
+                      style={{ ...at(cell), width: CELL_W, height: CELL_H }} title={drop.enabled ? `${move ? "Move & start" : "Start"} ${placing!.name} on ${s.code}` : drop.reason}
+                      onDragEnter={() => { if (drop.enabled) setDropHover(s.id) }}
+                      onDragOver={e => { if (drop.enabled) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; if (dropHover !== s.id) setDropHover(s.id) } }}
+                      onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropHover(h => (h === s.id ? null : h)) }}
+                      onMouseEnter={() => { if (drop.enabled) setDropHover(s.id) }}
+                      onMouseLeave={() => setDropHover(h => (h === s.id ? null : h))}
+                      onDrop={e => { e.preventDefault(); setDropHover(null); if (drop.enabled) onPlace?.(s) }}
                       onClickCapture={e => { e.preventDefault(); e.stopPropagation(); if (drop.enabled) onPlace?.(s); else toast.info(drop.reason) }}>
                       {tile}
+                      {hot && (
+                        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-lg bg-emerald-500/30 px-2 text-center backdrop-blur-[1px]">
+                          <span className="grid h-6 w-6 place-items-center rounded-full bg-emerald-400 text-emerald-950">{move ? <ArrowRightLeft className="h-3.5 w-3.5" /> : <Check className="h-4 w-4" />}</span>
+                          <span className="text-xs font-semibold leading-tight text-white drop-shadow">{move ? "Drop to move & start" : "Drop to start"} on {s.code}</span>
+                        </div>
+                      )}
+                      {!drop.enabled && (
+                        <div className="pointer-events-none absolute inset-x-1 bottom-1 truncate rounded bg-background/90 px-1.5 py-0.5 text-center text-[10px] leading-tight text-muted-foreground">{drop.reason}</div>
+                      )}
                     </div>
                   )
                 }
@@ -549,7 +579,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
                         <PopoverTrigger asChild>{tile}</PopoverTrigger>
                         <PopoverContent side="right" align="start" sideOffset={8} collisionPadding={12} className="w-[320px] bg-popover p-0">
                           <StationPopover station={s} now={now} showClock={showClock} canBook={canBook}
-                            onStart={() => startSession(s)} onExtend={m => extend(s, m)} onEnd={() => endSession(s)}
+                            onStart={() => startSession(s)} onCheckIn={() => checkInBooking(s)} onExtend={m => extend(s, m)} onEnd={() => endSession(s)}
                             onDetails={() => { setOpenId(null); setDetails(s) }} onClose={() => setOpenId(null)}
                             onMeals={() => { setOpenId(null); if (s.bookingId) setMeals({ bookingId: String(s.bookingId), name: s.player || "Guest" }) }} />
                         </PopoverContent>
@@ -600,8 +630,9 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   )
 }
 
-function StationPopover({ station: s, now, showClock, canBook, onStart, onExtend, onEnd, onDetails, onClose, onMeals }: {
+function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckIn, onExtend, onEnd, onDetails, onClose, onMeals }: {
   onMeals: () => void
+  onCheckIn: () => void
   station: Station
   now: number
   showClock: (value: string) => string
@@ -613,6 +644,7 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onExtend
   onClose: () => void
 }) {
   const live = isLiveState(s.state)
+  const walkIn = walkInWindow(s.upcoming[0]?.start, now, ms => showClock(istClockOf(ms)))
   const overtime = live && s.remainingMs !== null && s.remainingMs < 0
   const tail = phoneTail(s.phone)
   const clock = (ms: number) => showClock(istClockOf(ms))
@@ -692,8 +724,19 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onExtend
       </div>
 
       <div className="flex items-center gap-2 px-4 py-3">
-        {s.state === "free" || s.state === "booked" ? (
-          <Button type="button" size="sm" className="h-9 flex-1 gap-1.5" disabled={!canBook} onClick={onStart}><Play className="h-3.5 w-3.5" />Start session</Button>
+        {s.state === "booked" && s.upcoming[0] ? (
+          <div className="flex flex-1 flex-col gap-1.5">
+            <Button type="button" size="sm" className="h-9 w-full gap-1.5" disabled={!canBook} onClick={onCheckIn}>
+              <LogIn className="h-3.5 w-3.5" /><span className="truncate">Check in {s.upcoming[0].name} on {s.code}</span>
+            </Button>
+            {walkIn && (
+              <Button type="button" size="sm" variant="outline" className="h-8 w-full gap-1.5 text-xs" disabled={!canBook} onClick={onStart}>
+                <Play className="h-3 w-3" />New walk-in session · {walkIn.label.toLowerCase()}
+              </Button>
+            )}
+          </div>
+        ) : s.state === "free" ? (
+          <Button type="button" size="sm" className="h-9 flex-1 gap-1.5" disabled={!canBook} onClick={onStart}><Play className="h-3.5 w-3.5" />Start session{walkIn ? <span className="font-normal opacity-80">· {walkIn.label.toLowerCase()}</span> : null}</Button>
         ) : live && s.liveSlot ? (
           <Button type="button" size="sm" variant="soft-danger" className="h-9 flex-1 gap-1.5" disabled={!canBook} onClick={onEnd}><Power className="h-3.5 w-3.5" />End session</Button>
         ) : live ? (

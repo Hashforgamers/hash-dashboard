@@ -19,6 +19,7 @@ import { StationMapView, focusStation, requestStationBooking } from "../station-
 import { CurrentSlots } from "../current-slot"
 import PayAtCafeRequests from "../pay-at-cafe-requests"
 import { FRESH_ROW, RailCard, RailEmpty, useFreshKeys } from "./rail-card"
+import { heldConsoleIds, needsMove } from "@/lib/station-move"
 import { requestTimeRange } from "@/lib/pay-at-cafe"
 
 type View = "map" | "list"
@@ -172,7 +173,7 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
                   <PopoverTrigger asChild>
                     <button type="button" draggable
                       title="Click for actions, or drag onto a free station to start"
-                      onDragStart={e => { e.dataTransfer.effectAllowed = "copy"; e.dataTransfer.setData("text/plain", String(b.bookingId || "")); setOpenBooking(null); startPlacing(b) }}
+                      onDragStart={e => { e.dataTransfer.effectAllowed = "copy"; e.dataTransfer.setData("text/plain", String(b.bookingId || "")); dragPill(e, b.name, code); setOpenBooking(null); startPlacing(b) }}
                       onDragEnd={() => window.setTimeout(() => setPlacing(null), 50)}
                       className={cn("group flex w-full cursor-grab items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-muted/60 active:cursor-grabbing", (openBooking === key || placing?.booking === b) && "bg-muted/60", freshSoon.has(key) && FRESH_ROW)}>
                       <span className="w-[4.25rem] shrink-0 text-xs font-semibold tabular-nums text-foreground">{showClock(istClockOf(b.start))}</span>
@@ -211,7 +212,9 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
       <Dialog open={!!confirmPlace} onOpenChange={next => { if (!next && !starting) setConfirmPlace(null) }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Start {confirmPlace?.booking.name} on {confirmPlace?.station.code} now?</DialogTitle>
+            <DialogTitle>{confirmPlace && needsMove(confirmPlace.booking.raw, confirmPlace.station.id)
+              ? <>Move {confirmPlace.booking.name} from {stationCode(heldConsoleIds(confirmPlace.booking.raw)[0]) || "its station"} to <span className="text-emerald-300">{confirmPlace.station.code}</span> and start?</>
+              : <>Start {confirmPlace?.booking.name} on <span className="text-emerald-300">{confirmPlace?.station.code}</span> now?</>}</DialogTitle>
             <DialogDescription>
               {confirmPlace ? `Booking ${confirmPlace.booking.bookingId ? `#${confirmPlace.booking.bookingId} · ` : ""}${showClock(istClockOf(confirmPlace.booking.start))} – ${showClock(istClockOf(confirmPlace.booking.end))} · ${confirmPlace.station.fullName}` : ""}
             </DialogDescription>
@@ -224,12 +227,26 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
               const ok = await actions.startOn(confirmPlace.booking, confirmPlace.station.id)
               setStarting(false)
               if (ok) setConfirmPlace(null)
-            }}>{starting ? "Starting…" : `Start on ${confirmPlace?.station.code || ""}`}</Button>
+            }}>{starting ? "Starting…" : confirmPlace && needsMove(confirmPlace.booking.raw, confirmPlace.station.id) ? `Move & start on ${confirmPlace.station.code}` : `Start on ${confirmPlace?.station.code || ""}`}</Button>
           </div>
         </DialogContent>
       </Dialog>
     </div>
   )
+}
+
+/** Compact drag ghost (player + station) offset from the cursor, so it never covers the tiles. */
+function dragPill(e: React.DragEvent, name: string, code: string | null | undefined) {
+  if (typeof document === "undefined" || !e.dataTransfer.setDragImage) return
+  const pill = document.createElement("div")
+  pill.textContent = `${name}${code ? ` · ${code}` : ""}`
+  Object.assign(pill.style, {
+    position: "fixed", top: "-100px", left: "-100px", padding: "4px 10px", borderRadius: "999px", font: "600 12px/18px var(--font-ui, system-ui)",
+    color: "#ecfdf5", background: "rgba(16,185,129,0.9)", boxShadow: "0 4px 12px rgba(0,0,0,.35)", whiteSpace: "nowrap", pointerEvents: "none",
+  })
+  document.body.appendChild(pill)
+  e.dataTransfer.setDragImage(pill, -14, -14)
+  window.setTimeout(() => pill.remove(), 0)
 }
 
 const refreshDashboard = () => { if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("refresh-dashboard")) }

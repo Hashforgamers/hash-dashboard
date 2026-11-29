@@ -25,6 +25,7 @@ export type StationBooking = {
   start: number // epoch ms
   end: number
   gameId: number | null
+  raw?: any // the landing upcoming row (check-in needs its squad details)
 }
 
 export type Station = {
@@ -215,11 +216,11 @@ export function buildStations(consoles: any[], landing: any, now: number): Stati
 
     const next = upcoming
       .filter(row => idOf(row?.consoleId ?? row?.console_id) === id)
-      .map(row => {
+      .map((row): StationBooking | null => {
         const w = bookingWindow(row)
         return w && w.end > now ? {
           bookingId: idOf(row.bookingId ?? row.bookId), name: String(row.username || "Guest"),
-          phone: String(row.customer_phone || ""), start: w.start, end: w.end, gameId: idOf(row.game_id),
+          phone: String(row.customer_phone || ""), start: w.start, end: w.end, gameId: idOf(row.game_id), raw: row,
         } : null
       })
       .filter((row): row is StationBooking => !!row)
