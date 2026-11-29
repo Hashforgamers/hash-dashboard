@@ -1,8 +1,13 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript')
-const source=fs.readFileSync(path.join(__dirname,'../lib/station-map.ts'),'utf8')
-const mod={exports:{}}
-vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{module:mod,exports:mod.exports,Date,Math,Number,Map,Set,Array,String,JSON,Infinity})
-const m=mod.exports
+// station-map imports only import-free lib helpers (./booking-visits).
+const loadLib=(name)=>{
+  const source=fs.readFileSync(path.join(__dirname,`../lib/${name}.ts`),'utf8')
+  const mod={exports:{}}
+  vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,
+    {module:mod,exports:mod.exports,require:(spec)=>loadLib(spec.replace(/^\.\//,'')),Date,Math,Number,Map,Set,Array,String,JSON,Infinity})
+  return mod.exports
+}
+const m=loadLib('station-map')
 const ist=(day,clock)=>Date.parse(`${day}T${clock}:00+05:30`)
 
 test('IST parsing handles 12-hour clocks, Flask dates and windows past midnight',()=>{
