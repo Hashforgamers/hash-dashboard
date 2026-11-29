@@ -45,6 +45,7 @@ export function deskBill(input: {
   staffDiscount?: number
   controllers?: number
   controllerQty?: number
+  controllerLabel?: string // e.g. "Extra controllers × 2 · 2h" when charged per hour
   addOns?: number
   addOnCount?: number
 }): { lines: BillLine[]; total: number } {
@@ -54,7 +55,7 @@ export function deskBill(input: {
   lines.push({ key: "gaming", label: input.rateName ? `${what} (rate card ${input.rateName})` : what, amount: rupee(input.gaming) })
   if ((input.squadDiscount || 0) > 0) lines.push({ key: "squad", label: `Squad discount${input.squadPercent ? ` ${input.squadPercent}%` : ""}`, amount: -rupee(input.squadDiscount || 0), tone: "discount" })
   if ((input.staffDiscount || 0) > 0) lines.push({ key: "discount", label: "Discount", amount: -rupee(input.staffDiscount || 0), tone: "discount" })
-  if ((input.controllers || 0) > 0) lines.push({ key: "controllers", label: `Extra controller${(input.controllerQty || 0) > 1 ? `s × ${input.controllerQty}` : ""}`, amount: rupee(input.controllers || 0) })
+  if ((input.controllers || 0) > 0) lines.push({ key: "controllers", label: input.controllerLabel || `Extra controller${(input.controllerQty || 0) > 1 ? `s × ${input.controllerQty}` : ""}`, amount: rupee(input.controllers || 0) })
   if ((input.addOns || 0) > 0) lines.push({ key: "addons", label: `Snacks & add-ons${input.addOnCount ? ` (${input.addOnCount})` : ""}`, amount: rupee(input.addOns || 0) })
   const total = Math.max(0, rupee(lines.reduce((sum, line) => sum + line.amount, 0)))
   return { lines, total }

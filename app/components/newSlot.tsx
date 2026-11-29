@@ -16,6 +16,7 @@ import { STATION_STATE_LABEL, buildStations, isLiveState, istClockOf } from "@/l
 import { deskSubtotal, rateLabel, resolveSessionRate, useDeskCards } from "./desk-rate-card"
 import { useFlexQuote, useFlexSettings } from "./booking/flex-start-picker"
 import { istClock, istDate } from "@/lib/flex-booking"
+import { controllerCharge, controllerLineLabel, controllerPricingEntry, normalizeChargeMode, type ChargeMode } from "@/lib/controller-charge"
 import { CUSTOM_STEP_MINUTES, DURATION_CHIPS, chipDurationLabel, deskBill, durationLabel, formatRupees, sessionWindowLabel, slotsForDuration, startChoices } from "@/lib/desk-bill"
 import { creditAuthHeaders } from "@/lib/credit-auth"
 import { useAccess } from "@/app/context/AccessContext"
@@ -646,6 +647,7 @@ export function SlotBookingForm({
     tiers: []
   })
   const [hasControllerPricingConfigured, setHasControllerPricingConfigured] = useState<boolean>(false)
+  const [controllerChargeMode, setControllerChargeMode] = useState<ChargeMode>("per_session")
   const [isControllerPricingLoading, setIsControllerPricingLoading] = useState<boolean>(false)
   const [selectedMeals, setSelectedMeals] = useState<SelectedMeal[]>([])
   const [isMealSelectorOpen, setIsMealSelectorOpen] = useState(false)
@@ -1686,8 +1688,10 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
       try {
         const data = await getBookingSettings<any>(`${DASHBOARD_URL}/api/vendor/${vendorId}/controller-pricing`, settingsVersion)
         if (settingsVendorRef.current !== vendorId) return
-        const entry = data?.pricing?.[selectedControllerType as "ps5" | "xbox"]
+        // The service keys PlayStation as "playstation"; match by the console type's game first.
+        const entry = controllerPricingEntry(data?.pricing, Number(activePickerConsole) || null, selectedControllerType)
         const configured = Boolean(entry?.configured)
+        setControllerChargeMode(normalizeChargeMode(entry?.charge_mode))
         setHasControllerPricingConfigured(configured)
         setControllerPricingConfig({
           base_price: configured ? Number(entry?.base_price ?? 0) : 0,
@@ -1708,7 +1712,8 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     }
 
     fetchControllerPricing()
-  }, [selectedControllerType, settingsVendorId, settingsVersion])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedControllerType, settingsVendorId, settingsVersion, activePickerConsole])
 
   useEffect(() => {
     if (!squadSupported && isSquadMode) {
@@ -1758,11 +1763,12 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
 
   useEffect(() => {
     if (!supportsExtraController) return
-    const nextFare = calculateControllerFare(controllerPricingConfig, extraControllerQty)
+    const nextFare = controllerCharge({ base: controllerPricingConfig.base_price, tiers: controllerPricingConfig.tiers, quantity: extraControllerQty,
+      mode: controllerChargeMode, minutes: sessionMinutes || null })
     if (nextFare !== extraControllerFare) {
       setExtraControllerFare(nextFare)
     }
-  }, [controllerPricingConfig, extraControllerQty, extraControllerFare, supportsExtraController])
+  }, [controllerPricingConfig, extraControllerQty, extraControllerFare, supportsExtraController, controllerChargeMode, sessionMinutes])
 
   const mealsTotal = selectedMeals.reduce((sum, meal) => sum + meal.total, 0)
   const consoleUnitTotal = selectedSlots.reduce((sum, slot) => sum + getEffectivePrice(slot), 0)
@@ -2340,6 +2346,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
     squadPercent: squadDiscountPercent,
     staffDiscount: waiveOffAmount,
     controllers: supportsExtraController ? extraControllerFare : 0,
+    controllerLabel: controllerLineLabel(extraControllerQty, controllerChargeMode, sessionMinutes || null, durationLabel),
     controllerQty: extraControllerQty,
     addOns: mealsTotal,
     addOnCount: selectedMeals.reduce((n, meal) => n + meal.quantity, 0),
@@ -2926,7 +2933,15 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                     <button type="button" aria-label="One controller less" className="grid h-full w-8 place-items-center hover:bg-muted" disabled={isControllerPricingLoading} onClick={() => applyExtraControllerQty(extraControllerQty - 1)}>−</button>
                     <span className="px-1 tabular-nums">{extraControllerQty}</span>
                     <button type="button" aria-label="One controller more" className="grid h-full w-8 place-items-center hover:bg-muted" disabled={isControllerPricingLoading} onClick={() => applyExtraControllerQty(extraControllerQty + 1)}>+</button>
+                    {controllerChargeMode === "per_hour" && <span className="border-l border-border px-2 text-muted-foreground" title="Charged per hour of the session, in 30-minute blocks">per hour</span>}
                   </span>}
+                  {!supportsExtraController && controllersIncluded && hasControllerPricingConfigured && (
+                    <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-dashed border-border px-2.5 text-xs text-muted-foreground"
+                      title="This rate card has 'Controllers included in these rates' on, so extra controllers aren't charged.">
+                      Controllers included in this rate
+                      <a href="/console-pricing" className="font-medium text-primary hover:underline">Change in pricing</a>
+                    </span>
+                  )}
                   <button type="button" onClick={() => setIsMealSelectorOpen(true)} className={extraClass(selectedMeals.length > 0)}>
                     <Plus className="h-3.5 w-3.5" />{selectedMeals.length ? `Snacks (${selectedMeals.reduce((n, meal) => n + meal.quantity, 0)})` : "Snacks"}
                   </button>
