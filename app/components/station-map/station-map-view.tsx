@@ -617,6 +617,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
         />,
         document.body,
       )}
+      {checkIn.dialog}
       {meals && <MealDetailsModal isOpen onClose={() => setMeals(null)} bookingId={meals.bookingId} customerName={meals.name} initialMode="add" vendorId={vendorId ? String(vendorId) : undefined} />}
       {details && (
         <BookingDetailsDialog live vendorId={vendorId} onMeals={() => { const d = details; setDetails(null); if (d.bookingId) setMeals({ bookingId: String(d.bookingId), name: d.player || "Guest" }) }} code={details.code} name={details.fullName}

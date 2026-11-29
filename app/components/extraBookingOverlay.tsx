@@ -873,7 +873,10 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     if (key === "none") setWaiveOffAmount("");
     else if (key !== "custom") setWaiveOffAmount(String(Math.min(Number(key), Math.max(dueBeforeWaive + kioskDue - pendingReduction, 0))));
   };
-  const overtimeMinutes = Math.round(computedExtraSeconds / 60);
+  // The server's priced window (scheduled end -> priced until) is what is charged; the local clock is the fallback.
+  const quotedStart = istDate(overtimeQuote?.scheduled_end), quotedEnd = istDate(overtimeQuote?.priced_until);
+  const quotedMinutes = quotedStart && quotedEnd ? Math.max(0, Math.round((quotedEnd.getTime() - quotedStart.getTime()) / 60000)) : null;
+  const overtimeMinutes = quotedMinutes ?? Math.round(computedExtraSeconds / 60);
   const playedMinutes = releaseQuote ? releaseQuote.played_minutes + (releaseQuote.unused_minutes === 0 ? overtimeMinutes : 0) : null;
   const bookedPaid = releaseQuote ? releaseQuote.paid_amount : paidInitialAmount;
   const rowCls = "flex items-baseline justify-between gap-3 py-1.5";
