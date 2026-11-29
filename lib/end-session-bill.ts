@@ -45,3 +45,21 @@ export function chargeUnmetered(offline: { extra_paise?: number } | null | undef
 export function kioskDueWithUnmetered(meteredPaise: number, offline: { extra_paise?: number } | null | undefined, charge: boolean) {
   return Math.round(Number(meteredPaise || 0)) + (charge && offline ? Math.round(Number(offline.extra_paise || 0)) : 0)
 }
+
+/**
+ * Long overtime (server flags 3h+ as needs_end_time). Staff confirm by choosing when play
+ * ended: "Now" is a valid answer, and pressing Collect with Now selected is the
+ * confirmation the server asks for (confirm_full_overtime). Only "Other" without a time
+ * blocks, and the reason is shown next to the button.
+ */
+export function longOvertimeState(input: { needsEndTime: boolean; endKey: string; playedUntil: string; extraMinutes: number; amount: number; fmt: (v: number) => string; duration: (m: number) => string }) {
+  const { needsEndTime, endKey, playedUntil, extraMinutes, amount, fmt, duration } = input
+  if (!needsEndTime) return { long: false, confirmFull: false, blocker: "", note: "" }
+  const blocker = endKey === "other" && !playedUntil ? "Pick when play ended, or choose Now." : ""
+  return {
+    long: true,
+    confirmFull: !playedUntil && !blocker,
+    blocker,
+    note: `Long overtime: ${duration(extraMinutes)} extra · ${fmt(amount)}. Confirm the player played until now, or pick when they stopped.`,
+  }
+}

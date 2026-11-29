@@ -28,6 +28,7 @@ export type StationBooking = {
   start: number // epoch ms
   end: number
   gameId: number | null
+  raw?: any // the landing upcoming row (check-in needs its squad details)
 }
 
 export type Station = {
@@ -227,12 +228,12 @@ export function buildStations(consoles: any[], landing: any, now: number): Stati
 
     const sorted = upcoming
       .filter(row => idOf(row?.consoleId ?? row?.console_id) === id && !joined.has(Number(row?.bookingId ?? row?.bookId)))
-      .map(row => {
+      .map((row): (StationBooking & { userId: number | null }) | null => {
         const w = bookingWindow(row)
         return w && w.end > now ? {
           bookingId: idOf(row.bookingId ?? row.bookId), name: String(row.username || "Guest"),
           phone: String(row.customer_phone || ""), start: w.start, end: w.end, gameId: idOf(row.game_id),
-          userId: idOf(row.userId ?? row.user_id),
+          userId: idOf(row.userId ?? row.user_id), raw: row,
         } : null
       })
       .filter((row): row is StationBooking & { userId: number | null } => !!row)
@@ -243,7 +244,7 @@ export function buildStations(consoles: any[], landing: any, now: number): Stati
     for (const b of sorted) {
       const prev = next[next.length - 1]
       if (prev && b.userId && b.userId === lastUser && b.gameId === prev.gameId && b.start === prev.end) { prev.end = b.end; continue }
-      next.push({ bookingId: b.bookingId, name: b.name, phone: b.phone, start: b.start, end: b.end, gameId: b.gameId })
+      next.push({ bookingId: b.bookingId, name: b.name, phone: b.phone, start: b.start, end: b.end, gameId: b.gameId, raw: b.raw })
       lastUser = b.userId
     }
     next.splice(3)
