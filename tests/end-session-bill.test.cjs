@@ -40,3 +40,16 @@ test('unreported PC play is charged by default and can be switched off',()=>{
   assert.equal(m.chargeUnmetered(null,false),false)
   assert.equal(m.kioskDueWithUnmetered(1000,null,true),1000)
 })
+
+test('3h+ overtime: Now is a valid choice and Collect sends the confirmation',()=>{
+  const fmt=m.billFormatter([1275]),duration=x=>`${Math.floor(x/60)}h ${x%60}m`
+  const base={needsEndTime:true,extraMinutes:510,amount:1275,fmt,duration}
+  const now=m.longOvertimeState({...base,endKey:'now',playedUntil:''})
+  assert.equal(now.blocker,'');assert.equal(now.confirmFull,true)
+  assert.equal(now.note,'Long overtime: 8h 30m extra · ₹1,275. Confirm the player played until now, or pick when they stopped.')
+  const picked=m.longOvertimeState({...base,endKey:'-1h',playedUntil:'2026-11-28T01:00'})
+  assert.equal(picked.confirmFull,false);assert.equal(picked.blocker,'')
+  const other=m.longOvertimeState({...base,endKey:'other',playedUntil:''})
+  assert.equal(other.blocker,'Pick when play ended, or choose Now.');assert.equal(other.confirmFull,false)
+  assert.equal(m.longOvertimeState({...base,needsEndTime:false,endKey:'now',playedUntil:''}).confirmFull,false)
+})

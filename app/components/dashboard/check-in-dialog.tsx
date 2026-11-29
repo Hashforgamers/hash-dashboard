@@ -2,7 +2,7 @@
 // Check in on the floor map: the booking's console type, its own station
 // preselected, one tap + Start. Same start call as before (updateDeviceStatus).
 import { useMemo } from "react"
-import { Loader2, Play, RefreshCw } from "lucide-react"
+import { ArrowRightLeft, Loader2, Play, RefreshCw } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { useDashboardData } from "@/app/context/DashboardDataContext"
@@ -11,7 +11,10 @@ import { zoomKey } from "@/lib/station-map-storage"
 import { FloorCanvas, SELECTED_TILE, SelectedBadge, StateLegend, useStationLayout } from "../station-map/station-picker"
 import { StationTile } from "../station-map/station-tile"
 
-export function CheckInMapDialog({ open, title, subtitle, gameId, freeIds, selected, need, loading, submitting, error, onSelect, onStart, onRetry, onClose }: {
+export function CheckInMapDialog({ open, title, subtitle, gameId, freeIds, selected, need, loading, submitting, error, onSelect, onStart, onRetry, onClose, held = [], changing = false, onChangeStation }: {
+  held?: number[] // the station(s) the booking is reserved on
+  changing?: boolean
+  onChangeStation?: () => void
   open: boolean
   title: string
   subtitle: string
@@ -35,12 +38,24 @@ export function CheckInMapDialog({ open, title, subtitle, gameId, freeIds, selec
   const free = new Set(freeIds)
   const codes = selected.map(id => stations.find(s => s.id === id)?.code).filter(Boolean).join(", ")
   const ready = selected.length === need && !loading && !submitting
+  const codeOf = (id: number) => stations.find(s => s.id === id)?.code || `#${id}`
+  const heldCode = held.length === 1 ? codeOf(held[0]) : ""
+  const moving = held.length === 1 && selected.length === 1 && selected[0] !== held[0]
   return (
     <Dialog open={open} onOpenChange={next => { if (!next && !submitting) onClose() }}>
       <DialogContent className="flex h-[min(86vh,760px)] w-[min(94vw,1100px)] max-w-none flex-col gap-3 p-5">
         <DialogHeader>
           <DialogTitle className="text-lg">Check in · {title}</DialogTitle>
-          <DialogDescription>{subtitle}{need > 1 ? ` · pick ${need} stations` : ""}</DialogDescription>
+          <DialogDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>{subtitle}{need > 1 ? ` · pick ${need} stations` : ""}{heldCode ? ` · held on ${heldCode}` : ""}</span>
+            {onChangeStation && !changing && (
+              <button type="button" onClick={onChangeStation} disabled={submitting}
+                className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-xs font-semibold text-foreground hover:border-primary/60 hover:bg-primary/10">
+                <ArrowRightLeft className="h-3 w-3" />Change station
+              </button>
+            )}
+            {changing && <span className="text-xs text-primary">Pick any free {heldCode.split(" ")[0] || "station"} for this booking</span>}
+          </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1">
           <FloorCanvas
@@ -71,7 +86,9 @@ export function CheckInMapDialog({ open, title, subtitle, gameId, freeIds, selec
         )}
         <button type="button" disabled={!ready} onClick={onStart}
           className="ui-action-primary inline-flex h-11 items-center justify-center gap-2 rounded-lg text-base font-semibold disabled:opacity-50">
-          {submitting ? <><Loader2 className="h-4 w-4 animate-spin" />Starting…</> : <><Play className="h-4 w-4" />{codes ? `Start on ${codes}` : need > 1 ? `Pick ${need} stations` : "Pick a free station"}</>}
+          {submitting ? <><Loader2 className="h-4 w-4 animate-spin" />{moving ? "Moving & starting…" : "Starting…"}</>
+            : moving ? <><ArrowRightLeft className="h-4 w-4" />Move {title} to {codes} & start</>
+            : <><Play className="h-4 w-4" />{codes ? `Start on ${codes}` : need > 1 ? `Pick ${need} stations` : "Pick a free station"}</>}
         </button>
       </DialogContent>
     </Dialog>

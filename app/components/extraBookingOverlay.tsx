@@ -3,7 +3,7 @@ import { cafeCall, rupees } from "@/lib/cafe-api";
 import { creditAuthHeaders } from "@/lib/credit-auth";
 import { AnimatePresence, motion } from "framer-motion";
 import { IndianRupee, CreditCard, Smartphone, X, CheckCircle, Loader2, Wallet, QrCode, Info } from "lucide-react";
-import { billFormatter, chargeUnmetered, collectLabel, kioskDueWithUnmetered, sessionStrip } from "@/lib/end-session-bill";
+import { billFormatter, chargeUnmetered, collectLabel, kioskDueWithUnmetered, longOvertimeState, sessionStrip } from "@/lib/end-session-bill";
 import { useState, useEffect, useRef } from "react";
 import { BOOKING_URL } from "@/src/config/env";
 import CreditAccountModal, { type MonthlyCreditAccountSummary } from "./credit-account-modal";
@@ -185,7 +185,6 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState("");
   const [playedUntil, setPlayedUntil] = useState("");
-  const [chargeFullOvertime, setChargeFullOvertime] = useState(false);
   // "When did play end?" as one tap: now, at the booked end, or a few minutes back.
   const [endKey, setEndKey] = useState("now");
   const [releaseQuote, setReleaseQuote] = useState<ReleaseQuote | null>(null);
@@ -664,8 +663,8 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       setSettlementError(quoteError || "Extra time is still being priced. Try again in a moment.");
       return;
     }
-    if (overtimeQuote?.needs_end_time && !playedUntil && !chargeFullOvertime) {
-      setSettlementError("Played 3h+ over. Pick when play ended, or tap Charge all.");
+    if (longOvertime.blocker) {
+      setSettlementError(longOvertime.blocker);
       return;
     }
     if (kioskBlocker) {
@@ -694,7 +693,8 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       modeOfPayment: "pending",
       waiveOffAmount: 0,
       played_until: playedUntil || undefined,
-      confirm_full_overtime: chargeFullOvertime,
+      // Collect with "Now" selected is the staff confirmation the server asks for on 3h+ overtime.
+      confirm_full_overtime: longOvertime.confirmFull,
     };
 
     try {
@@ -863,7 +863,6 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const quickEnds = endChoices(pausedAt, bookedEnd);
   const pickEnd = (key: string) => {
     setEndKey(key);
-    setChargeFullOvertime(false);
     if (key === "other") return;
     const choice = quickEnds.find((item) => item.key === key);
     setPlayedUntil(key === "now" || !choice ? "" : istIso(choice.at).slice(0, 16));
@@ -874,7 +873,10 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     if (key === "none") setWaiveOffAmount("");
     else if (key !== "custom") setWaiveOffAmount(String(Math.min(Number(key), Math.max(dueBeforeWaive + kioskDue - pendingReduction, 0))));
   };
-  const overtimeMinutes = Math.round(computedExtraSeconds / 60);
+  // The server's priced window (scheduled end -> priced until) is what is charged; the local clock is the fallback.
+  const quotedStart = istDate(overtimeQuote?.scheduled_end), quotedEnd = istDate(overtimeQuote?.priced_until);
+  const quotedMinutes = quotedStart && quotedEnd ? Math.max(0, Math.round((quotedEnd.getTime() - quotedStart.getTime()) / 60000)) : null;
+  const overtimeMinutes = quotedMinutes ?? Math.round(computedExtraSeconds / 60);
   const playedMinutes = releaseQuote ? releaseQuote.played_minutes + (releaseQuote.unused_minutes === 0 ? overtimeMinutes : 0) : null;
   const bookedPaid = releaseQuote ? releaseQuote.paid_amount : paidInitialAmount;
   const rowCls = "flex items-baseline justify-between gap-3 py-1.5";
@@ -890,6 +892,8 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const offlinePaise = offlinePlay ? Number(offlinePlay.extra_paise || 0) : 0;
   const fmt = billFormatter([bookedPaid, kioskDue, offlinePaise / 100, computedExtraAmount, historicalPendingExtraAmount, pendingMealsAmount,
     pendingBaseAmount, parsedWaiveOff, payableAmount, returnAmount]);
+  const longOvertime = longOvertimeState({ needsEndTime: !!overtimeQuote?.needs_end_time, endKey, playedUntil,
+    extraMinutes: overtimeMinutes, amount: computedExtraAmount, fmt, duration: durationLabel });
   const stripStart = istDate(releaseQuote?.booked_start);
   const stripEnd = sessionClosed ? null : (playedUntil ? istDate(playedUntil) : pausedAt);
   const strip = releaseQuote && stripStart && stripEnd ? sessionStrip(releaseQuote.booked_minutes, (stripEnd.getTime() - stripStart.getTime()) / 60000)
@@ -961,10 +965,9 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                             onValueChange={(time) => setPlayedUntil(`${playedUntil.slice(0, 10) || istInputValue(new Date()).slice(0, 10)}T${time}`)} />
                         </div>
                       )}
-                      {overtimeQuote?.needs_end_time && !playedUntil && (
-                        <p role="alert" className="mt-2 text-xs text-amber-300">
-                          Played 3h+ over. Pick when play ended, or{" "}
-                          <button type="button" className={`underline ${chargeFullOvertime ? "font-semibold" : ""}`} onClick={() => setChargeFullOvertime((v) => !v)}>{chargeFullOvertime ? "charging all ✓" : "charge all"}</button>.
+                      {longOvertime.long && !playedUntil && (
+                        <p role="status" className="mt-2 flex items-start gap-1.5 text-xs text-amber-300">
+                          <Info className="mt-px h-3.5 w-3.5 shrink-0" />{longOvertime.blocker || longOvertime.note}
                         </p>
                       )}
                     </div>

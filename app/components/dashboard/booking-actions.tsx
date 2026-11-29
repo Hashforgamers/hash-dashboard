@@ -14,6 +14,8 @@ import { BOOKING_URL, DASHBOARD_URL } from "@/src/config/env"
 import { useApiClient } from "@/app/hooks/useApiClient"
 import { type SessionConsole } from "../session-console-dialog"
 import { CheckInMapDialog } from "./check-in-dialog"
+import { useStationLabels } from "@/app/hooks/useStationLabels"
+import { MOVE_SERVER_OUTDATED, heldConsoleIds, moveErrorText, moveUrl, needsMove } from "@/lib/station-move"
 import { visitBookingIds } from "@/lib/booking-visits"
 
 const refreshDashboard = () => { if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("refresh-dashboard")) }
@@ -40,7 +42,8 @@ function startCall(row: any, gameId: string, bookingId: string, vendorId: number
 /** Check-in: pick the station (the booking's own one preselected) and start the session. */
 export function useCheckIn(vendorId: number | null, onStarted: () => void) {
   const api = useApiClient()
-  const [state, setState] = useState<{ booking: any; gameId: string; bookingId: string; system: string; need: number; squad: boolean } | null>(null)
+  const { labelFor } = useStationLabels()
+  const [state, setState] = useState<{ booking: any; gameId: string; bookingId: string; system: string; need: number; squad: boolean; held: number[]; pool: number[]; changing: boolean } | null>(null)
   const [consoles, setConsoles] = useState<SessionConsole[]>([])
   const [selected, setSelected] = useState<number[]>([])
   const [loading, setLoading] = useState(false)
@@ -80,11 +83,37 @@ export function useCheckIn(vendorId: number | null, onStarted: () => void) {
     const group = String(details.console_group || details.consoleGroup || (system.toLowerCase().includes("pc") ? "pc" : "")).toLowerCase()
     const squad = group === "pc" && (booking?.squadEnabled || Number(booking?.squadPlayerCount || details.player_count || 1) > 1)
     const need = squad ? Math.max(1, Number(booking?.squadPlayerCount || details.player_count || 1)) : 1
-    const heldIds = ((details.desk_console_ids?.length ? details.desk_console_ids : details.assigned_console_ids) || []).map(Number).filter((n: number) => n > 0)
+    const heldIds = heldConsoleIds(booking)
     const held = heldIds.length ? heldIds : stationId ? [stationId] : []
     const pool = (details.desk_console_pool || []).map(Number).filter((n: number) => n > 0)
-    setState({ booking, gameId, bookingId, system, need, squad })
+    setState({ booking, gameId, bookingId, system, need, squad, held, pool, changing: false })
     void load(gameId, held, pool)
+  }
+
+  /** Staff want another station: every free one of this type (the server checks variant and window). */
+  const changeStation = () => {
+    if (!state || state.squad) return
+    setState({ ...state, changing: true })
+    void load(state.gameId, [], state.pool)
+  }
+
+  /** Moves the booking onto `consoleId` when it is held on another station. Throws plain text. */
+  const moveIfNeeded = async (booking: any, bookingId: string, consoleId: number) => {
+    if (!needsMove(booking, consoleId)) return
+    // A back-to-back visit moves together: every booking in it holds the same station.
+    const ids = visitBookingIds(booking)
+    try {
+      for (const id of ids.length ? ids : [Number(bookingId)]) {
+        await api.post(moveUrl(BOOKING_URL, vendorId as number, id), JSON.stringify({ console_id: consoleId }),
+          { headers: { ...creditAuthHeaders(), "Content-Type": "application/json" }, timeoutMs: 12_000, retries: 0 })
+      }
+    } catch (e) {
+      const text = moveErrorText(e, labelFor(consoleId, `Station ${consoleId}`))
+      // Older booking service without /move: a booking not pinned by a rate card can still start elsewhere, as before.
+      const pinned = ((booking?.squadDetails || booking?.squad_details || {}).desk_console_ids || []).length > 0
+      if (text === MOVE_SERVER_OUTDATED && !pinned) return
+      throw new Error(text)
+    }
   }
 
   const submit = async (picked?: number[]) => {
@@ -95,6 +124,7 @@ export function useCheckIn(vendorId: number | null, onStarted: () => void) {
     const [primary, ...extra] = chosen
     const call = startCall(state.booking, state.gameId, state.bookingId, vendorId as number, primary, extra, state.squad)
     try {
+      if (!state.squad) await moveIfNeeded(state.booking, state.bookingId, primary)
       await api.post(call.url, call.body, { headers: creditAuthHeaders(), timeoutMs: 12_000, retries: 0 })
       setState(null)
       toast.success("Session started")
@@ -115,6 +145,9 @@ export function useCheckIn(vendorId: number | null, onStarted: () => void) {
       subtitle={[state?.system, state?.booking?.visit_time || state?.booking?.time,
         visitBookingIds(state?.booking).length > 1 ? `${visitBookingIds(state?.booking).length} bookings, one session` : ""].filter(Boolean).join(" · ")}
       gameId={Number(state?.gameId) || 0}
+      held={state?.held || []}
+      changing={!!state?.changing}
+      onChangeStation={state && !state.squad && state.held.length === 1 ? changeStation : undefined}
       freeIds={consoles.map(c => c.consoleId)}
       selected={selected}
       need={state?.need || 1}
@@ -140,6 +173,7 @@ export function useCheckIn(vendorId: number | null, onStarted: () => void) {
     if (inFlight.current) return false
     inFlight.current = true
     try {
+      await moveIfNeeded(booking, bookingId, consoleId)
       const call = startCall(booking, gameId, bookingId, vendorId, consoleId, [], false)
       await api.post(call.url, call.body, { headers: creditAuthHeaders(), timeoutMs: 12_000, retries: 0 })
       toast.success("Session started")
