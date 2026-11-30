@@ -16,12 +16,14 @@ function setup({allowed=true,success=true,rows=[request,{...request,bookingId:12
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const buttons=(t,label)=>t.nodes.filter(n=>n.type==='button'&&t.text(n).includes(label));
 
-test('name fallback: real name, else masked phone, else Guest; never a handle',()=>{
- assert.equal(lib.requestDisplayName('Meera Shah','9876506567'),'Meera Shah');
- assert.equal(lib.requestDisplayName('tqhfk56zgb','9876506567'),'•••• 6567');
+test('name fallback: real name, else gamer username, else profile handle, else masked phone, else Guest',()=>{
+ assert.equal(lib.requestDisplayName('Meera Shah','9876506567','meera_4821'),'Meera Shah');
+ assert.equal(lib.requestDisplayName('tqhfk56zgb','9876508407','vortexking_2210'),'vortexking_2210');
+ assert.equal(lib.requestDisplayName('tqhfk56zgb','9876508407'),'tqhfk56zgb');
+ assert.equal(lib.requestDisplayName('Unknown User','+91 98765 06567','ace_77'),'ace_77');
  assert.equal(lib.requestDisplayName('Unknown User','+91 98765 06567'),'•••• 6567');
- assert.equal(lib.requestDisplayName('tqhfk56zgb',null),'Guest');
- assert.equal(lib.requestDisplayName('',''),'Guest');
+ assert.equal(lib.requestDisplayName('Unknown User','+91 98765 06567',''),'•••• 6567');
+ assert.equal(lib.requestDisplayName('',null,null),'Guest');
  assert.equal(lib.requestDisplayName('1304',''),'Guest');
 });
 test('time, duration and waiting labels',()=>{
@@ -43,10 +45,11 @@ test('batch grouping prevents duplicate requests and ignores another cafe',()=>{
  assert.equal(result.length,1);assert.equal(result[0].bookingId,11);
 });
 test('every request is listed with its own actions; no pager',()=>{
- const t=setup({rows:[request,{...request,bookingId:12,batch_id:'b2',username:'x9k2mq7zpa',customer_phone:'9000006567',assigned_console_ids:[104]},{...request,bookingId:13,batch_id:'b3'}]});
- assert.equal(buttons(t,'Accept').length,3);assert.equal(buttons(t,'Decline').length,3);
+ const t=setup({rows:[request,{...request,bookingId:12,batch_id:'b2',username:'x9k2mq7zpa',customer_phone:'9000006567',assigned_console_ids:[104]},{...request,bookingId:13,batch_id:'b3',username:'Unknown User',game_username:'ace_77'},{...request,bookingId:14,batch_id:'b4',username:'Unknown User',customer_phone:'9000008407'}]});
+ assert.equal(buttons(t,'Accept').length,4);assert.equal(buttons(t,'Decline').length,4);
  const all=t.text(t.nodes[0]);
- assert.ok(all.includes('•••• 6567')&&!all.includes('x9k2mq7zpa'));
+ assert.ok(all.includes('x9k2mq7zpa')&&!all.includes('•••• 6567'));
+ assert.ok(all.includes('ace_77')&&all.includes('•••• 8407')&&!all.includes('Unknown User'));
  assert.ok(all.includes('PC · PC 04')&&all.includes('PC · Auto-assign'));
  assert.ok(all.includes('waiting 7m'));
  assert.ok(!t.nodes.some(n=>n.props?.['aria-label']==='Next request'));

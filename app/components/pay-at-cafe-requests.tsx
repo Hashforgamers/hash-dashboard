@@ -14,7 +14,7 @@ import {newestFirst, requestDisplayName, waitingLabel, whenLabel} from '@/lib/pa
 import {FRESH_ROW, useFreshKeys} from '@/app/components/dashboard/rail-card';
 
 export type PayAtCafeRequest = {
-  bookingId:number; vendorId?:number; batch_id?:string; username?:string; emitted_at?:string;
+  bookingId:number; vendorId?:number; batch_id?:string; username?:string; game_username?:string|null; emitted_at?:string;
   consoleType?:string; game?:{game_name?:string}; game_id?:number; date?:string; time?:string;
   total_amount?:number; slot_count?:number; slot_price?:{single_slot_price?:number};
   customer_phone?:string|null; customer_email?:string|null; assigned_console_ids?:number[];
@@ -121,7 +121,7 @@ export default function PayAtCafeRequests({vendorId,onCount,onDetails}:{vendorId
       <ul ref={list} onScroll={measure} className="min-h-0 flex-1 divide-y divide-white/[0.07] overflow-y-auto overscroll-contain" aria-label="Pending requests">
         {requests.map(row=>{
           const k=keyOf(row);
-          const name=requestDisplayName(row.username,row.customer_phone);
+          const name=requestDisplayName(row.username,row.customer_phone,row.game_username);
           const ids=row.assigned_console_ids||[];
           const station=ids.length?ids.map(id=>labelFor(id,'')).filter(Boolean).join(', ')||'Station set':'Auto-assign';
           const type=row.game?.game_name||(row.consoleType&&!/^Console-/.test(row.consoleType)?row.consoleType:'')||'Session';
