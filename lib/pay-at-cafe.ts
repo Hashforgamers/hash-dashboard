@@ -13,10 +13,21 @@ export function maskPhone(phone?: string | null) {
   return digits.length >= 4 ? `•••• ${digits.slice(-4)}` : ""
 }
 
-/** Real name → masked phone → "Guest". Never a raw handle or id. */
-export function requestDisplayName(name?: string | null, phone?: string | null) {
+function usable(v: string) {
+  return !PLACEHOLDER_NAMES.has(v.toLowerCase()) && !/^#?\d+$/.test(v)
+}
+
+/**
+ * Real name → gamer username → the profile name even when it looks like a handle
+ * ("tqhfk56zgb", e.g. an Apple relay sign-up) → masked phone → "Guest".
+ * Never a placeholder ("Unknown User") or a bare id.
+ */
+export function requestDisplayName(name?: string | null, phone?: string | null, gameUsername?: string | null) {
   const v = String(name || "").trim()
-  if (!PLACEHOLDER_NAMES.has(v.toLowerCase()) && !isHandle(v) && !/^#?\d+$/.test(v)) return v
+  const tag = String(gameUsername || "").trim()
+  if (usable(v) && !isHandle(v)) return v
+  if (usable(tag)) return tag
+  if (usable(v)) return v
   return maskPhone(phone) || "Guest"
 }
 
