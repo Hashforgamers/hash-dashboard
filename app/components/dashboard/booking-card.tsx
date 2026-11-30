@@ -155,7 +155,7 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
     <Dialog open onOpenChange={next => { if (!next) onClose() }}>
       <DialogContent className="max-h-[90vh] w-[95vw] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="text-xl">{booking.name && booking.name !== "Guest" ? booking.name : data?.customer?.name || booking.name}</DialogTitle>
+          <DialogTitle className="text-xl">{booking.name && booking.name !== "Guest" && !booking.name.startsWith("••••") ? booking.name : data?.customer?.name || booking.name}</DialogTitle>
           <DialogDescription className="flex flex-wrap items-center gap-2">
             {booking.bookingId && (
               <button type="button" onClick={() => copyText(String(booking.bookingId), `Booking #${booking.bookingId} copied`)} className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-xs tabular-nums text-foreground hover:bg-muted" title="Copy booking number">
