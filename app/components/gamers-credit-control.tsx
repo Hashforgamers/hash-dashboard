@@ -591,9 +591,12 @@ export default function GamersCreditControl() {
           <Wallet className="mx-auto h-8 w-8 text-muted-foreground/60" aria-hidden />
           {accounts.length === 0
             ? <><p className="mt-3 text-sm font-medium">No credit accounts yet</p><p className="mt-1 text-xs text-muted-foreground">Let trusted regulars play now and pay later.</p></>
-            : <><p className="mt-3 text-sm font-medium">{search.trim() ? <>No credit account for “{search.trim()}”</> : "Nothing here"}</p>
-              {filter !== "all" && <button type="button" className="mt-1 text-xs text-primary hover:underline" onClick={() => setFilter("all")}>Show all accounts</button>}</>}
-          <Button size="sm" className="mt-4 gap-1.5" onClick={() => openEditor(undefined, search.trim())}><Plus className="h-4 w-4" aria-hidden />{search.trim() ? `Give credit to “${search.trim()}”` : "Give credit"}</Button>
+            : <><p className="mt-3 text-sm font-medium">{search.trim() ? <>No credit account for “{search.trim()}”</> : filter === "owes" ? "Nobody owes money right now" : filter === "attention" ? "No gamers near their limit" : filter === "paused" ? "No paused accounts" : "Nothing here"}</p>
+              {filter !== "all" && !search.trim() && <p className="mt-1 text-xs text-muted-foreground">Try another filter or see every account.</p>}</>}
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            {accounts.length > 0 && filter !== "all" && <Button size="sm" variant="outline" onClick={() => setFilter("all")}>Show all accounts</Button>}
+            <Button size="sm" className="gap-1.5" onClick={() => openEditor(undefined, search.trim())}><Plus className="h-4 w-4" aria-hidden />{search.trim() ? `Give credit to “${search.trim()}”` : "Give credit"}</Button>
+          </div>
         </div>}
 
     <details className="group rounded-lg text-xs text-muted-foreground">
