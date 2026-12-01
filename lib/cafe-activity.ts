@@ -5,12 +5,15 @@ export const activityLabel = (action:string) => ({
   'payment_policy.updated':'Payment settings changed', 'wallet.adjusted':'Wallet balance corrected',
   'food.ordered':'Food order placed', 'food.collected':'Food payment collected',
   topup:'Wallet top-up', capture:'Gaming payment', refund:'Payment reversed', adjustment:'Balance correction',
+  'managed_account.created':'Managed account created', 'managed_account.updated':'Managed account edited',
+  'managed_account.password_reset':'Managed account password reset', 'managed_account.password_changed':'Player changed password at PC',
+  'managed_account.locked':'Managed account locked (wrong passwords)',
   reserve:'Amount held for gaming', release:'Hold released', food_collection:'Food payment',
 }[action] || action.replaceAll('_',' ').replaceAll('.',' '));
 export function activityDetails(value:unknown):string {
   const details=(value&&typeof value==='object'?value:{}) as Record<string,unknown>;
   if(details.before&&details.after) return 'Cafe payment options updated';
-  const labels:Record<string,string>={opening_cash:'Starting cash',counted_cash:'Counted cash',expected_cash:'Expected cash',discrepancy:'Cash difference',upi_receipts:'UPI received',amount:'Amount',reason:'Reason',method:'Payment method',minutes:'Minutes',booking_id:'Booking',order_id:'Order',session_id:'Session'};
+  const labels:Record<string,string>={opening_cash:'Starting cash',counted_cash:'Counted cash',expected_cash:'Expected cash',discrepancy:'Cash difference',upi_receipts:'UPI received',amount:'Amount',reason:'Reason',method:'Payment method',minutes:'Minutes',booking_id:'Booking',order_id:'Order',session_id:'Session',username:'PC username',user_id:'Hash ID',fields:'Changed'};
   return Object.entries(labels).filter(([key])=>details[key]!=null).map(([key,label])=>{
     const value=details[key];
     const money=['opening_cash','counted_cash','expected_cash','discrepancy','upi_receipts','amount'].includes(key);
