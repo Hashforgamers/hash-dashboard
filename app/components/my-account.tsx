@@ -8,6 +8,7 @@ import { TimeField } from "./time-field";
 import { normalizeOperatingHours, validateOperatingDay, type OperatingDay } from "@/lib/operating-hours";
 import { CafeRequests } from './cafe-requests';
 import { CafeWalletWorkspace } from './cafe-wallet-workspace';
+import { SettlementSummaryPanel } from "./settlement-summary-panel";
 import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -174,18 +175,6 @@ const [loadingPayAtCafeAutomation, setLoadingPayAtCafeAutomation] = useState(fal
 const [savingPayAtCafeAutomation, setSavingPayAtCafeAutomation] = useState(false);
 const [subscriptionHistory, setSubscriptionHistory] = useState<any[]>([]);
 const [loadingSubscriptionHistory, setLoadingSubscriptionHistory] = useState(false);
-const [settlementRows, setSettlementRows] = useState<any[]>([]);
-const [settlementTotals, setSettlementTotals] = useState<any>(null);
-const [loadingSettlementSummary, setLoadingSettlementSummary] = useState(false);
-const [settlementFromDate, setSettlementFromDate] = useState(() => {
-  const today = new Date();
-  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-01`;
-});
-const [settlementToDate, setSettlementToDate] = useState(() => {
-  const today = new Date();
-  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-});
-
 // Add these new state variables after your existing bank states
 const [showPaymentDialog, setShowPaymentDialog] = useState(false);
 const [selectedPaymentMethod, setSelectedPaymentMethod] = useState('bank'); // 'bank' or 'upi'
@@ -576,30 +565,6 @@ const fetchSubscriptionHistory = async () => {
   }
 };
 
-const fetchSettlementSummary = async () => {
-  if (!vendorId) return;
-  setLoadingSettlementSummary(true);
-  try {
-    const res = await api.get<any>(
-      `${DASHBOARD_URL}/api/vendor/${vendorId}/settlements/summary?from=${settlementFromDate}&to=${settlementToDate}`,
-      { timeoutMs: 12_000, retries: 1 }
-    );
-    if (res?.success) {
-      setSettlementRows(Array.isArray(res.rows) ? res.rows : []);
-      setSettlementTotals(res.totals || null);
-    } else {
-      setSettlementRows([]);
-      setSettlementTotals(null);
-    }
-  } catch (error) {
-    console.error("Error fetching settlement summary:", error);
-    setSettlementRows([]);
-    setSettlementTotals(null);
-  } finally {
-    setLoadingSettlementSummary(false);
-  }
-};
-
 // Handle bank form changes
 const handleBankFormChange = (field, value) => {
   setBankForm(prev => ({ ...prev, [field]: value }));
@@ -696,8 +661,6 @@ useEffect(() => {
     fetchPaymentMethods();
   } else if (page === "Subscription Details") {
     fetchSubscriptionHistory();
-  } else if (page === "Settlement Report") {
-    fetchSettlementSummary();
 
   }
 }, [page, vendorId, payoutPage]);
@@ -3433,70 +3396,11 @@ const ToggleSwitch = ({
         Date-wise Settlement
       </CardTitle>
       <CardDescription className="account-description">
-        Paid by Hash vs pending settlement by day.
+        What Hash collected for you, the app fee, payouts sent and what is still pending, by day.
       </CardDescription>
     </CardHeader>
     <CardContent className="space-y-4">
-      <div className="dashboard-toolbar">
-        <Input type="date" value={settlementFromDate} onChange={(e) => setSettlementFromDate(e.target.value)} className="dashboard-module-input h-10 w-[160px]" />
-        <Input type="date" value={settlementToDate} onChange={(e) => setSettlementToDate(e.target.value)} className="dashboard-module-input h-10 w-[160px]" />
-        <Button type="button" onClick={fetchSettlementSummary}>Apply</Button>
-      </div>
-      {settlementTotals && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-lg border border-border p-3 text-sm">Net: ₹{Number(settlementTotals.net_amount || 0).toFixed(2)}</div>
-          <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-300">
-            Paid by Hash: ₹{Number(settlementTotals.paid_by_hash_amount || 0).toFixed(2)}
-          </div>
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-300">
-            Pending: ₹{Number(settlementTotals.pending_amount || 0).toFixed(2)}
-          </div>
-        </div>
-      )}
-      {loadingSettlementSummary ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading settlement report…
-        </div>
-      ) : (
-        <div className="dashboard-table-shell">
-          <div className="dashboard-table-wrap">
-            <table className="dashboard-table min-w-[900px] max-md:min-w-[720px]">
-              <thead>
-                <tr className="table-header">
-                  <th className="table-cell table-header-text text-left">Date</th>
-                  <th className="table-cell table-header-text text-left">Bookings</th>
-                  <th className="table-cell table-header-text text-left">Gross</th>
-                  <th className="table-cell table-header-text text-left">App Fee</th>
-                  <th className="table-cell table-header-text text-left">Net</th>
-                  <th className="table-cell table-header-text text-left">Paid By Hash</th>
-                  <th className="table-cell table-header-text text-left">Pending</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {settlementRows.length ? (
-                  settlementRows.map((row: any) => (
-                    <tr key={row.date} className="table-row">
-                      <td className="table-cell table-cell-text">{new Date(row.date).toLocaleDateString("en-IN")}</td>
-                      <td className="table-cell table-cell-text">{row.bookings_count}</td>
-                      <td className="table-cell table-cell-text">₹{Number(row.gross_amount || 0).toFixed(2)}</td>
-                      <td className="table-cell table-cell-text">₹{Number(row.app_fee_amount || 0).toFixed(2)}</td>
-                      <td className="table-cell table-cell-text">₹{Number(row.net_amount || 0).toFixed(2)}</td>
-                      <td className="table-cell table-cell-text text-emerald-300">₹{Number(row.paid_by_hash_amount || 0).toFixed(2)}</td>
-                      <td className="table-cell table-cell-text text-amber-300">₹{Number(row.pending_amount || 0).toFixed(2)}</td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td className="table-cell table-cell-text text-center" colSpan={7}>
-                      No settlements found for selected date range.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      <SettlementSummaryPanel vendorId={vendorId} />
     </CardContent>
   </Card>
 )}
