@@ -7,15 +7,14 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Dialog, DialogContent, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import SessionExtensionSettings from './session-extension-settings';
-import {CafeGamerSearch, CafeGamer} from './cafe-gamer-search';
-import {CafeManagedAccounts} from './cafe-managed-accounts';
+import {DeskGamerSearch, ManagedGamerBar, DeskGamer} from './cafe-managed-accounts';
 import {activityLabel, activityDetails, downloadActivityCsv} from '@/lib/cafe-activity';
 
 export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedded?: boolean; view?: "wallet"|"settings"|"activity"|"shift"}) {
   const {selectedCafeId, activeStaff, can} = useAccess();
   const {socket}=useSocket();
   const [showShift,setShowShift] = useState(false);
-  const [selectedGamer,setSelectedGamer] = useState<CafeGamer|null>(null);
+  const [selectedGamer,setSelectedGamer] = useState<DeskGamer|null>(null);
   const [activitySearch,setActivitySearch] = useState('');
   const [activityStaff,setActivityStaff] = useState('');
   const [activityType,setActivityType] = useState('');
@@ -86,7 +85,7 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
     });
   },[selectedCafeId,activeStaff?.id,view]);
   useEffect(()=>{setClosingCash('');},[openShift?.id]);
-  function selectGamer(gamer:CafeGamer) {
+  function selectGamer(gamer:DeskGamer) {
     void action(async()=>{await loadWallet(String(gamer.id));if(contextRef.current===currentContext){setSelectedGamer(gamer);setAmount('');setPaymentReceived(false);setReason('');setAdjustment('');}});
   }
   async function loadWallet(id=userId) {
@@ -156,11 +155,12 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
 
     </section>)}
     {view==='wallet' && <section className="space-y-4"><div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]"><div className="min-w-0 space-y-3">
-      {!selectedGamer ? <><CafeGamerSearch key={currentContext} cafeId={selectedCafeId!} disabled={busy} onSelect={selectGamer} />{can('wallet.topup')&&<CafeManagedAccounts key={`managed-${currentContext}`} cafeId={selectedCafeId!} disabled={busy} onTopUp={selectGamer} />}</> :
+      {!selectedGamer ? <DeskGamerSearch key={currentContext} cafeId={selectedCafeId!} disabled={busy} canManage={can('wallet.topup')||can('account.manage')} onSelect={selectGamer} /> :
         <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
           <div><h3 className="text-sm font-semibold">{selectedGamer.name || 'Gamer'}</h3><p className="text-xs text-muted-foreground">{selectedGamer.game_username || `#${selectedGamer.id}`} · {selectedGamer.phone || selectedGamer.email || `Hash ID ${selectedGamer.id}`}</p></div>
           <Button size="sm" variant="ghost" disabled={busy} onClick={()=>{setSelectedGamer(null);setWallet(null);setLoadedUser('');setAmount('');setPaymentReceived(false);setIdem('');setMessage('');}}>Change gamer</Button>
         </div>}
+      {selectedGamer?.managed && <ManagedGamerBar key={selectedGamer.id} cafeId={selectedCafeId!} gamer={selectedGamer} disabled={busy} onChange={gamer=>setSelectedGamer(gamer)} />}
       {wallet && <div className="rounded-md border bg-muted/20 p-3 text-sm"><div className="flex justify-between"><span>Cafe account balance</span><span className="font-semibold tabular-nums">{rupees(wallet.net_balance_paise??wallet.balance)}</span></div><div className="mt-1 flex justify-between text-xs text-muted-foreground"><span>Available wallet funds</span><span>{rupees(wallet.balance-wallet.reserved)}</span></div>{!!wallet.credit_due_paise&&<p className="mt-2 text-xs text-amber-500">Credit due {rupees(wallet.credit_due_paise)}. Top-ups repay this first.</p>}</div>}
       {!selectedGamer && <p className="text-xs text-muted-foreground">Select a search result to view the gamer’s balance.</p>}
       {busy&&!selectedGamer&&<p role="status" className="text-xs text-muted-foreground">Loading wallet…</p>}
