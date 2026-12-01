@@ -8,6 +8,7 @@ import {Input} from '@/components/ui/input';
 import {Dialog, DialogContent, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import SessionExtensionSettings from './session-extension-settings';
 import {CafeGamerSearch, CafeGamer} from './cafe-gamer-search';
+import {CafeManagedAccounts} from './cafe-managed-accounts';
 import {activityLabel, activityDetails, downloadActivityCsv} from '@/lib/cafe-activity';
 
 export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedded?: boolean; view?: "wallet"|"settings"|"activity"|"shift"}) {
@@ -85,6 +86,9 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
     });
   },[selectedCafeId,activeStaff?.id,view]);
   useEffect(()=>{setClosingCash('');},[openShift?.id]);
+  function selectGamer(gamer:CafeGamer) {
+    void action(async()=>{await loadWallet(String(gamer.id));if(contextRef.current===currentContext){setSelectedGamer(gamer);setAmount('');setPaymentReceived(false);setReason('');setAdjustment('');}});
+  }
   async function loadWallet(id=userId) {
     if(contextRef.current !== currentContext) return;
     if(!/^\d+$/.test(id)) throw new Error('Enter a gamer ID');
@@ -152,7 +156,7 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
 
     </section>)}
     {view==='wallet' && <section className="space-y-4"><div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]"><div className="min-w-0 space-y-3">
-      {!selectedGamer ? <CafeGamerSearch key={currentContext} cafeId={selectedCafeId!} disabled={busy} onSelect={gamer=>{void action(async()=>{await loadWallet(String(gamer.id));if(contextRef.current===currentContext){setSelectedGamer(gamer);setAmount('');setPaymentReceived(false);setReason('');setAdjustment('');}});}} /> :
+      {!selectedGamer ? <><CafeGamerSearch key={currentContext} cafeId={selectedCafeId!} disabled={busy} onSelect={selectGamer} />{can('wallet.topup')&&<CafeManagedAccounts key={`managed-${currentContext}`} cafeId={selectedCafeId!} disabled={busy} onTopUp={selectGamer} />}</> :
         <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
           <div><h3 className="text-sm font-semibold">{selectedGamer.name || 'Gamer'}</h3><p className="text-xs text-muted-foreground">{selectedGamer.game_username || `#${selectedGamer.id}`} · {selectedGamer.phone || selectedGamer.email || `Hash ID ${selectedGamer.id}`}</p></div>
           <Button size="sm" variant="ghost" disabled={busy} onClick={()=>{setSelectedGamer(null);setWallet(null);setLoadedUser('');setAmount('');setPaymentReceived(false);setIdem('');setMessage('');}}>Change gamer</Button>
