@@ -1,17 +1,20 @@
 "use client";
-import { buttonVariants } from "@/components/ui/button";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle, Check, ChevronDown, ChevronRight, IndianRupee, Pencil, Plus, RefreshCw, Search, SlidersHorizontal, Wallet, X,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { confirmDialog } from "@/app/components/confirm-dialog";
-
 import { creditAuthHeaders } from "@/lib/credit-auth";
 import { useAccess } from "@/app/context/AccessContext";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import React, { useEffect, useState, useRef } from "react";
-import { jwtDecode } from "jwt-decode";
 import { BOOKING_URL } from "@/src/config/env";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Loader2, Save, Wallet } from "lucide-react";
 import { useModuleCache } from "@/app/hooks/useModuleCache";
+
+/** Gamer Credit: one list, one search. Tap a gamer to see what they owe, collect a payment in two taps,
+ * or change their limit. Every API call and payload is the same as before. */
 
 interface VendorUser {
   id: number;
@@ -60,61 +63,124 @@ interface MonthlyCreditLedgerEntry {
   booking_type?: string;
 }
 
+type Filter = "all" | "owes" | "attention" | "paused";
+type AccountForm = typeof EMPTY_FORM;
+
+const EMPTY_FORM = {
+  user_id: "",
+  customer_name: "",
+  whatsapp_number: "",
+  phone_number: "",
+  email: "",
+  address_line1: "",
+  address_line2: "",
+  city: "",
+  state: "",
+  pincode: "",
+  id_proof_type: "",
+  id_proof_number: "",
+  credit_limit: "",
+  billing_cycle_day: "1",
+  grace_days: "5",
+  is_active: true,
+  notes: "",
+};
+
+const LIMIT_PRESETS = [500, 1000, 2000, 5000];
+const PAY_METHODS = ["UPI", "Cash", "Bank Transfer"];
+
+const money = (n: number) => {
+  const value = Number(n || 0);
+  return `₹${value.toLocaleString("en-IN", { minimumFractionDigits: value % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+};
+const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("") || "?";
+const available = (a: MonthlyCreditAccount) => Math.max(0, Number(a.credit_limit || 0) - Number(a.outstanding_amount || 0));
+const usedPct = (a: MonthlyCreditAccount) => (a.credit_limit > 0 ? Math.min(100, (Number(a.outstanding_amount || 0) / a.credit_limit) * 100) : 0);
+const needsAttention = (a: MonthlyCreditAccount) => a.is_active && a.credit_limit > 0 && available(a) <= a.credit_limit * 0.1;
+const when = (value?: string | null) => {
+  if (!value) return "—";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? String(value).replace("T", " ").slice(0, 16) : d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+};
+
+function Avatar({ name, muted }: { name: string; muted?: boolean }) {
+  return <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${muted ? "bg-muted text-muted-foreground" : "bg-primary/15 text-primary ring-1 ring-primary/25"}`}>{initials(name)}</span>;
+}
+
+function Pill({ tone, children }: { tone: "amber" | "red" | "muted" | "green"; children: React.ReactNode }) {
+  const cls = {
+    amber: "bg-amber-500/15 text-amber-300 ring-amber-500/30",
+    red: "bg-red-500/15 text-red-300 ring-red-500/30",
+    green: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30",
+    muted: "bg-muted text-muted-foreground ring-border",
+  }[tone];
+  return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ring-1 ${cls}`}>{children}</span>;
+}
+
+function UsageBar({ account }: { account: MonthlyCreditAccount }) {
+  const pct = usedPct(account);
+  const color = pct >= 100 ? "bg-red-400" : pct >= 90 ? "bg-amber-400" : "bg-primary";
+  return <span className="block h-1 w-full overflow-hidden rounded-full bg-muted"><span className={`block h-full rounded-full ${color}`} style={{ width: `${pct}%` }} /></span>;
+}
+
+function Field({ label, hint, children }: { label: string; hint?: React.ReactNode; children: React.ReactNode }) {
+  return <label className="block space-y-1.5 text-xs font-medium">{label}{children}
+    {hint && <span className="block text-[11px] font-normal text-muted-foreground">{hint}</span>}</label>;
+}
+
+function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: readonly T[]; onChange: (v: T) => void; label: string }) {
+  return <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg border bg-muted/30 p-0.5">
+    {options.map((option) => <button key={option} type="button" role="radio" aria-checked={value === option} onClick={() => onChange(option)}
+      className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${value === option ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{option}</button>)}
+  </div>;
+}
+
 export default function GamersCreditControl() {
-  const {can,selectedCafeId,activeStaff}=useAccess();
-  const [drawer,setDrawer]=useState(false),[step,setStep]=useState(1),[accountSearch,setAccountSearch]=useState("");
-  const [adjustAmount,setAdjustAmount]=useState(""),[adjustReason,setAdjustReason]=useState(""),[isAdjusting,setIsAdjusting]=useState(false);
-  const statementRequest=useRef(0);
+  const { can, selectedCafeId, activeStaff } = useAccess();
   const [vendorId, setVendorId] = useState<number | null>(null);
-  const [notice, setNotice] = useState<string>("");
   const [vendorUsers, setVendorUsers] = useState<VendorUser[]>([]);
   const [accounts, setAccounts] = useState<MonthlyCreditAccount[]>([]);
   const [isLoadingAccounts, setIsLoadingAccounts] = useState(false);
-  const [isSavingAccount, setIsSavingAccount] = useState(false);
-  const [isCreatingUser, setIsCreatingUser] = useState(false);
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const [form, setForm] = useState({
-    user_id: "",
-    customer_name: "",
-    whatsapp_number: "",
-    phone_number: "",
-    email: "",
-    address_line1: "",
-    address_line2: "",
-    city: "",
-    state: "",
-    pincode: "",
-    id_proof_type: "",
-    id_proof_number: "",
-    credit_limit: "",
-    billing_cycle_day: "1",
-    grace_days: "5",
-    is_active: true,
-    notes: "",
-  });
+  // list
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const searchRef = useRef<HTMLInputElement>(null);
 
-  const [statementUserId, setStatementUserId] = useState<number | null>(null);
+  // account sheet
+  const [openUserId, setOpenUserId] = useState<number | null>(null);
   const [statementRows, setStatementRows] = useState<MonthlyCreditLedgerEntry[]>([]);
   const [isLoadingStatement, setIsLoadingStatement] = useState(false);
-
-  const [settleUserId, setSettleUserId] = useState<string>("");
-  const [settleAmount, setSettleAmount] = useState<string>("");
-  const [settleMode, setSettleMode] = useState<string>("UPI");
+  const statementRequest = useRef(0);
+  const [settleAmount, setSettleAmount] = useState("");
+  const [settleMode, setSettleMode] = useState("UPI");
   const [isSettling, setIsSettling] = useState(false);
-  const [activeTab, setActiveTab] = useState<"setup" | "ledger" | "payments">("setup");
-  const [setupUserSearch, setSetupUserSearch] = useState("");
-  const [ledgerUserSearch, setLedgerUserSearch] = useState("");
-  const [paymentUserSearch, setPaymentUserSearch] = useState("");
+  const [showAdjust, setShowAdjust] = useState(false);
+  const [adjustAmount, setAdjustAmount] = useState("");
+  const [adjustReason, setAdjustReason] = useState("");
+  const [isAdjusting, setIsAdjusting] = useState(false);
+  const [sheetError, setSheetError] = useState<string | null>(null);
+
+  // add / edit dialog
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [form, setForm] = useState<AccountForm>(EMPTY_FORM);
+  const [pickSearch, setPickSearch] = useState("");
+  const [isCreatingUser, setIsCreatingUser] = useState(false);
+  const [showMore, setShowMore] = useState(false);
+  const [lockedGamer, setLockedGamer] = useState(false);
+  const [isSavingAccount, setIsSavingAccount] = useState(false);
+  const [editorError, setEditorError] = useState<string | null>(null);
 
   const cacheKey = vendorId ? `gamers_credit:${vendorId}:${activeStaff?.id}` : "gamers_credit:0";
   const fetcher = async () => {
     if (!vendorId) return { users: [], accounts: [] };
     const [usersRes, accountsRes] = await Promise.all([
-      fetch(`${BOOKING_URL}/api/vendor/${vendorId}/users`, {headers:creditAuthHeaders()}),
+      fetch(`${BOOKING_URL}/api/vendor/${vendorId}/users`, { headers: creditAuthHeaders() }),
       fetch(`${BOOKING_URL}/api/vendor/${vendorId}/monthly-credit/accounts`, { headers: creditAuthHeaders() }),
     ]);
-    if(!accountsRes.ok)throw Error("Unable to load credit accounts. Check your access and retry.");
+    if (!accountsRes.ok) throw Error("Unable to load credit accounts. Check your access and retry.");
     const users = usersRes.ok ? await usersRes.json() : [];
     const accounts = accountsRes.ok ? await accountsRes.json() : [];
     return {
@@ -130,7 +196,11 @@ export default function GamersCreditControl() {
     120000, vendorId ? `gamers_credit:${vendorId}` : undefined, Boolean(vendorId)
   );
 
-  useEffect(() => { setVendorId(selectedCafeId?Number(selectedCafeId):null);setAccounts([]);setStatementRows([]);setSettleUserId("");setDrawer(false);statementRequest.current++; },[selectedCafeId,activeStaff?.id]);
+  useEffect(() => {
+    setVendorId(selectedCafeId ? Number(selectedCafeId) : null);
+    setAccounts([]); setStatementRows([]); setOpenUserId(null); setEditorOpen(false);
+    statementRequest.current++;
+  }, [selectedCafeId, activeStaff?.id]);
 
   useEffect(() => {
     if (!vendorId) return;
@@ -143,17 +213,14 @@ export default function GamersCreditControl() {
       if (!data) return;
       setVendorUsers(Array.isArray(data.users) ? data.users : []);
       setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
-    }).catch(()=>setError("Unable to load credit accounts. Check your access and retry."));
+    }).catch(() => setError("Unable to load credit accounts. Check your access and retry."));
   }, [vendorId, cachedCredit, refreshCredit]);
 
-  useEffect(() => {
-    if (!settleUserId) return;
-    fetchStatement(Number(settleUserId));
-  }, [settleUserId]);
+  useEffect(() => { searchRef.current?.focus(); }, []);
 
   const toast = (msg: string) => {
     setNotice(msg);
-    setTimeout(() => setNotice(""), 3000);
+    setTimeout(() => setNotice(""), 3500);
   };
 
   const fetchUsersAndAccounts = async (force = false) => {
@@ -174,19 +241,167 @@ export default function GamersCreditControl() {
     }
   };
 
+  const fetchStatement = async (userId: number) => {
+    if (!vendorId) return;
+    const requestId = ++statementRequest.current;
+    setIsLoadingStatement(true);
+    try {
+      const res = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/monthly-credit/statement/${userId}`, { headers: creditAuthHeaders() });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.message || "Failed to fetch statement");
+      if (requestId === statementRequest.current) setStatementRows(Array.isArray(data?.entries) ? data.entries : []);
+    } catch (e) {
+      console.error(e);
+      if (requestId === statementRequest.current) { setStatementRows([]); setSheetError("Unable to load transactions. Please retry."); }
+    } finally {
+      if (requestId === statementRequest.current) setIsLoadingStatement(false);
+    }
+  };
+
+  const accountName = (a: MonthlyCreditAccount) => a.customer_name || vendorUsers.find((u) => u.id === a.user_id)?.name || `Gamer #${a.user_id}`;
+  const accountContact = (a: MonthlyCreditAccount) => a.phone_number || a.whatsapp_number || vendorUsers.find((u) => u.id === a.user_id)?.phone || a.email || "";
+  const openAccount = accounts.find((a) => a.user_id === openUserId) || null;
+  const editingAccount = accounts.find((a) => a.user_id === Number(form.user_id)) || null;
+
+  const suggestedCollect = (a: MonthlyCreditAccount) => Number(a.amount_due || 0) > 0 ? Number(a.amount_due) : Number(a.outstanding_amount || 0);
+
+  const openSheet = (a: MonthlyCreditAccount) => {
+    setSheetError(null); setStatementRows([]); setShowAdjust(false); setAdjustAmount(""); setAdjustReason("");
+    const suggested = suggestedCollect(a);
+    setSettleAmount(suggested > 0 ? String(Number(suggested.toFixed(2))) : "");
+    setOpenUserId(a.user_id);
+    void fetchStatement(a.user_id);
+  };
+
+  // --------------------------------------------------------------- collect / adjust
+
+  const settleNow = async (account: MonthlyCreditAccount) => {
+    if (!vendorId) return;
+    const amount = Number(settleAmount);
+    if (!(amount > 0)) { setSheetError("Enter the amount received."); return; }
+    if (amount > Number(account.outstanding_amount || 0) + 0.001) { setSheetError(`Amount is more than what ${accountName(account)} owes (${money(account.outstanding_amount)}).`); return; }
+    if (!await confirmDialog(`Record ${money(amount)} received by ${settleMode} from ${accountName(account)}?`)) return;
+
+    setIsSettling(true);
+    setSheetError(null);
+    try {
+      const token = localStorage.getItem("rbac_access_token_v1") || localStorage.getItem("jwtToken");
+      const res = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/monthly-credit/settle`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Client-Source": "dashboard",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          user_id: Number(account.user_id),
+          amount,
+          mode_of_payment: settleMode,
+          confirmed: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.message || "Failed to settle");
+      const remaining = Number(data?.remaining_outstanding || 0);
+      toast(`${money(amount)} collected from ${accountName(account)}. ${remaining > 0 ? `${money(remaining)} still owed.` : "All clear."}`);
+      setSettleAmount(remaining > 0 ? String(Number(remaining.toFixed(2))) : "");
+      await fetchUsersAndAccounts(true);
+      void fetchStatement(account.user_id);
+    } catch (e) {
+      console.error(e);
+      setSheetError(e instanceof Error ? e.message : "Unable to settle.");
+    } finally {
+      setIsSettling(false);
+    }
+  };
+
+  const adjustBalance = async (account: MonthlyCreditAccount) => {
+    const change = Number(adjustAmount);
+    if (!Number.isFinite(change) || change === 0 || adjustReason.trim().length < 5) { setSheetError("Enter a non-zero amount and a reason of at least 5 letters."); return; }
+    if (!await confirmDialog(`Change ${accountName(account)}'s balance from ${money(account.outstanding_amount)} to ${money(account.outstanding_amount + change)}? Reason: ${adjustReason}`)) return;
+    setIsAdjusting(true); setSheetError(null);
+    try {
+      const r = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/monthly-credit/adjust`, {
+        method: "POST", headers: creditAuthHeaders(),
+        body: JSON.stringify({ user_id: account.user_id, amount: change, reason: adjustReason.trim(), confirmed: true }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw Error(d.message || d.error || "Unable to save adjustment");
+      setAdjustAmount(""); setAdjustReason(""); setShowAdjust(false);
+      await fetchUsersAndAccounts(true);
+      await fetchStatement(account.user_id);
+      toast("Adjustment recorded.");
+    } catch (e) {
+      setSheetError(e instanceof Error ? e.message : "Unable to adjust balance");
+    } finally {
+      setIsAdjusting(false);
+    }
+  };
+
+  // --------------------------------------------------------------- add / edit
+
+  const formFromAccount = (account: MonthlyCreditAccount): AccountForm => ({
+    user_id: String(account.user_id),
+    customer_name: account.customer_name || vendorUsers.find((u) => u.id === account.user_id)?.name || "",
+    whatsapp_number: account.whatsapp_number || "",
+    phone_number: account.phone_number || "",
+    email: account.email || "",
+    address_line1: account.address_line1 || "",
+    address_line2: account.address_line2 || "",
+    city: account.city || "",
+    state: account.state || "",
+    pincode: account.pincode || "",
+    id_proof_type: account.id_proof_type || "",
+    id_proof_number: account.id_proof_number || "",
+    credit_limit: String(account.credit_limit || ""),
+    billing_cycle_day: String(account.billing_cycle_day || 1),
+    grace_days: String(account.grace_days ?? 5),
+    is_active: Boolean(account.is_active),
+    notes: account.notes || "",
+  });
+
+  const openEditor = (account?: MonthlyCreditAccount, prefill = "") => {
+    setEditorError(null); setShowMore(false); setIsCreatingUser(false); setLockedGamer(Boolean(account));
+    setPickSearch(account ? "" : prefill);
+    setForm(account ? formFromAccount(account) : EMPTY_FORM);
+    setEditorOpen(true);
+  };
+
+  const pickUser = (u: VendorUser) => {
+    const existing = accounts.find((a) => a.user_id === u.id);
+    setForm(existing ? formFromAccount(existing) : { ...EMPTY_FORM, user_id: String(u.id), customer_name: u.name, phone_number: u.phone || "", email: u.email || "" });
+    setIsCreatingUser(false);
+    setEditorError(null);
+  };
+
+  const startNewGamer = () => {
+    const q = pickSearch.trim();
+    const isPhone = /^[+\d\s-]{6,}$/.test(q);
+    const isEmail = q.includes("@");
+    setForm({ ...EMPTY_FORM, customer_name: isPhone || isEmail ? "" : q, phone_number: isPhone ? q : "", email: isEmail ? q : "" });
+    setIsCreatingUser(true);
+    setEditorError(null);
+  };
+
   const saveAccount = async () => {
     if (!vendorId) return;
-    setError(null);
+    const limit = Number(form.credit_limit);
+    if (!form.credit_limit || !Number.isFinite(limit) || limit < 0) { setEditorError("Enter a credit limit."); return; }
+    if (limit < Number(editingAccount?.outstanding_amount || 0)) { setEditorError(`Limit can't be below what they owe now (${money(editingAccount!.outstanding_amount)}).`); return; }
+    const day = Number(form.billing_cycle_day || 1);
+    if (day < 1 || day > 28) { setEditorError("Billing day must be between 1 and 28."); setShowMore(true); return; }
+
+    setEditorError(null);
     setIsSavingAccount(true);
     try {
       let targetUserId = Number(form.user_id || 0);
 
       if (isCreatingUser) {
         if (!form.customer_name.trim()) {
-          throw new Error("Customer name is required to create a gamer.");
+          throw new Error("Player name is required to create a gamer.");
         }
         if (!form.phone_number.trim() && !form.email.trim() && !form.whatsapp_number.trim()) {
-          throw new Error("Phone/WhatsApp or email is required to create a gamer.");
+          throw new Error("Mobile number or email is required to create a gamer.");
         }
 
         const createRes = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/users`, {
@@ -213,7 +428,7 @@ export default function GamersCreditControl() {
       }
 
       if (!targetUserId) {
-        throw new Error("Select gamer or create a new gamer first.");
+        throw new Error("Pick a gamer or add a new one first.");
       }
 
       const res = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/monthly-credit/accounts`, {
@@ -242,150 +457,345 @@ export default function GamersCreditControl() {
       });
       const data = await res.json();
       if (!res.ok || !data?.success) throw new Error(data?.message || data?.error || "Failed to save account");
-      setDrawer(false);
-      toast("Credit account saved.");
+      setEditorOpen(false);
+      toast(`Credit account saved for ${form.customer_name || "gamer"}.`);
       fetchUsersAndAccounts(true);
     } catch (e) {
       console.error(e);
-      setError(e instanceof Error ? e.message : "Unable to save account.");
+      setEditorError(e instanceof Error ? e.message : "Unable to save account.");
     } finally {
       setIsSavingAccount(false);
     }
   };
 
-  const fetchStatement = async (userId: number) => {
-    if (!vendorId) return;
-    const requestId=++statementRequest.current;
-    setStatementUserId(userId);
-    setIsLoadingStatement(true);
-    try {
-      const res = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/monthly-credit/statement/${userId}`, { headers: creditAuthHeaders() });
-      const data = await res.json();
-      if (!res.ok || !data?.success) throw new Error(data?.message || "Failed to fetch statement");
-      if(requestId===statementRequest.current)setStatementRows(Array.isArray(data?.entries) ? data.entries : []);
-    } catch (e) {
-      console.error(e);
-      if(requestId===statementRequest.current){setStatementRows([]);setError("Unable to load transactions. Please retry.");}
-    } finally {
-      if(requestId===statementRequest.current)setIsLoadingStatement(false);
-    }
-  };
+  // --------------------------------------------------------------- derived
 
-  const settleNow = async () => {
-    if (!vendorId) return;
-    if (!settleUserId || Number(settleAmount) <= 0) {
-      setError("Select gamer and enter valid settle amount.");
-      return;
-    }
+  const totals = useMemo(() => ({
+    owed: accounts.reduce((sum, a) => sum + Number(a.outstanding_amount || 0), 0),
+    due: accounts.reduce((sum, a) => sum + Number(a.amount_due || 0), 0),
+    owing: accounts.filter((a) => Number(a.outstanding_amount || 0) > 0).length,
+    attention: accounts.filter(needsAttention).length,
+    paused: accounts.filter((a) => !a.is_active).length,
+  }), [accounts]);
 
-    setIsSettling(true);
-    setError(null);
-    try {
-      const token = localStorage.getItem("rbac_access_token_v1") || localStorage.getItem("jwtToken");
-      const res = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/monthly-credit/settle`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Client-Source": "dashboard",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          user_id: Number(settleUserId),
-          amount: Number(settleAmount),
-          mode_of_payment: settleMode,
-          confirmed: true,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.success) throw new Error(data?.message || "Failed to settle");
-      toast(`Settlement recorded. Remaining ₹${Number(data?.remaining_outstanding || 0).toFixed(2)}`);
-      setSettleAmount("");
-      fetchUsersAndAccounts(true);
-      if (statementUserId === Number(settleUserId)) {
-        fetchStatement(Number(settleUserId));
-      }
-    } catch (e) {
-      console.error(e);
-      setError(e instanceof Error ? e.message : "Unable to settle.");
-    } finally {
-      setIsSettling(false);
-    }
-  };
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return accounts
+      .filter((a) => !q || `${accountName(a)} ${a.phone_number || ""} ${a.whatsapp_number || ""} ${a.email || ""}`.toLowerCase().includes(q))
+      .filter((a) => filter === "all" ? true : filter === "owes" ? Number(a.outstanding_amount || 0) > 0 : filter === "attention" ? needsAttention(a) : !a.is_active)
+      .sort((x, y) => Number(y.amount_due || 0) - Number(x.amount_due || 0) || Number(y.outstanding_amount || 0) - Number(x.outstanding_amount || 0) || accountName(x).localeCompare(accountName(y)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accounts, vendorUsers, search, filter]);
 
-  const loadAccountIntoForm = (account: MonthlyCreditAccount) => {
-    const user = vendorUsers.find((u) => u.id === account.user_id);
-    setForm({
-      user_id: String(account.user_id),
-      customer_name: account.customer_name || "",
-      whatsapp_number: account.whatsapp_number || "",
-      phone_number: account.phone_number || "",
-      email: account.email || "",
-      address_line1: account.address_line1 || "",
-      address_line2: account.address_line2 || "",
-      city: account.city || "",
-      state: account.state || "",
-      pincode: account.pincode || "",
-      id_proof_type: account.id_proof_type || "",
-      id_proof_number: account.id_proof_number || "",
-      credit_limit: String(account.credit_limit || ""),
-      billing_cycle_day: String(account.billing_cycle_day || 1),
-      grace_days: String(account.grace_days ?? 5),
-      is_active: Boolean(account.is_active),
-      notes: account.notes || "",
-    });
-    setActiveTab("setup");
-    setSettleUserId(String(account.user_id));
-    setSetupUserSearch(account.customer_name || user?.name || "");
-    setIsCreatingUser(false);
-  };
+  const pickResults = useMemo(() => {
+    const q = pickSearch.trim().toLowerCase();
+    if (q.length < 2 && !/^\d+$/.test(q)) return [];
+    return vendorUsers.filter((u) => `${u.name} ${u.phone || ""} ${u.email || ""}`.toLowerCase().includes(q)).slice(0, 6);
+  }, [pickSearch, vendorUsers]);
 
-  const adjustBalance=async()=>{
-    const account=accounts.find(a=>a.user_id===Number(settleUserId));const change=Number(adjustAmount);
-    if(!account||!Number.isFinite(change)||change===0||adjustReason.trim().length<5){setError("Enter a non-zero adjustment and a clear reason.");return}
-    if(!await confirmDialog(`Change ${account.customer_name||'this gamer'}'s balance from ₹${account.outstanding_amount.toFixed(2)} to ₹${(account.outstanding_amount+change).toFixed(2)}? Reason: ${adjustReason}`))return;
-    setIsAdjusting(true);setError(null);try{const r=await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/monthly-credit/adjust`,{method:"POST",headers:creditAuthHeaders(),body:JSON.stringify({user_id:account.user_id,amount:change,reason:adjustReason.trim(),confirmed:true})});const d=await r.json();if(!r.ok)throw Error(d.message||d.error||"Unable to save adjustment");setAdjustAmount("");setAdjustReason("");await fetchUsersAndAccounts(true);await fetchStatement(account.user_id);toast("Adjustment recorded.")}catch(e){setError(e instanceof Error?e.message:"Unable to adjust balance")}finally{setIsAdjusting(false)}
-  };
-  const money = (n: number) => `₹${Number(n || 0).toLocaleString('en-IN', {minimumFractionDigits:2,maximumFractionDigits:2})}`;
-  const accountName = (a: MonthlyCreditAccount) => a.customer_name || vendorUsers.find(u=>u.id===a.user_id)?.name || `Gamer #${a.user_id}`;
-  const filteredAccounts = accounts.filter(a=>`${accountName(a)} ${a.phone_number||''}`.toLowerCase().includes(accountSearch.toLowerCase()));
-  const currentAccount = accounts.find(a=>a.user_id===Number(settleUserId));
-  const selectedUser = vendorUsers.find(u=>u.id===Number(form.user_id));
-  const existingAccount = accounts.find(a=>a.user_id===Number(form.user_id));
-  const inputClass = "h-9 w-full rounded-md border bg-background px-2 text-sm";
-  const buttonClass = buttonVariants({ variant: "outline" });
-  const openAccount = (account?: MonthlyCreditAccount) => {
-    setError(null);setSetupUserSearch('');setIsCreatingUser(false);setStep(account?2:1);
-    if(account)loadAccountIntoForm(account);
-    else setForm({user_id:'',customer_name:'',whatsapp_number:'',phone_number:'',email:'',address_line1:'',address_line2:'',city:'',state:'',pincode:'',id_proof_type:'',id_proof_number:'',credit_limit:'',billing_cycle_day:'1',grace_days:'5',is_active:true,notes:''});
-    setDrawer(true);
-  };
-  const field = (key: keyof typeof form,label:string,type='text',limits:Record<string,number>={}) => <label className="space-y-1 text-xs">{label}<input className={inputClass} type={type} value={String(form[key])} {...limits} onChange={e=>setForm(p=>({...p,[key]:e.target.value}))}/></label>;
-  const openLedger=(a:MonthlyCreditAccount)=>{setSettleUserId(String(a.user_id));setActiveTab('ledger');void fetchStatement(a.user_id);};
-  if(!can('credit.manage'))return <p role="alert" className="p-4">Credit management permission is required.</p>;
+  if (!can("credit.manage")) return <p role="alert" className="p-4">Credit management permission is required.</p>;
+
+  const filters: { id: Filter; label: string; count?: number }[] = [
+    { id: "all", label: "All", count: accounts.length },
+    { id: "owes", label: "Owes money", count: totals.owing },
+    { id: "attention", label: "Near limit", count: totals.attention },
+    { id: "paused", label: "Paused", count: totals.paused },
+  ];
+  const collectValue = Number(settleAmount || 0);
+  const chosenGamer = Boolean(form.user_id) || isCreatingUser;
+  const limitChanged = editingAccount && Number(form.credit_limit) !== Number(editingAccount.credit_limit);
+
   return <div className="flex min-h-0 flex-col gap-4 overflow-y-auto p-1">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-xl font-semibold">Gamer Credit</h1><button className={buttonClass} onClick={()=>openAccount()}>+ Credit account</button></div>
-    {notice&&<p role="status" className="text-sm text-emerald-500">{notice}</p>}{error&&<p role="alert" className="text-sm text-red-500">{error}</p>}
-    <div className="flex gap-1 border-b pb-2" role="tablist" aria-label="Gamer Credit">{[['setup','Credit Accounts'],['ledger','Transactions'],['payments','Settings']].map(([id,label])=><button role="tab" aria-selected={activeTab===id} key={id} className={`${buttonClass} ${activeTab===id?'bg-muted font-semibold':''}`} onClick={()=>setActiveTab(id as typeof activeTab)}>{label}</button>)}</div>
-    {activeTab==='setup'&&<section className="space-y-3">
-      <div className="flex items-center gap-2"><input aria-label="Search credit accounts" placeholder="Search gamer or mobile number" className={`${inputClass} max-w-md`} value={accountSearch} onChange={e=>setAccountSearch(e.target.value)}/><button className={buttonClass} onClick={()=>fetchUsersAndAccounts(true)}>Refresh</button></div>
-      <div className="overflow-x-auto rounded-lg border"><table className="w-full text-left text-sm"><thead className="bg-muted text-xs text-muted-foreground"><tr>{['Gamer','Credit limit','Outstanding','Available','Status',''].map(h=><th className="whitespace-nowrap p-3" key={h}>{h}</th>)}</tr></thead><tbody>{filteredAccounts.map(a=>{const available=Math.max(0,a.credit_limit-a.outstanding_amount);return <tr key={a.id} className="border-t"><td className="p-3 font-medium">{accountName(a)}</td><td className="p-3 tabular-nums">{money(a.credit_limit)}</td><td className="p-3 tabular-nums">{money(a.outstanding_amount)}</td><td className="p-3 tabular-nums">{money(available)}{a.is_active&&a.credit_limit>0&&available<=a.credit_limit*.1&&<span className="block text-xs text-amber-500">{available===0?'Limit reached':'Low credit'}</span>}</td><td className="p-3">{a.is_active?'Active':'Paused'}</td><td className="p-3"><div className="flex gap-2"><button className={buttonClass} onClick={()=>openLedger(a)}>View</button><button className={buttonClass} onClick={()=>openAccount(a)}>Edit</button></div></td></tr>})}</tbody></table>{!filteredAccounts.length&&<p className="p-6 text-center text-sm text-muted-foreground">{isLoadingAccounts?'Loading accounts…':'No credit accounts found.'}</p>}</div>
-      <p className="text-xs text-muted-foreground">Amounts due appear in Transactions.</p>
-    </section>}
-    {activeTab==='ledger'&&<section className="space-y-4">
-      <label className="block max-w-md text-xs">Gamer<select className={`${inputClass} mt-1`} value={settleUserId} onChange={e=>{setStatementRows([]);setSettleUserId(e.target.value)}}><option value="">Select credit account</option>{accounts.map(a=><option key={a.id} value={a.user_id}>{accountName(a)}</option>)}</select></label>
-      {currentAccount?<><div className="grid grid-cols-2 gap-2 rounded-lg border p-3 sm:grid-cols-4">{[['Credit limit',currentAccount.credit_limit],['Outstanding',currentAccount.outstanding_amount],['Available',Math.max(0,currentAccount.credit_limit-currentAccount.outstanding_amount)],['Amount due',currentAccount.amount_due||0]].map(([label,value])=><div key={String(label)}><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 font-semibold tabular-nums">{money(Number(value))}</p></div>)}</div>
-      <p className="text-xs text-muted-foreground">Amount due is the unpaid balance whose due date has arrived. Payments are applied to the oldest due charges.</p>
-      <div className="flex flex-wrap items-end gap-2 rounded-lg border p-3"><label className="text-xs">Payment received<input aria-label="Payment received" className={inputClass} type="number" min="0.01" max={currentAccount.outstanding_amount} step="0.01" value={settleAmount} onChange={e=>setSettleAmount(e.target.value)}/></label><label className="text-xs">Method<select className={inputClass} value={settleMode} onChange={e=>setSettleMode(e.target.value)}>{['UPI','Cash','Bank Transfer'].map(m=><option key={m}>{m}</option>)}</select></label><button className={buttonClass} disabled={isSettling||!settleAmount} onClick={async()=>{if(await confirmDialog(`Record ${money(Number(settleAmount))} received by ${settleMode} from ${accountName(currentAccount)}?`))void settleNow()}}>Record payment</button></div>
-      <details className="rounded-lg border p-3"><summary className="cursor-pointer text-sm">Balance adjustment</summary><div className="mt-3 flex flex-wrap items-end gap-2"><label className="text-xs">Adjustment (₹)<input className={inputClass} type="number" step="0.01" value={adjustAmount} onChange={e=>setAdjustAmount(e.target.value)}/></label><label className="min-w-48 flex-1 text-xs">Reason<input className={inputClass} maxLength={200} value={adjustReason} onChange={e=>setAdjustReason(e.target.value)}/></label><button className={buttonClass} disabled={isAdjusting} onClick={adjustBalance}>Review adjustment</button></div><p className="mt-2 text-xs text-muted-foreground">Positive amounts increase the balance. Negative amounts reduce it. Adjustments do not record money received.</p></details>
-      <div className="overflow-x-auto rounded-lg border"><table className="w-full text-left text-sm"><thead className="bg-muted text-xs"><tr>{['Date','Type','Amount','Details','Staff'].map(label=><th className="p-3" key={label}>{label}</th>)}</tr></thead><tbody>{statementRows.map(r=><tr key={r.id} className="border-t"><td className="whitespace-nowrap p-3">{String(r.created_at||r.booked_date||'—').replace('T',' ').slice(0,16)}</td><td className="p-3 capitalize">{r.entry_type.replaceAll('_',' ')}</td><td className="p-3 tabular-nums">{money(r.amount)}</td><td className="p-3">{r.description||'—'}</td><td className="p-3">{r.staff_name||r.source_channel||'—'}</td></tr>)}</tbody></table>{!statementRows.length&&<p className="p-5 text-center text-sm text-muted-foreground">{isLoadingStatement?'Loading transactions…':'No transactions.'}</p>}</div></>:<p className="rounded-lg border p-4 text-center text-sm text-muted-foreground">Select a gamer to review transactions or collect payment.</p>}
-    </section>}
-    {activeTab==='payments'&&<section className="max-w-3xl space-y-4 rounded-lg border p-4"><h2 className="font-semibold">Account settings</h2><p className="text-sm text-muted-foreground">Set each gamer’s credit limit, billing day, grace period and active status from their account.</p><button className={buttonClass} onClick={()=>setActiveTab('setup')}>Manage accounts</button><dl className="space-y-3 text-sm"><div><dt className="font-medium">Credit controls</dt><dd className="text-muted-foreground">Bookings cannot exceed available credit. Account limits cannot be reduced below the outstanding balance.</dd></div><div><dt className="font-medium">Staff access</dt><dd className="text-muted-foreground">Credit management permission is required. Identity and address details require administrator access.</dd></div><div><dt className="font-medium">Audit trail</dt><dd className="text-muted-foreground">Payments, adjustments and limit changes appear in Transactions with staff attribution.</dd></div></dl></section>}
-    <Dialog open={drawer} onOpenChange={open=>{if(!isSavingAccount)setDrawer(open)}}><DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto"><DialogHeader><DialogTitle>{existingAccount?'Edit credit account':'New credit account'}</DialogTitle></DialogHeader>
-      <p className="text-xs text-muted-foreground">{step===1?'1 · Select gamer':step===2?'2 · Credit settings':'3 · Review and confirm'}</p>
-      {step===1&&<div className="space-y-3"><input className={inputClass} aria-label="Search existing gamers" placeholder="Search existing gamer by name, mobile or email" value={setupUserSearch} onChange={e=>setSetupUserSearch(e.target.value)}/>{setupUserSearch.trim()&&vendorUsers.filter(u=>`${u.name} ${u.phone||''} ${u.email||''}`.toLowerCase().includes(setupUserSearch.toLowerCase())).slice(0,8).map(u=><button key={u.id} className="flex w-full justify-between rounded border p-2 text-sm" onClick={()=>{const existing=accounts.find(a=>a.user_id===u.id);if(existing)loadAccountIntoForm(existing);else setForm(p=>({...p,user_id:String(u.id),customer_name:u.name,phone_number:u.phone||'',email:u.email||''}));setIsCreatingUser(false);setStep(2)}}><span>{u.name}</span><span className="text-muted-foreground">{u.phone||u.email}</span></button>)}<button className={buttonClass} onClick={()=>{setIsCreatingUser(true);setStep(2)}}>+ Create new gamer</button></div>}
-      {step===2&&<div className="space-y-4"><p className="font-medium">{selectedUser?.name||form.customer_name||'New gamer'}</p>{isCreatingUser&&<div className="grid grid-cols-2 gap-3">{field('customer_name','Player name')}{field('phone_number','Mobile number','tel')}{field('email','Email (optional)','email')}</div>}<div className="grid grid-cols-2 gap-3">{field('credit_limit','Credit limit (₹)','number',{min:0,max:99999999,step:.01})}{field('billing_cycle_day','Billing day (1–28)','number',{min:1,max:28})}{field('grace_days','Grace period (days)','number',{min:0,max:90})}<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.is_active} onChange={e=>setForm(p=>({...p,is_active:e.target.checked}))}/>Account active</label></div><details className="rounded border p-3"><summary className="cursor-pointer text-sm">Contact details and notes</summary><div className="mt-3 grid grid-cols-2 gap-3">{field('customer_name','Player name')}{field('phone_number','Mobile number','tel')}{field('whatsapp_number','WhatsApp (optional)','tel')}{field('email','Email','email')}{field('notes','Account notes')}</div></details>{can('staff.manage')&&<details className="rounded border p-3"><summary className="cursor-pointer text-sm">Identity and address (optional)</summary><div className="mt-3 grid grid-cols-2 gap-3">{field('address_line1','Address')}{field('address_line2','Address line 2')}{field('city','City')}{field('state','State')}{field('pincode','Postcode')}{field('id_proof_type','ID type')}{field('id_proof_number','ID number')}</div></details>}<button className={buttonClass} onClick={()=>{const limit=Number(form.credit_limit);if(!form.credit_limit||!Number.isFinite(limit)||limit<Number(existingAccount?.outstanding_amount||0)){setError('Enter a limit at least equal to the outstanding balance.');return}setError(null);setStep(3)}}>Review changes</button></div>}
-      {step===3&&<div className="space-y-3"><p className="font-medium">{form.customer_name||selectedUser?.name}</p><p className="text-sm">Credit limit: {existingAccount?`${money(existingAccount.credit_limit)} → `:''}{money(Number(form.credit_limit))}</p><p className="text-sm">Outstanding: {money(existingAccount?.outstanding_amount||0)}</p><p className="text-sm">Billing day {form.billing_cycle_day} · {form.grace_days} grace days · {form.is_active?'Active':'Paused'}</p><button className={buttonClass} disabled={isSavingAccount} onClick={saveAccount}>{isSavingAccount?'Saving…':'Confirm and save'}</button></div>}
-      {error&&<p role="alert" className="text-sm text-red-500">{error}</p>}{step>1&&<button className={buttonClass} disabled={isSavingAccount} onClick={()=>setStep(step-1)}>Back</button>}
-    </DialogContent></Dialog>
+    {/* ---------- summary + primary action */}
+    <div className="flex flex-wrap items-stretch gap-3">
+      <button type="button" onClick={() => setFilter("owes")} className="min-w-[150px] flex-1 rounded-xl border bg-muted/20 px-4 py-3 text-left transition-colors hover:bg-muted/40">
+        <span className="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Total owed</span>
+        <span className="mt-1 block text-2xl font-semibold tabular-nums">{money(totals.owed)}</span>
+        <span className="block text-xs text-muted-foreground">{totals.owing} {totals.owing === 1 ? "gamer" : "gamers"}</span>
+      </button>
+      <button type="button" onClick={() => setFilter("owes")} className="min-w-[150px] flex-1 rounded-xl border bg-muted/20 px-4 py-3 text-left transition-colors hover:bg-muted/40">
+        <span className="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Due now</span>
+        <span className={`mt-1 block text-2xl font-semibold tabular-nums ${totals.due > 0 ? "text-amber-300" : ""}`}>{money(totals.due)}</span>
+        <span className="block text-xs text-muted-foreground">Past billing day</span>
+      </button>
+      <button type="button" onClick={() => setFilter("attention")} className="min-w-[150px] flex-1 rounded-xl border bg-muted/20 px-4 py-3 text-left transition-colors hover:bg-muted/40">
+        <span className="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Near limit</span>
+        <span className={`mt-1 block text-2xl font-semibold tabular-nums ${totals.attention > 0 ? "text-amber-300" : ""}`}>{totals.attention}</span>
+        <span className="block text-xs text-muted-foreground">of {accounts.length} accounts</span>
+      </button>
+      <Button className="h-11 gap-1.5 self-center px-5" onClick={() => openEditor(undefined, search.trim())}><Plus className="h-4 w-4" aria-hidden />Give credit</Button>
+    </div>
+
+    {notice && <p role="status" className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/[0.07] px-3 py-2 text-sm text-emerald-300"><Check className="h-4 w-4" aria-hidden />{notice}</p>}
+    {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+
+    {/* ---------- search + filters */}
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input ref={searchRef} aria-label="Search credit accounts" value={search} onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && rows.length === 1) openSheet(rows[0]); if (e.key === "Escape") setSearch(""); }}
+            className="h-11 pl-9 text-sm" autoComplete="off" placeholder="Search gamer name or mobile number" />
+          {search && <button type="button" aria-label="Clear search" onClick={() => { setSearch(""); searchRef.current?.focus(); }} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></button>}
+        </div>
+        <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0" title="Refresh" aria-label="Refresh" disabled={isLoadingAccounts} onClick={() => fetchUsersAndAccounts(true)}>
+          <RefreshCw className={`h-4 w-4 ${isLoadingAccounts ? "animate-spin" : ""}`} />
+        </Button>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {filters.map((f) => <button key={f.id} type="button" onClick={() => setFilter(f.id)} aria-pressed={filter === f.id}
+          className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${filter === f.id ? "border-primary/40 bg-primary/15 text-foreground" : "text-muted-foreground hover:bg-muted/40 hover:text-foreground"}`}>
+          {f.label}{f.count ? <span className="ml-1.5 tabular-nums opacity-70">{f.count}</span> : null}</button>)}
+      </div>
+    </div>
+
+    {/* ---------- list */}
+    {isLoadingAccounts && !accounts.length
+      ? <div className="space-y-2" role="status" aria-label="Loading accounts">{[0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-lg bg-muted/40" />)}</div>
+      : rows.length > 0
+        ? <ul className="divide-y overflow-hidden rounded-xl border">{rows.map((a) => {
+          const owed = Number(a.outstanding_amount || 0);
+          const due = Number(a.amount_due || 0);
+          const left = available(a);
+          return <li key={a.id} className="group flex items-center gap-3 px-3 py-3 transition-colors hover:bg-muted/30">
+            <button type="button" onClick={() => openSheet(a)} className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none">
+              <Avatar name={accountName(a)} muted={!a.is_active} />
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <span className="truncate text-sm font-medium">{accountName(a)}</span>
+                  {!a.is_active && <Pill tone="muted">Paused</Pill>}
+                  {due > 0 && <Pill tone="amber">Due {money(due)}</Pill>}
+                  {a.is_active && a.credit_limit > 0 && left === 0 && <Pill tone="red">Limit reached</Pill>}
+                  {a.is_active && a.credit_limit > 0 && left > 0 && needsAttention(a) && <Pill tone="amber">Low credit</Pill>}
+                </span>
+                <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                  <span className="truncate">{accountContact(a) || "No contact"}</span>
+                  <span className="hidden w-28 shrink-0 sm:block"><UsageBar account={a} /></span>
+                  <span className="hidden shrink-0 tabular-nums sm:inline">{money(left)} left of {money(a.credit_limit)}</span>
+                </span>
+              </span>
+              <span className="shrink-0 text-right">
+                <span className={`block text-sm font-semibold tabular-nums ${owed > 0 ? "" : "text-muted-foreground"}`}>{money(owed)}</span>
+                <span className="block text-[10px] text-muted-foreground">{owed > 0 ? "owed" : "nothing owed"}</span>
+              </span>
+            </button>
+            <span className="flex shrink-0 items-center gap-1">
+              {owed > 0 && <Button size="sm" variant="outline" className="h-8 gap-1 px-2.5 text-xs" onClick={() => openSheet(a)}><IndianRupee className="h-3.5 w-3.5" aria-hidden />Collect</Button>}
+              <Button size="icon" variant="ghost" className="h-8 w-8" title="Edit limit" aria-label={`Edit ${accountName(a)}`} onClick={() => openEditor(a)}><Pencil className="h-3.5 w-3.5" /></Button>
+              <ChevronRight className="hidden h-4 w-4 text-muted-foreground/50 sm:block" aria-hidden />
+            </span>
+          </li>;
+        })}</ul>
+        : <div className="rounded-xl border border-dashed p-8 text-center">
+          <Wallet className="mx-auto h-8 w-8 text-muted-foreground/60" aria-hidden />
+          {accounts.length === 0
+            ? <><p className="mt-3 text-sm font-medium">No credit accounts yet</p><p className="mt-1 text-xs text-muted-foreground">Let trusted regulars play now and pay later.</p></>
+            : <><p className="mt-3 text-sm font-medium">{search.trim() ? <>No credit account for “{search.trim()}”</> : "Nothing here"}</p>
+              {filter !== "all" && <button type="button" className="mt-1 text-xs text-primary hover:underline" onClick={() => setFilter("all")}>Show all accounts</button>}</>}
+          <Button size="sm" className="mt-4 gap-1.5" onClick={() => openEditor(undefined, search.trim())}><Plus className="h-4 w-4" aria-hidden />{search.trim() ? `Give credit to “${search.trim()}”` : "Give credit"}</Button>
+        </div>}
+
+    <details className="group rounded-lg text-xs text-muted-foreground">
+      <summary className="flex cursor-pointer list-none items-center gap-1 hover:text-foreground"><ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden />How credit works</summary>
+      <ul className="mt-2 list-disc space-y-1 pl-6">
+        <li>Bookings can&apos;t go over a gamer&apos;s available credit, and a limit can&apos;t be set below what they owe.</li>
+        <li>“Due now” is the unpaid amount past its billing day plus grace days. Payments clear the oldest charges first.</li>
+        <li>Payments, adjustments and limit changes are saved with the staff member&apos;s name. ID and address need admin access.</li>
+      </ul>
+    </details>
+
+    {/* ---------- account sheet */}
+    <Sheet open={openAccount !== null} onOpenChange={(open) => { if (!open && !isSettling && !isAdjusting) setOpenUserId(null); }}>
+      <SheetContent className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:max-w-md">
+        {openAccount && <>
+          <SheetHeader className="space-y-0 border-b px-5 py-4 text-left">
+            <div className="flex items-center gap-3 pr-6">
+              <Avatar name={accountName(openAccount)} muted={!openAccount.is_active} />
+              <div className="min-w-0">
+                <SheetTitle className="truncate text-base">{accountName(openAccount)}</SheetTitle>
+                <SheetDescription className="truncate text-xs">{accountContact(openAccount) || "No contact"} · {openAccount.is_active ? "Active" : "Paused"} · Bills on day {openAccount.billing_cycle_day}</SheetDescription>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2 pt-4">
+              {[["Owes", openAccount.outstanding_amount, ""], ["Due now", openAccount.amount_due || 0, Number(openAccount.amount_due || 0) > 0 ? "text-amber-300" : ""], ["Left", available(openAccount), ""]].map(([label, value, cls]) =>
+                <div key={String(label)} className="rounded-lg bg-muted/30 px-3 py-2"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</p><p className={`mt-0.5 text-base font-semibold tabular-nums ${cls}`}>{money(Number(value))}</p></div>)}
+            </div>
+            <div className="flex items-center gap-2 pt-3 text-xs text-muted-foreground">
+              <span className="flex-1"><UsageBar account={openAccount} /></span>
+              <span className="tabular-nums">Limit {money(openAccount.credit_limit)}</span>
+              <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => openEditor(openAccount)}><Pencil className="h-3.5 w-3.5" aria-hidden />Edit</Button>
+            </div>
+          </SheetHeader>
+
+          <div className="space-y-5 px-5 py-4">
+            {sheetError && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{sheetError}</p>}
+
+            {/* collect */}
+            {Number(openAccount.outstanding_amount || 0) > 0
+              ? <section className="space-y-3 rounded-xl border bg-muted/10 p-4">
+                <p className="text-sm font-semibold">Collect payment</p>
+                <div className="relative">
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg text-muted-foreground">₹</span>
+                  <Input aria-label="Payment received" type="number" inputMode="decimal" min="0.01" max={openAccount.outstanding_amount} step="0.01"
+                    value={settleAmount} onChange={(e) => setSettleAmount(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void settleNow(openAccount); }}
+                    className="h-12 pl-8 text-lg font-semibold tabular-nums" />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {Number(openAccount.amount_due || 0) > 0 && Number(openAccount.amount_due) < Number(openAccount.outstanding_amount) &&
+                    <button type="button" onClick={() => setSettleAmount(String(Number(Number(openAccount.amount_due).toFixed(2))))} className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground">Due {money(openAccount.amount_due || 0)}</button>}
+                  <button type="button" onClick={() => setSettleAmount(String(Number(Number(openAccount.outstanding_amount).toFixed(2))))} className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground">Full {money(openAccount.outstanding_amount)}</button>
+                </div>
+                <Segmented label="Payment method" value={settleMode} options={PAY_METHODS} onChange={setSettleMode} />
+                <Button className="h-11 w-full" disabled={isSettling || !(collectValue > 0)} onClick={() => void settleNow(openAccount)}>
+                  {isSettling ? "Recording…" : collectValue > 0 ? `Collect ${money(collectValue)} by ${settleMode}` : "Enter amount"}
+                </Button>
+              </section>
+              : <p className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.07] px-4 py-3 text-sm text-emerald-300"><Check className="h-4 w-4" aria-hidden />Nothing owed. {money(available(openAccount))} credit available.</p>}
+
+            {/* adjust */}
+            <div>
+              <button type="button" onClick={() => setShowAdjust(!showAdjust)} className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
+                <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />Correct the balance<ChevronDown className={`h-3.5 w-3.5 transition-transform ${showAdjust ? "rotate-180" : ""}`} aria-hidden /></button>
+              {showAdjust && <div className="mt-3 space-y-3 rounded-lg border bg-muted/20 p-3">
+                <div className="grid grid-cols-[110px_1fr] gap-2">
+                  <Field label="Amount (₹)"><Input type="number" step="0.01" placeholder="+50 or -50" value={adjustAmount} onChange={(e) => setAdjustAmount(e.target.value)} className="h-9" /></Field>
+                  <Field label="Reason"><Input maxLength={200} placeholder="e.g. Wrong charge on 28 Nov" value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} className="h-9" /></Field>
+                </div>
+                <p className="text-[11px] text-muted-foreground">Plus adds to what they owe, minus reduces it. This is not a payment.</p>
+                <Button size="sm" variant="outline" disabled={isAdjusting || !adjustAmount || adjustReason.trim().length < 5} onClick={() => void adjustBalance(openAccount)}>{isAdjusting ? "Saving…" : "Save correction"}</Button>
+              </div>}
+            </div>
+
+            {/* history */}
+            <section>
+              <p className="mb-2 text-sm font-semibold">History</p>
+              {isLoadingStatement && !statementRows.length
+                ? <div className="space-y-2" role="status" aria-label="Loading transactions">{[0, 1, 2].map((i) => <div key={i} className="h-11 animate-pulse rounded-lg bg-muted/40" />)}</div>
+                : statementRows.length
+                  ? <ul className="divide-y rounded-lg border">{statementRows.map((r) => {
+                    const type = r.entry_type.replaceAll("_", " ");
+                    const isPayment = /settle|payment|repay/i.test(r.entry_type);
+                    return <li key={r.id} className="flex items-start gap-3 px-3 py-2.5 text-xs">
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-medium capitalize text-foreground">{type}{r.mode_of_payment ? ` · ${r.mode_of_payment}` : ""}</span>
+                        <span className="block truncate text-muted-foreground">{r.description || "—"}</span>
+                        <span className="block text-[11px] text-muted-foreground/80">{when(r.created_at || r.booked_date)}{r.staff_name || r.source_channel ? ` · ${r.staff_name || r.source_channel}` : ""}</span>
+                      </span>
+                      <span className={`shrink-0 font-semibold tabular-nums ${isPayment ? "text-emerald-300" : ""}`}>{isPayment ? "−" : ""}{money(Math.abs(r.amount))}</span>
+                    </li>;
+                  })}</ul>
+                  : <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">No transactions yet.</p>}
+            </section>
+          </div>
+        </>}
+      </SheetContent>
+    </Sheet>
+
+    {/* ---------- add / edit */}
+    <Dialog open={editorOpen} onOpenChange={(open) => { if (!isSavingAccount) setEditorOpen(open); }}>
+      <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{editingAccount ? "Edit credit" : "Give credit"}</DialogTitle>
+          <DialogDescription>{editingAccount ? `${accountName(editingAccount)} owes ${money(editingAccount.outstanding_amount)} now.` : "Pick the gamer and set how much they can play on credit."}</DialogDescription>
+        </DialogHeader>
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void saveAccount(); }}>
+          {/* who */}
+          {!chosenGamer
+            ? <div className="space-y-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                <Input autoFocus aria-label="Search existing gamers" value={pickSearch} onChange={(e) => setPickSearch(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (pickResults.length === 1) pickUser(pickResults[0]); } }}
+                  className="h-11 pl-9" autoComplete="off" placeholder="Search gamer name, mobile or email" />
+              </div>
+              {pickResults.length > 0 && <ul className="divide-y overflow-hidden rounded-lg border">{pickResults.map((u) => {
+                const has = accounts.find((a) => a.user_id === u.id);
+                return <li key={u.id}><button type="button" onClick={() => pickUser(u)} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted/40">
+                  <Avatar name={u.name || "?"} />
+                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{u.name}</span><span className="block truncate text-xs text-muted-foreground">{u.phone || u.email || "No contact"}</span></span>
+                  <span className="text-xs text-muted-foreground">{has ? `Has credit · ${money(has.credit_limit)}` : "Select"}</span>
+                </button></li>;
+              })}</ul>}
+              {pickSearch.trim().length >= 2 && pickResults.length === 0 && <p className="text-xs text-muted-foreground">No gamer found for “{pickSearch.trim()}”.</p>}
+              <Button type="button" variant="outline" className="w-full gap-1.5" onClick={startNewGamer}><Plus className="h-4 w-4" aria-hidden />{pickSearch.trim() && pickResults.length === 0 ? `Add “${pickSearch.trim()}” as new gamer` : "New gamer"}</Button>
+            </div>
+            : isCreatingUser
+              ? <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
+                <div className="flex items-center justify-between"><p className="text-xs font-semibold">New gamer</p>
+                  <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => { setIsCreatingUser(false); setForm(EMPTY_FORM); }}>Change</button></div>
+                <Field label="Player name"><Input autoFocus required maxLength={80} value={form.customer_name} onChange={(e) => setForm((p) => ({ ...p, customer_name: e.target.value }))} className="h-10" /></Field>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Mobile number"><Input inputMode="tel" maxLength={20} value={form.phone_number} onChange={(e) => setForm((p) => ({ ...p, phone_number: e.target.value }))} className="h-10" /></Field>
+                  <Field label="Email (optional)"><Input type="email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} className="h-10" /></Field>
+                </div>
+              </div>
+              : <div className="flex items-center gap-3 rounded-lg border bg-muted/20 px-3 py-2">
+                <Avatar name={form.customer_name || "?"} />
+                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{form.customer_name || `Gamer #${form.user_id}`}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{form.phone_number || form.email || "No contact"}</span></span>
+                {!lockedGamer && <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => { setForm(EMPTY_FORM); setIsCreatingUser(false); }}>Change</button>}
+              </div>}
+
+          {chosenGamer && <>
+            {/* how much */}
+            <Field label="Credit limit" hint={editingAccount && Number(editingAccount.outstanding_amount) > 0 ? `Must be at least ${money(editingAccount.outstanding_amount)} (what they owe).` : undefined}>
+              <div className="relative">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg text-muted-foreground">₹</span>
+                <Input autoFocus={!isCreatingUser} required type="number" inputMode="decimal" min={0} max={99999999} step="0.01" value={form.credit_limit}
+                  onChange={(e) => setForm((p) => ({ ...p, credit_limit: e.target.value }))} className="h-12 pl-8 text-lg font-semibold tabular-nums" />
+              </div>
+            </Field>
+            <div className="flex flex-wrap gap-1.5">{LIMIT_PRESETS.map((v) => <button key={v} type="button" onClick={() => setForm((p) => ({ ...p, credit_limit: String(v) }))}
+              className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${Number(form.credit_limit) === v ? "border-primary/40 bg-primary/15 text-foreground" : "text-muted-foreground hover:bg-muted/40 hover:text-foreground"}`}>{money(v)}</button>)}</div>
+
+            <label className="flex items-center justify-between rounded-lg border px-3 py-2.5 text-sm">
+              <span><span className="block font-medium">Allow credit bookings</span><span className="block text-xs text-muted-foreground">{form.is_active ? "Gamer can play on credit." : "Paused. Gamer must pay upfront."}</span></span>
+              <input type="checkbox" className="h-5 w-5 accent-[hsl(var(--primary))]" checked={form.is_active} onChange={(e) => setForm((p) => ({ ...p, is_active: e.target.checked }))} />
+            </label>
+
+            {/* everything else */}
+            <button type="button" onClick={() => setShowMore(!showMore)} className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showMore ? "rotate-180" : ""}`} aria-hidden />Billing day, contact and notes (optional)</button>
+            {showMore && <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Billing day" hint="Day of month, 1–28"><Input type="number" min={1} max={28} value={form.billing_cycle_day} onChange={(e) => setForm((p) => ({ ...p, billing_cycle_day: e.target.value }))} className="h-9" /></Field>
+                <Field label="Grace days" hint="Before it counts as due"><Input type="number" min={0} max={90} value={form.grace_days} onChange={(e) => setForm((p) => ({ ...p, grace_days: e.target.value }))} className="h-9" /></Field>
+              </div>
+              {!isCreatingUser && <div className="grid grid-cols-2 gap-3">
+                <Field label="Player name"><Input value={form.customer_name} onChange={(e) => setForm((p) => ({ ...p, customer_name: e.target.value }))} className="h-9" /></Field>
+                <Field label="Mobile number"><Input inputMode="tel" value={form.phone_number} onChange={(e) => setForm((p) => ({ ...p, phone_number: e.target.value }))} className="h-9" /></Field>
+              </div>}
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="WhatsApp"><Input inputMode="tel" value={form.whatsapp_number} onChange={(e) => setForm((p) => ({ ...p, whatsapp_number: e.target.value }))} className="h-9" /></Field>
+                {!isCreatingUser && <Field label="Email"><Input type="email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} className="h-9" /></Field>}
+              </div>
+              <Field label="Note for staff"><Input maxLength={500} value={form.notes} onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))} className="h-9" /></Field>
+              {can("staff.manage") && <>
+                <p className="pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">ID and address (admin)</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="ID type"><Input placeholder="Aadhaar, PAN…" value={form.id_proof_type} onChange={(e) => setForm((p) => ({ ...p, id_proof_type: e.target.value }))} className="h-9" /></Field>
+                  <Field label="ID number"><Input value={form.id_proof_number} onChange={(e) => setForm((p) => ({ ...p, id_proof_number: e.target.value }))} className="h-9" /></Field>
+                </div>
+                <Field label="Address"><Input value={form.address_line1} onChange={(e) => setForm((p) => ({ ...p, address_line1: e.target.value }))} className="h-9" /></Field>
+                <Field label="Address line 2"><Input value={form.address_line2} onChange={(e) => setForm((p) => ({ ...p, address_line2: e.target.value }))} className="h-9" /></Field>
+                <div className="grid grid-cols-3 gap-3">
+                  <Field label="City"><Input value={form.city} onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))} className="h-9" /></Field>
+                  <Field label="State"><Input value={form.state} onChange={(e) => setForm((p) => ({ ...p, state: e.target.value }))} className="h-9" /></Field>
+                  <Field label="PIN code"><Input value={form.pincode} onChange={(e) => setForm((p) => ({ ...p, pincode: e.target.value }))} className="h-9" /></Field>
+                </div>
+              </>}
+            </div>}
+
+            {limitChanged && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><AlertTriangle className="h-3.5 w-3.5 text-amber-400" aria-hidden />Limit {money(editingAccount!.credit_limit)} → <span className="font-semibold text-foreground">{money(Number(form.credit_limit || 0))}</span></p>}
+            {editorError && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{editorError}</p>}
+            <Button type="submit" className="h-11 w-full" disabled={isSavingAccount || !form.credit_limit}>
+              {isSavingAccount ? "Saving…" : editingAccount ? "Save changes" : isCreatingUser ? `Add gamer and give ${money(Number(form.credit_limit || 0))}` : `Give ${money(Number(form.credit_limit || 0))} credit`}
+            </Button>
+          </>}
+          {!chosenGamer && editorError && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{editorError}</p>}
+        </form>
+      </DialogContent>
+    </Dialog>
   </div>;
 }
