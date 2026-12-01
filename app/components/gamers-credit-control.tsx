@@ -591,11 +591,11 @@ export default function GamersCreditControl() {
           <Wallet className="mx-auto h-8 w-8 text-muted-foreground/60" aria-hidden />
           {accounts.length === 0
             ? <><p className="mt-3 text-sm font-medium">No credit accounts yet</p><p className="mt-1 text-xs text-muted-foreground">Let trusted regulars play now and pay later.</p></>
-            : <><p className="mt-3 text-sm font-medium">{search.trim() ? <>No credit account for “{search.trim()}”</> : filter === "owes" ? "Nobody owes money right now" : filter === "attention" ? "No gamers near their limit" : filter === "paused" ? "No paused accounts" : "Nothing here"}</p>
-              {filter !== "all" && !search.trim() && <p className="mt-1 text-xs text-muted-foreground">Try another filter or see every account.</p>}</>}
+            : <><p className="mt-3 text-sm font-medium">{search.trim() ? <>No credit account for “{search.trim()}”</> : filter === "owes" ? "Nobody owes money" : filter === "attention" ? "Nobody is near their limit" : filter === "paused" ? "No paused accounts" : "Nothing here"}</p>
+              {!search.trim() && filter !== "all" && <p className="mt-1 text-xs text-muted-foreground">All good. Nothing to do here.</p>}</>}
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-            {accounts.length > 0 && filter !== "all" && <Button size="sm" variant="outline" onClick={() => setFilter("all")}>Show all accounts</Button>}
-            <Button size="sm" className="gap-1.5" onClick={() => openEditor(undefined, search.trim())}><Plus className="h-4 w-4" aria-hidden />{search.trim() ? `Give credit to “${search.trim()}”` : "Give credit"}</Button>
+            {accounts.length > 0 && (filter !== "all" || search.trim()) && <Button size="sm" variant="outline" onClick={() => { setFilter("all"); setSearch(""); }}>Show all accounts</Button>}
+            {(accounts.length === 0 || search.trim()) && <Button size="sm" className="gap-1.5" onClick={() => openEditor(undefined, search.trim())}><Plus className="h-4 w-4" aria-hidden />{search.trim() ? `Give credit to “${search.trim()}”` : "Give credit"}</Button>}
           </div>
         </div>}
 
