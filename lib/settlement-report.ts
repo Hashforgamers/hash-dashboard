@@ -30,6 +30,7 @@ export interface ReportTransaction {
   slotTime: string;
   sourceChannel?: string;
   staffName?: string;
+  shiftStaff?: string | null;
   baseAmount?: number;
   mealsAmount?: number;
   controllerAmount?: number;
@@ -53,6 +54,17 @@ export interface ReportMeta {
   to: string;
   generatedAt?: Date;
   appFeePercentNote?: string;
+  /** Cash-drawer shifts in the period (GET /api/cafe/<id>/shifts?from&to). */
+  shifts?: ReportShift[];
+}
+
+export interface ReportShift {
+  actor_name: string; opened_at: string; closed_at: string | null; duration_minutes: number;
+  opening_cash: number; counted_cash: number | null; expected_cash: number | null; difference: number | null;
+  handover_from_name?: string | null; handover_to_name?: string | null; closed_by_name?: string | null;
+  opening_note?: string | null; closing_note?: string | null;
+  totals: { booking_cash: number; wallet_cash: number; cash_collected: number; cash_returned: number; expected_cash: number;
+    upi_collected: number; upi_returned: number; payments_count: number } | null;
 }
 
 const MONEY = '"₹"#,##0.00;[Red]-"₹"#,##0.00;"₹"0.00';
@@ -80,6 +92,7 @@ interface Row {
   status: string;
   type: string;
   staff: string;
+  shift: string;
   base: number;
   food: number;
   controller: number;
@@ -142,6 +155,7 @@ function toRow(t: ReportTransaction): Row {
     status: t.settlementStatus || "",
     type: t.label || t.bookingType || "",
     staff: t.staffName || "",
+    shift: t.shiftStaff ? `${t.shiftStaff}'s shift` : "",
     base: r2(Number(t.baseAmount || 0)),
     food: r2(Number(t.mealsAmount || 0)),
     controller: r2(Number(t.controllerAmount || 0)),
@@ -233,6 +247,7 @@ const TX_COLUMNS: Array<{ key: keyof Row | "net" | "gstTotal"; label: string; wi
   { key: "status", label: "Settlement status", width: 12 },
   { key: "type", label: "Type", width: 16 },
   { key: "staff", label: "Staff", width: 14 },
+  { key: "shift", label: "Shift", width: 16 },
   { key: "base", label: "Gaming", width: 11, money: true },
   { key: "food", label: "Food & extras", width: 11, money: true },
   { key: "controller", label: "Controller", width: 11, money: true },
@@ -787,6 +802,56 @@ function buildPayouts(ws: Worksheet, summary: SettlementSummary | null) {
   if (!summary?.payouts?.length) note(ws.getCell(2, 5), "No payouts from Hash in this period.");
 }
 
+const ist = (iso: string | null) => iso
+  ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })
+  : "Still open";
+
+function buildShifts(ws: Worksheet, shifts: ReportShift[]) {
+  const cols: Array<[string, number, boolean?]> = [
+    ["Staff", 16], ["Started (IST)", 20], ["Ended (IST)", 20], ["Hours", 7], ["Handed over by", 16],
+    ["Opening cash", 12, true], ["Cash from bookings", 12, true], ["Cash from wallet & food", 12, true], ["Cash returned", 11, true],
+    ["Expected cash", 12, true], ["Counted cash", 12, true], ["Difference", 11, true], ["UPI received", 12, true],
+    ["Payments", 9], ["Handed over to", 16], ["Closed by", 14], ["Note", 40],
+  ];
+  ws.columns = cols.map(([, width]) => ({ width }));
+  header(ws, 1, cols.map(([label]) => label));
+  ws.getRow(1).height = 32;
+  const sorted = [...shifts].sort((a, b) => a.opened_at.localeCompare(b.opened_at));
+  sorted.forEach((s, i) => {
+    const r = i + 2;
+    const t = s.totals;
+    const values: any[] = [
+      s.actor_name, ist(s.opened_at), s.closed_at ? ist(s.closed_at) : "Still open", r2(s.duration_minutes / 60), s.handover_from_name || "",
+      s.opening_cash / 100, (t?.booking_cash || 0) / 100, (t?.wallet_cash || 0) / 100, (t?.cash_returned || 0) / 100,
+      (t?.expected_cash ?? s.expected_cash ?? 0) / 100, s.closed_at && s.counted_cash != null ? s.counted_cash / 100 : null, null,
+      ((t?.upi_collected || 0) - (t?.upi_returned || 0)) / 100, t?.payments_count ?? 0, s.handover_to_name || "",
+      s.closed_by_name && s.closed_by_name !== s.actor_name ? s.closed_by_name : "", [s.opening_note, s.closing_note].filter(Boolean).join(" / "),
+    ];
+    values.forEach((v, ci) => {
+      const cell = ws.getCell(r, ci + 1);
+      if (ci === 11) {
+        if (s.closed_at && s.counted_cash != null) f(cell, `K${r}-J${r}`, r2((s.difference || 0) / 100));
+      } else cell.value = v;
+      if (cols[ci][2]) money(cell);
+    });
+  });
+  const last = sorted.length + 1;
+  if (!sorted.length) { note(ws.getCell(2, 1), "No shifts in this period."); return; }
+  const t = last + 1;
+  ws.getCell(t, 1).value = "TOTAL";
+  [7, 8, 9, 12, 13].forEach((ci) => {
+    const col = String.fromCharCode(64 + ci);
+    let sum = 0;
+    for (let r = 2; r <= last; r++) {
+      const v: any = ws.getCell(r, ci).value;
+      sum += Number(v && typeof v === "object" ? v.result : v) || 0;
+    }
+    f(ws.getCell(t, ci), `SUM(${col}2:${col}${last})`, r2(sum));
+  });
+  totalRow(ws, t, cols.length);
+  ws.views = [{ state: "frozen", ySplit: 1, xSplit: 1 }];
+}
+
 function buildReadMe(ws: Worksheet) {
   ws.columns = [{ width: 28 }, { width: 100 }];
   title(ws, "How to read this report");
@@ -799,6 +864,7 @@ function buildReadMe(ws: Worksheet) {
     ["Trial balance", "Totals per account from the Ledger. Debits equal credits."],
     ["Transactions", "Every transaction in the period with all its amounts. All totals in this file are formulas over this sheet."],
     ["Payouts", "Transfers Hash has sent you, with UTR numbers."],
+    ["Shifts & cash drawer", "Each staff shift: opening cash, cash and UPI taken, expected vs counted cash, the difference and who handed over to whom."],
     ["", ""],
     ["Collected by Hash", "Online payments in the Hash app, Hash wallet and passes bought on Hash. Hash holds this money and pays it to you."],
     ["Collected by cafe", "Cash, UPI and card at your desk, pay at cafe, monthly credit and cafe wallet. This money is already with you."],
@@ -836,6 +902,7 @@ export async function buildSettlementWorkbook(
   const tbWs = wb.addWorksheet("Trial balance");
   const txWs = wb.addWorksheet("Transactions");
   const payoutWs = wb.addWorksheet("Payouts");
+  const shiftWs = wb.addWorksheet("Shifts & cash drawer");
   const readWs = wb.addWorksheet("How to read");
 
   const last = buildTransactions(txWs, rows);
@@ -854,6 +921,7 @@ export async function buildSettlementWorkbook(
   buildDaily(dailyWs, summary);
   buildHashStatement(hashWs, entries);
   buildPayouts(payoutWs, summary);
+  buildShifts(shiftWs, meta.shifts || []);
   buildReadMe(readWs);
   // Print each sheet one page wide, landscape.
   wb.eachSheet((ws) => {
