@@ -17,7 +17,7 @@ export function ShiftGate({current, staffName, canSkip, onSkip}: {current: Curre
   const {start} = useShift();
   const other = current.shift && !current.mine ? current.shift : null;
   const handover = current.last_closed;
-  const suggested = other ? other.totals?.expected_cash ?? null : handover?.counted_cash ?? null;
+  const suggested = other ? other.totals?.expected_cash ?? null : (handover ? handover.left_in_drawer ?? handover.counted_cash ?? null : null);
   const [cash, setCash] = useState(suggested === null ? '' : fromPaise(suggested));
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -26,7 +26,7 @@ export function ShiftGate({current, staffName, canSkip, onSkip}: {current: Curre
   useEffect(() => { const t = setTimeout(() => input.current?.select(), 60); return () => clearTimeout(t); }, [other?.id]);
 
   const amount = toPaise(cash);
-  const reference = other ? other.totals?.expected_cash ?? null : handover?.counted_cash ?? null;
+  const reference = other ? other.totals?.expected_cash ?? null : (handover ? handover.left_in_drawer ?? handover.counted_cash ?? null : null);
   const difference = amount === null || reference === null ? null : amount - reference;
   const needsNote = !!other && !!difference;
   const ready = amount !== null && !busy && (!needsNote || note.trim().length >= 3);
@@ -77,7 +77,7 @@ export function ShiftGate({current, staffName, canSkip, onSkip}: {current: Curre
           <ShiftAvatar name={handover.actor_name} />
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">Handed over by {handover.actor_name}</p>
-            <p className="text-xs text-muted-foreground">Closed at {istTime(handover.closed_at)} · counted {rupees(handover.counted_cash ?? 0)}</p>
+            <p className="text-xs text-muted-foreground">Closed at {istTime(handover.closed_at)} · counted {rupees(handover.counted_cash ?? 0)}{handover.cash_to_owner ? ` · ${rupees(handover.cash_to_owner)} to owner · left ${rupees(handover.left_in_drawer ?? 0)}` : ""}</p>
             {handover.closing_note && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">“{handover.closing_note}”</p>}
           </div>
         </div> : <div className="flex items-center gap-3 rounded-xl border border-dashed p-3 text-sm text-muted-foreground">
@@ -89,7 +89,7 @@ export function ShiftGate({current, staffName, canSkip, onSkip}: {current: Curre
           hint={other ? undefined : 'Notes and coins only. UPI is tracked automatically.'} />
 
         {difference !== null && reference !== null && cash !== '' && <div className="flex items-center justify-between gap-2">
-          <span className="text-xs text-muted-foreground">{other ? 'Against expected' : `Against ${handover?.actor_name}'s count`}</span>
+          <span className="text-xs text-muted-foreground">{other ? 'Against expected' : `Against what ${handover?.actor_name} left`}</span>
           <DifferenceBadge difference={difference} />
         </div>}
 

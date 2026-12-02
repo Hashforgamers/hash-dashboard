@@ -47,14 +47,15 @@ export default function ShiftReport({vendorId}: {vendorId: number}) {
     if (!rows?.length) return;
     const header = ['Staff', 'Started (IST)', 'Ended (IST)', 'Duration', 'Handed over by', 'Opening cash INR', 'Opening vs last count INR',
       'Cash from bookings INR', 'Cash from wallet & food INR', 'Cash returned INR', 'Expected cash INR', 'Counted cash INR', 'Difference INR',
-      'UPI received INR', 'Payments', 'Sessions started', 'Handed over to', 'Closed by', 'Note'];
+      'Cash to owner INR', 'Left in drawer INR', 'UPI received INR', 'Payments', 'Sessions started', 'Handed over to', 'Closed by', 'Note'];
     const body = rows.map(r => [r.actor_name, istDateTime(r.opened_at), r.closed_at ? istDateTime(r.closed_at) : 'Open',
       duration(r.closed_at ? r.duration_minutes : minutesSince(r.opened_at)), r.handover_from_name || '', inr(r.opening_cash), inr(r.opening_difference),
       inr(r.totals?.booking_cash), inr(r.totals?.wallet_cash), inr(r.totals?.cash_returned), inr(r.totals?.expected_cash ?? r.expected_cash),
-      r.closed_at ? inr(r.counted_cash) : '', r.closed_at ? inr(r.difference) : '', inr((r.totals?.upi_collected || 0) - (r.totals?.upi_returned || 0)),
+      r.closed_at ? inr(r.counted_cash) : '', r.closed_at ? inr(r.difference) : '',
+      inr((r.totals?.cash_to_owner_during || 0) + (r.cash_to_owner || 0)), r.closed_at ? inr(r.left_in_drawer ?? r.counted_cash) : '', inr((r.totals?.upi_collected || 0) - (r.totals?.upi_returned || 0)),
       r.totals?.payments_count ?? '', r.totals?.sessions_started ?? '', r.handover_to_name || '', r.closed_by_name && r.closed_by_name !== r.actor_name ? r.closed_by_name : '',
       [r.opening_note, r.closing_note].filter(Boolean).join(' / ')]);
-    const totals = ['', '', '', '', '', '', '', '', '', '', '', 'Total difference', inr(summary.difference), inr(summary.upi)];
+    const totals = ['', '', '', '', '', '', '', '', '', '', '', 'Total difference', inr(summary.difference), '', '', inr(summary.upi)];
     const csv = [[`Shift & cash drawer report ${from} to ${to}`], [], header, ...body, [], totals].map(line => line.map(csvCell).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));
     const a = document.createElement('a'); a.href = url; a.download = `shift_report_${from}_to_${to}.csv`; a.click(); URL.revokeObjectURL(url);
@@ -83,7 +84,7 @@ export default function ShiftReport({vendorId}: {vendorId: number}) {
     {error && <p role="alert" className="rounded border border-amber-500/40 p-3 text-sm">{error}</p>}
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
-        <thead className="border-b text-xs text-muted-foreground"><tr>{['Staff', 'Time', 'Opening', 'Cash in / out', 'Expected', 'Counted', 'UPI', 'Handover'].map(h => <th key={h} className="whitespace-nowrap px-3 py-2 font-medium">{h}</th>)}</tr></thead>
+        <thead className="border-b text-xs text-muted-foreground"><tr>{['Staff', 'Time', 'Opening', 'Cash in / out', 'Expected', 'Counted', 'To owner', 'UPI', 'Handover'].map(h => <th key={h} className="whitespace-nowrap px-3 py-2 font-medium">{h}</th>)}</tr></thead>
         <tbody>
           {rows?.map(r => <tr key={r.id} className="border-b align-top">
             <td className="px-3 py-3"><p className="font-medium">{r.actor_name}</p>{!r.closed_at && <span className="mt-1 inline-flex rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">On shift</span>}</td>
@@ -92,11 +93,12 @@ export default function ShiftReport({vendorId}: {vendorId: number}) {
             <td className="whitespace-nowrap px-3 py-3 text-xs tabular-nums"><p>+ {rupees(r.totals?.cash_collected || 0)}</p>{!!r.totals?.cash_returned && <p className="text-muted-foreground">− {rupees(r.totals.cash_returned)}</p>}<p className="text-muted-foreground">{r.totals?.payments_count ?? 0} payments</p></td>
             <td className="px-3 py-3 tabular-nums">{rupees(r.totals?.expected_cash ?? r.expected_cash ?? 0)}</td>
             <td className="px-3 py-3">{r.closed_at ? <><p className="tabular-nums">{rupees(r.counted_cash ?? 0)}</p><div className="mt-1"><DifferenceBadge difference={r.difference} /></div></> : <span className="text-xs text-muted-foreground">—</span>}</td>
+            <td className="px-3 py-3 text-xs tabular-nums">{(() => { const given = (r.totals?.cash_to_owner_during || 0) + (r.cash_to_owner || 0); return given ? <><p className="text-sm">{rupees(given)}</p>{r.closed_at && <p className="text-muted-foreground">left {rupees(r.left_in_drawer ?? r.counted_cash ?? 0)}</p>}</> : <span className="text-muted-foreground">—</span>; })()}</td>
             <td className="px-3 py-3 tabular-nums">{rupees((r.totals?.upi_collected || 0) - (r.totals?.upi_returned || 0))}</td>
             <td className="max-w-56 px-3 py-3 text-xs"><p>{r.handover_from_name ? `From ${r.handover_from_name}` : 'Fresh start'}{r.handover_to_name ? ` → to ${r.handover_to_name}` : ''}</p>{r.closed_by_name && r.closed_by_name !== r.actor_name && <p className="text-muted-foreground">Closed by {r.closed_by_name}</p>}{r.closing_note && <p className="mt-1 text-muted-foreground">“{r.closing_note}”</p>}</td>
           </tr>)}
-          {rows && !rows.length && <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">No shifts in this date range.</td></tr>}
-          {!rows && loading && <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">Loading shifts…</td></tr>}
+          {rows && !rows.length && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">No shifts in this date range.</td></tr>}
+          {!rows && loading && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">Loading shifts…</td></tr>}
         </tbody>
       </table>
     </div>

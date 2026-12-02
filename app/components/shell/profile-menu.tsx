@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { KeyRound, LogOut, Settings, Wallet } from "lucide-react"
+import { HandCoins, KeyRound, LogOut, Settings, Wallet } from "lucide-react"
 import { toast } from "sonner"
 import { useAccess } from "@/app/context/AccessContext"
 import { Button } from "@/components/ui/button"
@@ -84,9 +84,14 @@ export function ProfileMenu() {
             </DropdownMenuItem>
           )}
           {shift.enabled && (shift.onShift ? (
-            <DropdownMenuItem onSelect={() => shift.openEnd()}>
-              <Wallet className="mr-2 h-4 w-4" />End shift & count cash
-            </DropdownMenuItem>
+            <>
+              <DropdownMenuItem onSelect={() => shift.openCashDrop()}>
+                <HandCoins className="mr-2 h-4 w-4" />Hand cash to owner
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => shift.openEnd()}>
+                <Wallet className="mr-2 h-4 w-4" />End shift & count cash
+              </DropdownMenuItem>
+            </>
           ) : (
             <DropdownMenuItem onSelect={() => shift.openStart()}>
               <Wallet className="mr-2 h-4 w-4" />Start shift
