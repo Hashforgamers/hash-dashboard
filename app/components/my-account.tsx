@@ -1,4 +1,5 @@
 "use client";
+import { SubscriptionManager } from "@/app/components/subscription-manager"
 import { toast } from "sonner";
 import WhatsAppSettings from "./whatsapp-settings";
 import OwnerSecuritySettings from "./owner-security-settings";
@@ -660,7 +661,7 @@ useEffect(() => {
   } else if (page === "Payment Methods") {
     fetchPaymentMethods();
   } else if (page === "Subscription Details") {
-    fetchSubscriptionHistory();
+    // SubscriptionManager loads its own data.
 
   }
 }, [page, vendorId, payoutPage]);
@@ -3321,69 +3322,14 @@ const ToggleSwitch = ({
     <CardHeader className="pb-4">
       <CardTitle className="account-section-title flex items-center gap-2">
         <Wallet className="icon-lg text-muted-foreground" />
-        Subscription Details
+        Subscription
       </CardTitle>
       <CardDescription className="account-description">
-        Plan, PC licences and invoices.
+        Your plan, automatic monthly renewals, PC licences and invoices.
       </CardDescription>
     </CardHeader>
     <CardContent>
-      <Button asChild className="mb-4"><Link href="/subscription">Manage subscription</Link></Button>
-      {loadingSubscriptionHistory ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading subscriptions…
-        </div>
-      ) : subscriptionHistory.length ? (
-        <div className="dashboard-table-shell">
-          <div className="dashboard-table-wrap">
-            <table className="dashboard-table min-w-[880px] max-md:min-w-[720px]">
-              <thead>
-                <tr className="table-header">
-                  <th className="table-cell table-header-text text-left">Plan</th>
-                  <th className="table-cell table-header-text text-left">Status</th>
-                  <th className="table-cell table-header-text text-left">Period</th>
-                  <th className="table-cell table-header-text text-left">Amount</th>
-                  <th className="table-cell table-header-text text-left">Invoice</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {subscriptionHistory.map((item: any) => (
-                  <tr key={item.id} className="table-row">
-                    <td className="table-cell table-cell-text">
-                      <div className="font-medium">{item.package?.name || "-"}</div>
-                      <div className="text-xs text-muted-foreground">{item.package?.code || "-"}</div>
-                    </td>
-                    <td className="table-cell table-cell-text">{item.status || "-"}</td>
-                    <td className="table-cell table-cell-text">
-                      {item.period_start ? new Date(item.period_start).toLocaleDateString("en-IN") : "-"}
-                      {" to "}
-                      {item.period_end ? new Date(item.period_end).toLocaleDateString("en-IN") : "-"}
-                    </td>
-                    <td className="table-cell table-cell-text">₹{Number(item.amount_paid || 0).toFixed(2)}</td>
-                    <td className="table-cell table-cell-text">
-                      {item.invoice_url ? (
-                        <a
-                          href={`${DASHBOARD_URL}${item.invoice_url}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 rounded-md border border-primary/40 px-2 py-1 text-xs text-primary hover:bg-primary/10"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                          {item.invoice_number || "Invoice"}
-                        </a>
-                      ) : (
-                        "-"
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : (
-        <p className="text-sm text-muted-foreground">No payment history yet.</p>
-      )}
+      <SubscriptionManager embedded />
     </CardContent>
   </Card>
 )}
