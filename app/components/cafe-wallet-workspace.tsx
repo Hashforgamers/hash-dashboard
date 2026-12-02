@@ -2,18 +2,18 @@
 import {useEffect, useRef, useState} from 'react';
 import {useSocket} from '@/app/context/SocketContext';
 import {useAccess} from '@/app/context/AccessContext';
-import {cafeCall, rupees, paise, CafePolicy, LedgerEntry, Shift} from '@/lib/cafe-api';
+import {cafeCall, rupees, paise, CafePolicy, LedgerEntry} from '@/lib/cafe-api';
+import {useShift} from '@/app/context/ShiftContext';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
-import {Dialog, DialogContent, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import SessionExtensionSettings from './session-extension-settings';
 import {DeskGamerSearch, ManagedGamerBar, DeskGamer} from './cafe-managed-accounts';
 import {activityLabel, activityDetails, downloadActivityCsv} from '@/lib/cafe-activity';
 
-export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedded?: boolean; view?: "wallet"|"settings"|"activity"|"shift"}) {
+export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedded?: boolean; view?: "wallet"|"settings"|"activity"}) {
   const {selectedCafeId, activeStaff, can} = useAccess();
   const {socket}=useSocket();
-  const [showShift,setShowShift] = useState(false);
+  const shift = useShift();
   const [selectedGamer,setSelectedGamer] = useState<DeskGamer|null>(null);
   const [activitySearch,setActivitySearch] = useState('');
   const [activityStaff,setActivityStaff] = useState('');
@@ -26,17 +26,12 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
   const activityRequest = useRef(0);
   const [activityLoading,setActivityLoading] = useState(false);
   const [policy,setPolicy] = useState<CafePolicy|null>(null);
-  const [shifts,setShifts] = useState<Shift[]>([]);
   const [userId,setUserId] = useState('');
   const [loadedUser,setLoadedUser] = useState('');
   const [wallet,setWallet] = useState<{balance:number; reserved:number; credit_due_paise?:number;net_balance_paise?:number;ledger:LedgerEntry[]}|null>(null);
   const [amount,setAmount] = useState('');
   const [paymentReceived,setPaymentReceived] = useState(false);
   const [method,setMethod] = useState('cash');
-  const [openingCash,setOpeningCash] = useState('0');
-  const [closingCash,setClosingCash] = useState('');
-  const cash = shifts.find(s=>!s.closed_at) ? closingCash : openingCash;
-  const setCash = shifts.find(s=>!s.closed_at) ? setClosingCash : setOpeningCash;
   const [adjustment,setAdjustment] = useState('');
   const [adjustKey,setAdjustKey] = useState('');
   const [reason,setReason] = useState('');
@@ -51,23 +46,22 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
   const [idem,setIdem] = useState('');
   const [orders,setOrders] = useState<{id:string;user_id:number;collector:string;state:string;amount:number;items:{name:string;quantity:number}[]}[]>([]);
   const prefix = `/${selectedCafeId}`;
-  const openShift = shifts.find(s=>!s.closed_at);
+  // Desk money goes into the cafe's open cash-drawer shift (started on login / from the top bar).
+  const openShift = shift.openShift;
   async function refresh() {
     if(contextRef.current !== currentContext) return;
-    const [p,s,o,a] = await Promise.allSettled([
+    const [p,o,a] = await Promise.allSettled([
       view!=='activity' ? cafeCall<CafePolicy>(`${prefix}/policy`) : Promise.resolve(null),
-      view!=='settings' && can('wallet.topup') ? cafeCall<Shift[]>(`${prefix}/shifts`) : Promise.resolve([]),
       view==='wallet' && can('store.manage') ? cafeCall<typeof orders>(`${prefix}/food/orders`) : Promise.resolve([]),
       Promise.resolve([]),
     ]);
     if(contextRef.current !== currentContext) return;
     if(p.status==='rejected') throw p.reason;
-    if(s.status==='rejected') throw s.reason;
-    setPolicy(p.value ? {...p.value, food_collection: p.value.food_collection || 'cafe'} : p.value); setShifts(s.value);
+    setPolicy(p.value ? {...p.value, food_collection: p.value.food_collection || 'cafe'} : p.value);
     if(p.value) {const methods=p.value.desk_methods;setMethod(current=>methods.includes(current)?current:(methods[0]||''));}
     if(o.status==='fulfilled') setOrders(o.value);
     if(view==='activity') await loadActivity();
-    if([o,a].some(result=>result.status==='rejected')) throw new Error('Wallet and shifts loaded; some activity is unavailable.');
+    if([o,a].some(result=>result.status==='rejected')) throw new Error('Wallet loaded; some activity is unavailable.');
   }
   async function action(fn:()=>Promise<void>) {
     if(actionLock.current) return;
@@ -77,14 +71,13 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
     finally { actionLock.current = false; setBusy(false); }
   }
   useEffect(()=>{
-    setWallet(null); setLoadedUser(''); setUserId(''); setSelectedGamer(null); setShifts([]); setPolicy(null);
+    setWallet(null); setLoadedUser(''); setUserId(''); setSelectedGamer(null); setPolicy(null);
     setOrders([]); setAudit([]); setActivityMeta({total:0,staff:[],actions:[]}); setActivityStaff(''); setActivityType(''); setActivityPage(1); setIdem(''); setAdjustKey('');
-    setAmount(''); setPaymentReceived(false); setAdjustment(''); setReason(''); setClosingCash(''); setOpeningCash('0'); setMessage('');
+    setAmount(''); setPaymentReceived(false); setAdjustment(''); setReason(''); setMessage('');
     if(selectedCafeId && activeStaff) void refresh().catch(e=>{
       if(contextRef.current===currentContext) setMessage(e instanceof Error?e.message:'Unable to load cafe data');
     });
   },[selectedCafeId,activeStaff?.id,view]);
-  useEffect(()=>{setClosingCash('');},[openShift?.id]);
   function selectGamer(gamer:DeskGamer) {
     void action(async()=>{await loadWallet(String(gamer.id));if(contextRef.current===currentContext){setSelectedGamer(gamer);setAmount('');setPaymentReceived(false);setReason('');setAdjustment('');}});
   }
@@ -139,21 +132,11 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
   const filteredAudit=audit;
   const activityPages=Math.max(1,Math.ceil(activityMeta.total/activitySize));
 
-  return <section aria-label="Cafe wallet and shifts" className={`cafe-wallet-workspace mx-auto w-full space-y-3 ${view==='wallet' ? "rounded-lg border bg-card p-4" : "p-3"} ${embedded ? "" : "max-w-6xl"}`}>
-    <header className="flex flex-wrap items-center justify-between gap-2 border-b pb-3"><div><h2 className="text-sm font-semibold">{view==="settings"?"Cafe wallet payment settings":view==="activity"?"Staff activity":view==="shift"?"Manage shift":"Add money to wallet"}</h2>{view==='wallet'&&<p className="mt-0.5 text-xs text-muted-foreground">Find a gamer and record their payment.</p>}</div><div className="flex items-center gap-3"><span className="text-xs text-muted-foreground">{activeStaff?.name || 'Staff'}</span>{view==='wallet'&&<Button size="sm" variant="outline" onClick={()=>setShowShift(true)}>{openShift?'End shift':'Start shift'}</Button>}</div></header>
+  return <section aria-label="Cafe wallet" className={`cafe-wallet-workspace mx-auto w-full space-y-3 ${view==='wallet' ? "rounded-lg border bg-card p-4" : "p-3"} ${embedded ? "" : "max-w-6xl"}`}>
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b pb-3"><div><h2 className="text-sm font-semibold">{view==="settings"?"Cafe wallet payment settings":view==="activity"?"Staff activity":"Add money to wallet"}</h2>{view==='wallet'&&<p className="mt-0.5 text-xs text-muted-foreground">Find a gamer and record their payment.</p>}</div><span className="text-xs text-muted-foreground">{activeStaff?.name || 'Staff'}</span></header>
     {message && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm"><span>{message}</span><Button variant="ghost" disabled={busy} onClick={()=>action(async()=>{await refresh();if(loadedUser)await loadWallet(loadedUser);})}>Refresh</Button></div>}
     {!selectedCafeId ? <p>Select a cafe first.</p> : <fieldset disabled={busy} className="min-w-0 space-y-3">
     <div className="space-y-3">
-    {view==='shift' && (
-    <section className="space-y-3 rounded-lg border bg-card p-3"><div className="flex items-center justify-between"><h2 className="text-sm font-semibold">Your shift</h2><span className={`rounded-md px-2 py-1 text-xs ${openShift ? "bg-emerald-500/10 text-emerald-300" : "bg-muted text-muted-foreground"}`}>{openShift?"Open":"Closed"}</span></div>
-      <p className="text-xs text-muted-foreground">{openShift ? `Opening cash ${rupees(openShift.opening_cash)}` : 'Open a shift to collect payments.'}</p>
-      {openShift?.expected_cash != null && <p className="text-sm">Expected cash <strong className="tabular-nums">{rupees(openShift.expected_cash)}</strong></p>}
-      <label className="block text-xs font-medium">{openShift?'Cash counted at shift end (₹)':'Cash in drawer at shift start (₹)'}<Input type="number" min="0" step="0.01" placeholder={openShift ? "Enter actual cash counted" : "0.00"} value={cash} onChange={e=>setCash(e.target.value)}/></label>
-      <Button disabled={busy || !policy || !cash || !can('wallet.topup')} onClick={()=>action(async()=>{
-        await cafeCall(openShift?`${prefix}/shifts/${openShift.id}/close`:`${prefix}/shifts/open`, openShift?{counted_cash:paise(cash)}:{opening_cash:paise(cash)}); setClosingCash(''); await syncAfterWrite(openShift?'Shift closed.':'Shift opened.');
-      })}>{openShift?'End shift & check cash':'Start shift'}</Button>
-
-    </section>)}
     {view==='wallet' && <section className="space-y-4"><div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]"><div className="min-w-0 space-y-3">
       {!selectedGamer ? <DeskGamerSearch key={currentContext} cafeId={selectedCafeId!} disabled={busy} canManage={can('wallet.topup')||can('account.manage')} onSelect={selectGamer} /> :
         <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
@@ -177,7 +160,7 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
           {wallet && wallet.reserved>0&&<div className="flex justify-between text-xs"><span className="text-muted-foreground">Held for gaming</span><span className="tabular-nums">{rupees(wallet.reserved)}</span></div>}
           <div className="flex justify-between border-t pt-2 text-sm font-semibold"><span>Balance after top-up</span><span className="tabular-nums">{wallet ? rupees((wallet.net_balance_paise??wallet.balance)+(Number.isFinite(Number(amount))&&Number(amount)>0?Math.round(Number(amount)*100):0)) : '—'}</span></div>
           <p className="text-xs text-muted-foreground">Usable at this cafe only.</p>
-          {!openShift ? <Button size="sm" variant="outline" disabled={!policy} onClick={()=>setShowShift(true)}>Start shift to accept payment</Button> : <label className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={paymentReceived} onChange={e=>setPaymentReceived(e.target.checked)}/>{method==='cash'?'Cash received from gamer':'UPI payment verified in cafe account'}</label>}
+          {!openShift ? <div className="space-y-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs"><p>Cash and UPI are recorded against a shift. Start one with an opening cash count.</p><Button size="sm" variant="outline" onClick={shift.openStart}>Start shift</Button></div> : <label className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={paymentReceived} onChange={e=>setPaymentReceived(e.target.checked)}/>{method==='cash'?'Cash received from gamer':'UPI payment verified in cafe account'}</label>}
           <Button className="w-full" disabled={busy || !openShift || !paymentReceived || !policy?.desk_methods.includes(method) || !/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount)<=0 || !can('wallet.topup')} onClick={()=>action(async()=>{
             if(!wallet || !selectedGamer) return;
             const requestKey=idem||crypto.randomUUID();setIdem(requestKey);
@@ -223,10 +206,8 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
       <div className="overflow-auto"><table className="w-full text-left text-xs [&_th]:bg-muted/40 [&_td]:px-2 [&_td]:py-2 [&_td]:align-top"><thead><tr>{['Date & time (IST)','Staff member','Activity','Gamer ID','Details'].map(label=><th className="p-2 whitespace-nowrap" key={label}>{label}</th>)}</tr></thead><tbody>{filteredAudit.map(row=><tr className="border-t" key={row.id}><td className="whitespace-nowrap">{new Date(row.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td><td>{row.actor_name}</td><td>{activityLabel(row.action)}</td><td>{String((row.details as any)?.user_id||'—')}</td><td className="min-w-48">{activityDetails(row.details)}</td></tr>)}</tbody></table></div>
       {!activityLoading&&!filteredAudit.length&&<div className="rounded-lg border border-dashed py-10 text-center"><p className="text-sm font-medium">No activity found</p><p className="mt-1 text-xs text-muted-foreground">Try changing your filters or date range.</p></div>}
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t pt-3"><span className="text-xs text-muted-foreground">{activityMeta.total?`${(activityPage-1)*activitySize+1}–${Math.min(activityPage*activitySize,activityMeta.total)} of ${activityMeta.total}`:'0 records'}</span><div className="flex flex-wrap items-center gap-2"><label className="flex items-center gap-2 text-xs">Rows<select aria-label="Rows per page" value={activitySize} onChange={e=>setActivitySize(Number(e.target.value))}>{[10,25,50].map(size=><option key={size}>{size}</option>)}</select></label><Button size="sm" variant="outline" disabled={activityLoading||activityPage<=1} onClick={()=>setActivityPage(p=>p-1)}>Previous</Button><span className="text-xs">Page {activityPage} of {activityPages}</span><Button size="sm" variant="outline" disabled={activityLoading||activityPage>=activityPages} onClick={()=>setActivityPage(p=>p+1)}>Next</Button></div></footer>
-      {shifts.length>0&&<><h3 className="text-sm font-semibold">Your shift history</h3><div className="overflow-auto"><table className="w-full text-left text-xs [&_th]:bg-muted/40 [&_td]:px-2 [&_td]:py-2 [&_td]:align-top"><thead><tr>{['Shift ended','Staff member','Starting cash','Expected cash','Counted cash','Difference','UPI received'].map(label=><th key={label} className="p-2 whitespace-nowrap">{label}</th>)}</tr></thead><tbody>{shifts.filter(shift=>shift.closed_at).map(shift=><tr className="border-t" key={shift.id}><td>{new Date(shift.closed_at!).toLocaleString()}</td><td>{shift.actor_name}</td><td>{rupees(shift.opening_cash)}</td><td>{rupees(shift.expected_cash??0)}</td><td>{rupees(shift.counted_cash??0)}</td><td>{rupees((shift.counted_cash??0)-(shift.expected_cash??0))}</td><td>{rupees(shift.upi_receipts??0)}</td></tr>)}</tbody></table></div></>}
     </section>}
 
     </fieldset>}
-    {view==='wallet'&&<Dialog open={showShift} onOpenChange={setShowShift}><DialogContent className="max-w-lg max-h-[85dvh] overflow-y-auto p-0"><DialogHeader className="sr-only"><DialogTitle>Manage your shift</DialogTitle></DialogHeader>{showShift&&<CafeWalletWorkspace embedded view="shift" />}</DialogContent></Dialog>}
   </section>;
 }

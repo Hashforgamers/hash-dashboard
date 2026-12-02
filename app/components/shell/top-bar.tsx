@@ -7,6 +7,7 @@ import { BookingShortcuts } from "../booking-shortcuts"
 import { NotificationButton } from "../NotificationButton"
 import { CafePicker } from "./cafe-picker"
 import { ProfileMenu } from "./profile-menu"
+import { ShiftChip } from "../shift/shift-chip"
 
 interface TopBarProps {
   vendorId: number | null
@@ -76,6 +77,7 @@ export function TopBar({ vendorId, dateText, timeText, isConnected, isRefreshing
           </TooltipTrigger>
           <TooltipContent side="bottom">{isRefreshing ? "Syncing…" : "Refresh"}</TooltipContent>
         </Tooltip>
+        <ShiftChip />
         <span className="shell-topbar-divider shell-hide-xs mx-0.5" aria-hidden="true" />
         <ProfileMenu />
       </div>

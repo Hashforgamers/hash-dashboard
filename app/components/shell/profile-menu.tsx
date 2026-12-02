@@ -1,8 +1,8 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { KeyRound, LogOut, Settings } from "lucide-react"
+import { KeyRound, LogOut, Settings, Wallet } from "lucide-react"
 import { toast } from "sonner"
 import { useAccess } from "@/app/context/AccessContext"
 import { Button } from "@/components/ui/button"
@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { PrivatePin } from "../private-pin"
 import { logoutStaff } from "../log-out"
+import { useShift, SWITCH_USER_EVENT } from "@/app/context/ShiftContext"
 
 const roleLabel = (role?: string) => role === "owner" ? "Owner" : role === "manager" ? "Manager" : role ? "Staff" : ""
 
@@ -25,6 +26,13 @@ export function ProfileMenu() {
   const { activeStaff, setActiveByPin, can } = useAccess()
   const [pinDialogOpen, setPinDialogOpen] = useState(false)
   const [pin, setPin] = useState("")
+  const shift = useShift()
+  // The shift screens ask for the PIN dialog when handing over.
+  useEffect(() => {
+    const open = () => { setPin(""); setPinDialogOpen(true) }
+    window.addEventListener(SWITCH_USER_EVENT, open)
+    return () => window.removeEventListener(SWITCH_USER_EVENT, open)
+  }, [])
 
   const name = activeStaff?.name || (activeStaff?.role === "owner" ? "Owner" : "")
   const initials = (name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]!.toUpperCase()).join("") || "?"
@@ -75,11 +83,21 @@ export function ProfileMenu() {
               <Settings className="mr-2 h-4 w-4" />Account settings
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem onSelect={() => setPinDialogOpen(true)}>
+          {shift.enabled && (shift.onShift ? (
+            <DropdownMenuItem onSelect={() => shift.openEnd()}>
+              <Wallet className="mr-2 h-4 w-4" />End shift & count cash
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onSelect={() => shift.openStart()}>
+              <Wallet className="mr-2 h-4 w-4" />Start shift
+            </DropdownMenuItem>
+          ))}
+          {/* Hand over the cash drawer before the next person unlocks. */}
+          <DropdownMenuItem onSelect={() => shift.beforeLeaving(() => setPinDialogOpen(true))}>
             <KeyRound className="mr-2 h-4 w-4" />Switch user (PIN)
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => void logoutStaff()} className="text-red-300 focus:bg-red-500/10 focus:text-red-200">
+          <DropdownMenuItem onSelect={() => shift.beforeLeaving(() => void logoutStaff())} className="text-red-300 focus:bg-red-500/10 focus:text-red-200">
             <LogOut className="mr-2 h-4 w-4" />Log out
           </DropdownMenuItem>
         </DropdownMenuContent>

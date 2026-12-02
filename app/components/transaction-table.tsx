@@ -2,6 +2,8 @@
 import HistoryImport from "./history-import";
 import { GamerName } from "./gamer-profile-host";
 import CafeAuditPanel from "./cafe-audit-panel";
+import ShiftReport from "./shift/shift-report";
+import { cafeCall, type Shift } from "@/lib/cafe-api";
 import {Button} from "@/components/ui/button";
 import { httpJson } from "@/lib/http-client";
 import { useMemo, useState, useEffect } from "react";
@@ -63,6 +65,8 @@ interface Transaction {
   slotTime: string;
   sourceChannel?: string;
   staffName?: string;
+  shiftStaff?: string | null;
+  shiftId?: string | null;
   baseAmount?: number;
   mealsAmount?: number;
   controllerAmount?: number;
@@ -98,6 +102,7 @@ type ColumnKey =
   | "settlementStatus"
   | "sourceChannel"
   | "staffName"
+  | "shiftStaff"
   | "breakup"
   | "gst"
   | "totalWithTax";
@@ -121,6 +126,7 @@ const transactionColumns: Array<{ key: ColumnKey; label: string }> = [
   { key: "settlementStatus", label: "Settlement Status" },
   { key: "sourceChannel", label: "Source" },
   { key: "staffName", label: "Staff" },
+  { key: "shiftStaff", label: "Shift" },
 ];
 
 function getToken() {
@@ -169,7 +175,7 @@ export function TransactionTable() {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
   };
 
-  const [reportView,setReportView]=useState<'bookings'|'settlement'|'ledger'>('bookings');
+  const [reportView,setReportView]=useState<'bookings'|'settlement'|'ledger'|'shifts'>('bookings');
   const api = useApiClient();
   const [downloading, setDownloading] = useState(false);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -207,6 +213,7 @@ export function TransactionTable() {
     settlementStatus: true,
     sourceChannel: true,
     staffName: true,
+    shiftStaff: true,
     breakup: true,
     gst: true,
     totalWithTax: true,
@@ -492,7 +499,11 @@ export function TransactionTable() {
     setDownloading(true);
     try {
       const ExcelJS = (await import("exceljs")).default;
-      const summary = await fetchSettlementSummary(api, vendorId, appliedFromDate, appliedToDate).catch(() => null);
+      const [summary, shifts] = await Promise.all([
+        fetchSettlementSummary(api, vendorId, appliedFromDate, appliedToDate).catch(() => null),
+        // Cash-drawer shifts for the same range; the report still downloads if this fails.
+        cafeCall<Shift[]>(`/${vendorId}/shifts?from=${appliedFromDate}&to=${appliedToDate}`).catch(() => []),
+      ]);
       let cafeName = `Cafe #${vendorId}`;
       try {
         const cafes = JSON.parse(localStorage.getItem("vendors") || "[]");
@@ -507,6 +518,7 @@ export function TransactionTable() {
         gstin: taxProfile?.gstin || null,
         from: appliedFromDate,
         to: appliedToDate,
+        shifts,
       });
       const buffer = await workbook.xlsx.writeBuffer();
       saveAs(
@@ -650,6 +662,8 @@ export function TransactionTable() {
         return <TableCell className="px-4 py-3 text-muted-foreground">{transaction.sourceChannel || "-"}</TableCell>;
       case "staffName":
         return <TableCell className="px-4 py-3 text-muted-foreground">{transaction.staffName || "-"}</TableCell>;
+      case "shiftStaff":
+        return <TableCell className="px-4 py-3 text-muted-foreground">{transaction.shiftStaff ? `${transaction.shiftStaff}'s shift` : "No shift"}</TableCell>;
       case "breakup":
         return (
           <TableCell className="px-4 py-3 text-xs text-muted-foreground">
@@ -691,8 +705,9 @@ export function TransactionTable() {
     return <HashLoader className="min-h-[500px]" />;
   }
 
-  const reportTabs=<nav className="flex gap-2 border-b pb-2" aria-label="Transaction report views"><Button variant={reportView==='bookings'?'secondary':'ghost'} onClick={()=>setReportView('bookings')}>Booking transactions</Button><Button variant={reportView==='settlement'?'secondary':'ghost'} onClick={()=>setReportView('settlement')}>Settlement</Button><Button variant={reportView==='ledger'?'secondary':'ghost'} onClick={()=>setReportView('ledger')}>Money & wallet ledger</Button>{vendorId && <HistoryImport key={vendorId} vendor={vendorId} />}</nav>;
+  const reportTabs=<nav className="flex gap-2 border-b pb-2" aria-label="Transaction report views"><Button variant={reportView==='bookings'?'secondary':'ghost'} onClick={()=>setReportView('bookings')}>Booking transactions</Button><Button variant={reportView==='settlement'?'secondary':'ghost'} onClick={()=>setReportView('settlement')}>Settlement</Button><Button variant={reportView==='ledger'?'secondary':'ghost'} onClick={()=>setReportView('ledger')}>Money & wallet ledger</Button><Button variant={reportView==='shifts'?'secondary':'ghost'} onClick={()=>setReportView('shifts')}>Shifts & cash drawer</Button>{vendorId && <HistoryImport key={vendorId} vendor={vendorId} />}</nav>;
   if(reportView==='settlement')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}<div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">Date-wise settlement for {appliedFromDate} to {appliedToDate}. Change the dates on Booking transactions.</p><Button variant="outline" onClick={()=>void downloadFilteredData()} disabled={downloading}><Download className="h-4 w-4 mr-2" />{downloading?"Preparing...":"Download report"}</Button></div><SettlementSummaryPanel vendorId={vendorId} from={appliedFromDate} to={appliedToDate}/></div>;
+  if(reportView==='shifts')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}{vendorId&&<ShiftReport key={vendorId} vendorId={vendorId}/>}</div>;
   if(reportView==='ledger')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}{vendorId&&<CafeAuditPanel key={vendorId} vendorId={vendorId}/>}</div>;
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-col gap-3 overflow-hidden sm:gap-3">
