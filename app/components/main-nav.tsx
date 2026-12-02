@@ -24,6 +24,7 @@ import {
   Star,
 } from "lucide-react";
 import { ButtonDestructive } from "./log-out";
+import { useShift, SWITCH_USER_EVENT } from "../context/ShiftContext";
 import { useAccess } from "@/app/context/AccessContext";
 import { Permission } from "@/lib/rbac";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -64,6 +65,12 @@ export function MainNav({ className, onItemClick, isNavPinned = false, ...props 
   const pathname = usePathname();
   const activeHref=pathname;
   const { can, setActiveByPin, activeStaff, selectedCafeId } = useAccess();
+  const { beforeLeaving } = useShift();
+  useEffect(() => {
+    const open = () => { setPin(""); setPinDialogOpen(true); };
+    window.addEventListener(SWITCH_USER_EVENT, open);
+    return () => window.removeEventListener(SWITCH_USER_EVENT, open);
+  }, []);
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
   const [pin, setPin] = useState("");
   const [cafeName,setCafeName]=useState("Select café");
@@ -163,8 +170,9 @@ export function MainNav({ className, onItemClick, isNavPinned = false, ...props 
 
           <button
             onClick={() => {
-              setPinDialogOpen(true);
               onItemClick?.();
+              // Hand over the cash drawer before the next person unlocks.
+              beforeLeaving(() => setPinDialogOpen(true));
             }}
             className={cn(
               "dashboard-nav-item group/nav flex w-full min-h-[30px] items-center gap-2 rounded-lg border px-2.5 py-[clamp(0.14rem,0.42vh,0.28rem)] text-sm font-medium leading-tight transition-all duration-200",

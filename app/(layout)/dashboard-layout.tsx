@@ -14,6 +14,8 @@ import { useDashboardData } from "../context/DashboardDataContext"
 import { NotificationButton } from "../components/NotificationButton"
 import { CommandPalette } from "../components/command-palette"
 import { normalizeConsoleSlug, resolveConsoleColor, resolveConsoleIcon } from "../components/console-catalog"
+import { ShiftProvider } from "../context/ShiftContext"
+import { ShiftChip } from "../components/shift/shift-chip"
 
 interface DashboardLayoutProps {
   children: React.ReactNode
@@ -159,6 +161,7 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
   }, [])
 
   return (
+    <ShiftProvider active={!isSelectCafeRoute}>
     <div className="workspace-ui premium-shell dashboard-typography flex h-dvh overflow-hidden text-foreground">
       {showMobileHeader && (
         <header className="dashboard-nav dashboard-nav-surface dashboard-nav-divider fixed left-0 right-0 top-0 z-[20030] flex items-center justify-between border-b px-4 py-3 backdrop-blur md:hidden">
@@ -297,6 +300,7 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
                       <User className="h-3.5 w-3.5" />
                       {activeStaff ? (activeStaff.role === "owner" ? "Owner" : `${activeStaff.name} · ${activeStaff.role === "manager" ? "Manager" : "Staff"}`) : "Loading user…"}
                     </button>
+                    <ShiftChip />
                     <span
                       className="inline-flex items-center gap-1.5"
                     >
@@ -340,5 +344,6 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
         </div>
       </div>
     </div>
+    </ShiftProvider>
   )
 }

@@ -1,6 +1,7 @@
 "use client";
 import HistoryImport from "./history-import";
 import CafeAuditPanel from "./cafe-audit-panel";
+import ShiftReport from "./shift/shift-report";
 import {Button} from "@/components/ui/button";
 import { httpJson } from "@/lib/http-client";
 import { useMemo, useState, useEffect } from "react";
@@ -52,6 +53,8 @@ interface Transaction {
   slotTime: string;
   sourceChannel?: string;
   staffName?: string;
+  shiftStaff?: string | null;
+  shiftId?: string | null;
   baseAmount?: number;
   mealsAmount?: number;
   controllerAmount?: number;
@@ -85,6 +88,7 @@ type ColumnKey =
   | "settlementStatus"
   | "sourceChannel"
   | "staffName"
+  | "shiftStaff"
   | "breakup"
   | "gst"
   | "totalWithTax";
@@ -106,6 +110,7 @@ const transactionColumns: Array<{ key: ColumnKey; label: string }> = [
   { key: "settlementStatus", label: "Settlement Status" },
   { key: "sourceChannel", label: "Source" },
   { key: "staffName", label: "Staff" },
+  { key: "shiftStaff", label: "Shift" },
 ];
 
 function getToken() {
@@ -152,7 +157,7 @@ export function TransactionTable() {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
   };
 
-  const [reportView,setReportView]=useState<'bookings'|'ledger'>('bookings');
+  const [reportView,setReportView]=useState<'bookings'|'ledger'|'shifts'>('bookings');
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [boolTrans, setBoolTrans] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -186,6 +191,7 @@ export function TransactionTable() {
     settlementStatus: true,
     sourceChannel: true,
     staffName: true,
+    shiftStaff: true,
     breakup: true,
     gst: true,
     totalWithTax: true,
@@ -455,6 +461,8 @@ export function TransactionTable() {
         return transaction.sourceChannel || "-";
       case "staffName":
         return transaction.staffName || "-";
+      case "shiftStaff":
+        return transaction.shiftStaff ? `${transaction.shiftStaff}'s shift` : "No shift";
       case "breakup":
         return `Base:${(transaction.baseAmount || 0).toFixed(2)} Meals:${(transaction.mealsAmount || 0).toFixed(2)} Ctrl:${(transaction.controllerAmount || 0).toFixed(2)} Waive:${(transaction.waiveOffAmount || 0).toFixed(2)}`;
       case "gst":
@@ -658,6 +666,8 @@ export function TransactionTable() {
         return <TableCell className="px-4 py-3 text-zinc-700 dark:text-zinc-300">{transaction.sourceChannel || "-"}</TableCell>;
       case "staffName":
         return <TableCell className="px-4 py-3 text-zinc-700 dark:text-zinc-300">{transaction.staffName || "-"}</TableCell>;
+      case "shiftStaff":
+        return <TableCell className="px-4 py-3 text-zinc-700 dark:text-zinc-300">{transaction.shiftStaff ? `${transaction.shiftStaff}'s shift` : <span className="text-muted-foreground">No shift</span>}</TableCell>;
       case "breakup":
         return (
           <TableCell className="px-4 py-3 text-xs text-zinc-700 dark:text-zinc-300">
@@ -699,7 +709,8 @@ export function TransactionTable() {
     return <HashLoader className="min-h-[500px]" />;
   }
 
-  const reportTabs=<nav className="flex gap-2 border-b pb-2" aria-label="Transaction report views"><Button variant={reportView==='bookings'?'secondary':'ghost'} onClick={()=>setReportView('bookings')}>Booking transactions</Button><Button variant={reportView==='ledger'?'secondary':'ghost'} onClick={()=>setReportView('ledger')}>Money & wallet ledger</Button>{vendorId && <HistoryImport key={vendorId} vendor={vendorId} />}</nav>;
+  const reportTabs=<nav className="flex gap-2 border-b pb-2" aria-label="Transaction report views"><Button variant={reportView==='bookings'?'secondary':'ghost'} onClick={()=>setReportView('bookings')}>Booking transactions</Button><Button variant={reportView==='ledger'?'secondary':'ghost'} onClick={()=>setReportView('ledger')}>Money & wallet ledger</Button><Button variant={reportView==='shifts'?'secondary':'ghost'} onClick={()=>setReportView('shifts')}>Shifts & cash drawer</Button>{vendorId && <HistoryImport key={vendorId} vendor={vendorId} />}</nav>;
+  if(reportView==='shifts')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}{vendorId&&<ShiftReport key={vendorId} vendorId={vendorId}/>}</div>;
   if(reportView==='ledger')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}{vendorId&&<CafeAuditPanel key={vendorId} vendorId={vendorId}/>}</div>;
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-col gap-3 overflow-hidden sm:gap-3">
