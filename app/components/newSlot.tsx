@@ -2114,11 +2114,18 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
       } else if (squadPlayerCount > squadMaxPlayers) {
         newErrors.squad = `Maximum ${squadMaxPlayers} players allowed for this console type`
       }
-      const hasPartialMember = squadMembers.some(
-        (m) => (m.name.trim() && !m.phone.trim()) || (!m.name.trim() && m.phone.trim())
-      )
-      if (hasPartialMember) {
-        newErrors.squad_members = 'Fill both name and phone for squad members, or leave both empty'
+      const squadPhoneRequired = bookingFieldConfig.phone.visible && bookingFieldConfig.phone.required
+      const hasInvalidMember = squadMembers.some((m) => {
+        const hasName = Boolean(m.name.trim())
+        const hasPhone = Boolean(m.phone.trim())
+        if (!hasName && !hasPhone) return false
+        if (!hasName) return true
+        return squadPhoneRequired && !hasPhone
+      })
+      if (hasInvalidMember) {
+        newErrors.squad_members = squadPhoneRequired
+          ? 'Fill both name and phone for squad members, or leave both empty'
+          : 'Add a name for each squad member, or leave the row empty'
       }
     }
 
@@ -2223,7 +2230,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
           pricingMode: squadPlatformRule.pricing_mode,
           members: isSquadMode
             ? squadMembers
-                .filter((m) => m.name.trim() && m.phone.trim())
+                .filter((m) => m.name.trim() && (m.phone.trim() || !(bookingFieldConfig.phone.visible && bookingFieldConfig.phone.required)))
                 .map((m) => ({ name: m.name.trim(), phone: m.phone.trim() }))
             : [],
         }
@@ -2986,7 +2993,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                                     />
                                     <input
                                       type="tel"
-                                      placeholder={`Player ${idx + 2} phone`}
+                                      placeholder={`Player ${idx + 2} phone${bookingFieldConfig.phone.required ? '' : ' (optional)'}`}
                                       value={member.phone}
                                       onFocus={() => handleSquadMemberFocus(member.id, member.phone)}
                                       onBlur={() => handleSquadMemberBlur(member.id)}
