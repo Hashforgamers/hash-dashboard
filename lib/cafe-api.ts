@@ -11,11 +11,21 @@ export async function cafeCall<T>(path: string, body?: unknown, method = body ==
       Authorization: `Bearer ${token ?? localStorage.getItem('rbac_access_token_v1') ?? ''}`},
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const result = await response.json();
+  const result = await response.json().catch(() => null);
   if (!response.ok) noteShiftRequired(result);
   if (!response.ok && result?.code === 'shift_open_elsewhere' && result.shift) throw new ShiftBusyError(result.error, result.shift);
-  if (!response.ok) throw new CafeApiError(result.error || 'Request failed',response.status);
+  if (!response.ok) throw new CafeApiError(result?.error || cafeErrorFallback(response.status, result?.message), response.status);
+  if (result === null) throw new CafeApiError('The server sent an unreadable reply. Nothing was saved; try again.', response.status);
   return result;
+}
+
+/** Plain words for a failure that came without a server message (never just "Request failed"). */
+function cafeErrorFallback(status: number, message?: string) {
+  if (status === 404 || status === 405) return 'This needs the latest server update, which is not live yet. Nothing was saved.';
+  if (status === 401) return 'Your login has expired. Sign in again and retry.';
+  if (status === 403) return message || 'Your role is not allowed to do this. Ask the owner or a manager.';
+  if (status >= 500) return 'The server hit an error. Nothing was saved; try again in a moment.';
+  return message || `Could not save (error ${status}). Try again.`;
 }
 
 export const rupees = (paise: number) => new Intl.NumberFormat('en-IN', {style:'currency', currency:'INR'}).format(paise / 100);
