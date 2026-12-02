@@ -16,6 +16,8 @@ export function ShiftEndDialog({shift, byOther, onClose, onEnded, continueLabel}
   const {end} = useShift();
   const [cash, setCash] = useState('');
   const [note, setNote] = useState('');
+  const [give, setGive] = useState<'keep' | 'all' | 'custom'>('keep');
+  const [giveCash, setGiveCash] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [closed, setClosed] = useState<Shift | null>(null);
@@ -26,13 +28,15 @@ export function ShiftEndDialog({shift, byOther, onClose, onEnded, continueLabel}
   const amount = toPaise(cash);
   const difference = amount === null || !t ? null : amount - t.expected_cash;
   const needsNote = !!difference;
-  const ready = amount !== null && !busy && (!needsNote || note.trim().length >= 3);
+  const toOwner = amount === null ? 0 : give === 'all' ? amount : give === 'custom' ? (toPaise(giveCash) ?? 0) : 0;
+  const tooMuch = amount !== null && toOwner > amount;
+  const ready = amount !== null && !busy && !tooMuch && (!needsNote || note.trim().length >= 3);
 
   async function submit() {
     if (!ready || amount === null) return;
     setBusy(true); setError('');
     try {
-      const row = await end(amount, note.trim() || undefined);
+      const row = await end(amount, note.trim() || undefined, toOwner > 0 ? toOwner : undefined);
       if (continueLabel) { onEnded(); return; }
       setClosed(row);
     } catch (e) {
@@ -51,7 +55,8 @@ export function ShiftEndDialog({shift, byOther, onClose, onEnded, continueLabel}
           {closed.actor_name} · {istTime(closed.opened_at)} – {istTime(closed.closed_at)} · {duration(closed.duration_minutes)}
         </DialogDescription>
         <div className="mt-4"><DifferenceBadge difference={closed.difference} /></div>
-        <p className="mt-3 text-sm">Cash left in drawer <strong className="tabular-nums">{rupees(closed.counted_cash ?? 0)}</strong></p>
+        {!!closed.cash_to_owner && <p className="mt-3 text-sm">Handed to owner <strong className="tabular-nums">{rupees(closed.cash_to_owner)}</strong></p>}
+        <p className={closed.cash_to_owner ? 'mt-1 text-sm' : 'mt-3 text-sm'}>Cash left in drawer <strong className="tabular-nums">{rupees(closed.left_in_drawer ?? closed.counted_cash ?? 0)}</strong></p>
       </div>
       <div className="grid gap-2 border-t px-6 py-5">
         <Button className="h-11" onClick={() => { onEnded(); requestSwitchUser(); }}><KeyRound className="mr-2 h-4 w-4" />Hand over to next staff</Button>
@@ -77,6 +82,7 @@ export function ShiftEndDialog({shift, byOther, onClose, onEnded, continueLabel}
           <Row label="Cash from bookings & sessions" value={t.booking_cash} sign="+" muted />
           <Row label="Cash from wallet top-ups & food" value={t.wallet_cash} sign="+" muted />
           {!!t.cash_returned && <Row label="Cash returned" value={t.cash_returned} sign="−" muted />}
+          {!!t.cash_to_owner_during && <Row label="Handed to owner during shift" value={t.cash_to_owner_during} sign="−" muted />}
           <Row label="Should be in drawer" value={t.expected_cash} strong />
         </div> : <p className="text-sm text-muted-foreground">Loading drawer totals…</p>}
 
@@ -87,6 +93,18 @@ export function ShiftEndDialog({shift, byOther, onClose, onEnded, continueLabel}
 
         <CashInput ref={input} id="shift-counted" value={cash} onChange={setCash} onEnter={submit} label="Cash counted in drawer" />
         {cash !== '' && <div className="flex justify-end"><DifferenceBadge difference={difference} /></div>}
+
+        {amount !== null && amount > 0 && <div className="space-y-2 rounded-xl border px-3 py-3">
+          <p className="text-xs font-medium text-muted-foreground">Hand cash to owner</p>
+          <div className="grid grid-cols-3 gap-1.5">
+            {([['keep', 'Keep all'], ['all', 'Hand all'], ['custom', 'Some']] as const).map(([k, label]) =>
+              <Button key={k} type="button" size="sm" variant={give === k ? 'default' : 'outline'} onClick={() => setGive(k)}>{label}</Button>)}
+          </div>
+          {give === 'custom' && <CashInput id="shift-to-owner" value={giveCash} onChange={setGiveCash} onEnter={submit} label="Amount handed to owner" />}
+          {tooMuch
+            ? <p className="text-xs text-red-600 dark:text-red-300">Can't hand over more than the counted cash.</p>
+            : <div className="flex justify-between text-sm"><span className="text-muted-foreground">Left in drawer for next staff</span><strong className="tabular-nums">{rupees(amount - toOwner)}</strong></div>}
+        </div>}
 
         <label className="block space-y-1.5">
           <span className="text-xs font-medium text-muted-foreground">{needsNote ? 'Explain the difference (required)' : 'Handover note (optional)'}</span>

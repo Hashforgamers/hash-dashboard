@@ -5,6 +5,10 @@ import {useSocket} from './SocketContext';
 import {cafeCall, CurrentShift, Shift} from '@/lib/cafe-api';
 import {ShiftGate} from '@/app/components/shift/shift-gate';
 import {ShiftEndDialog} from '@/app/components/shift/shift-end-dialog';
+import {CashDropDialog} from '@/app/components/shift/cash-drop-dialog';
+import {SHIFT_REQUIRED_EVENT, noteShiftRequired} from '@/lib/shift-events';
+import axios from 'axios';
+import {toast} from 'sonner';
 
 /**
  * The cash drawer has one open shift per cafe. Staff start it when they begin
@@ -21,7 +25,10 @@ type ShiftState = {
   onShift: boolean;
   refresh: () => Promise<void>;
   start: (openingCash: number, openingNote?: string, handover?: {counted_cash: number; note?: string}) => Promise<Shift>;
-  end: (countedCash: number, note?: string) => Promise<Shift>;
+  end: (countedCash: number, note?: string, cashToOwner?: number) => Promise<Shift>;
+  /** Hand cash from the open drawer to the owner mid-shift. */
+  dropCash: (amount: number, receivedBy?: string, note?: string) => Promise<Shift>;
+  openCashDrop: () => void;
   /** Show the start / take-over screen again (e.g. after "Not now"). */
   openStart: () => void;
   /** Open the end-of-shift count. `after` runs once the shift is closed. */
@@ -33,7 +40,7 @@ type ShiftState = {
 const noop = async () => { throw new Error('Shifts are not available here'); };
 const ShiftContext = createContext<ShiftState>({
   enabled: false, loading: false, current: null, openShift: null, onShift: false,
-  refresh: async () => {}, start: noop, end: noop, openStart: () => {}, openEnd: () => {}, beforeLeaving: next => next(),
+  refresh: async () => {}, start: noop, end: noop, dropCash: noop, openCashDrop: () => {}, openStart: () => {}, openEnd: () => {}, beforeLeaving: next => next(),
 });
 
 export const useShift = () => useContext(ShiftContext);
@@ -92,6 +99,34 @@ export function ShiftProvider({children, active = true}: {children: React.ReactN
     };
   }, [enabled, refresh, socket, endOpen]);
 
+  // Any backend that refuses cash for lack of a shift opens the Start shift screen.
+  const openStartRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    if (!enabled) return;
+    let last = 0;
+    const required = (event: Event) => {
+      if (Date.now() - last < 2000) return; // one prompt even if several clients report the same refusal
+      last = Date.now();
+      toast.error((event as CustomEvent).detail?.message || 'Start a shift before taking cash.');
+      openStartRef.current();
+    };
+    window.addEventListener(SHIFT_REQUIRED_EVENT, required);
+    const interceptor = axios.interceptors.response.use(undefined, error => { noteShiftRequired(error?.response?.data); return Promise.reject(error); });
+    // Older screens call fetch directly; watch their 409s too without touching the response they read.
+    const originalFetch = window.fetch;
+    const watchedFetch: typeof window.fetch = async (...args) => {
+      const response = await originalFetch(...args);
+      if (response.status === 409) response.clone().json().then(noteShiftRequired).catch(() => {});
+      return response;
+    };
+    window.fetch = watchedFetch;
+    return () => {
+      window.removeEventListener(SHIFT_REQUIRED_EVENT, required);
+      axios.interceptors.response.eject(interceptor);
+      if (window.fetch === watchedFetch) window.fetch = originalFetch;
+    };
+  }, [enabled]);
+
   const announce = () => window.dispatchEvent(new CustomEvent('cafe-desk-updated', {detail: {source: 'shift'}}));
 
   const start = useCallback(async (openingCash: number, openingNote?: string, handover?: {counted_cash: number; note?: string}) => {
@@ -103,14 +138,29 @@ export function ShiftProvider({children, active = true}: {children: React.ReactN
     return row;
   }, [selectedCafeId, refresh]);
 
-  const end = useCallback(async (countedCash: number, note?: string) => {
+  const end = useCallback(async (countedCash: number, note?: string, cashToOwner?: number) => {
     const open = current?.shift;
     if (!open) throw new Error('There is no open shift to end');
-    const row = await cafeCall<Shift>(`/${selectedCafeId}/shifts/${open.id}/close`, {counted_cash: countedCash, ...(note ? {note} : {})});
+    const row = await cafeCall<Shift>(`/${selectedCafeId}/shifts/${open.id}/close`, {
+      counted_cash: countedCash, ...(note ? {note} : {}), ...(cashToOwner ? {cash_to_owner: cashToOwner} : {}),
+    });
     await refresh().catch(() => {});
     announce();
     return row;
   }, [selectedCafeId, current?.shift?.id, refresh]);
+
+  const dropCash = useCallback(async (amount: number, receivedBy?: string, note?: string) => {
+    const open = current?.shift;
+    if (!open) throw new Error('There is no open shift');
+    const row = await cafeCall<Shift>(`/${selectedCafeId}/shifts/${open.id}/cash-drops`, {
+      amount, ...(receivedBy ? {received_by: receivedBy} : {}), ...(note ? {note} : {}),
+    });
+    await refresh().catch(() => {});
+    announce();
+    return row;
+  }, [selectedCafeId, current?.shift?.id, refresh]);
+  const [dropOpen, setDropOpen] = useState(false);
+  const openCashDrop = useCallback(() => setDropOpen(true), []);
 
   const openStart = useCallback(() => {
     sessionStorage.removeItem(DISMISS_KEY); setSkipped('');
@@ -125,6 +175,7 @@ export function ShiftProvider({children, active = true}: {children: React.ReactN
     void refresh().catch(() => {});
   }, [refresh, current?.shift]);
 
+  openStartRef.current = openStart;
   const onShift = Boolean(current?.mine && current.shift);
   const beforeLeaving = useCallback((next: () => void) => {
     if (enabled && onShift) openEnd(next); else next();
@@ -135,8 +186,8 @@ export function ShiftProvider({children, active = true}: {children: React.ReactN
   const showGate = enabled && loadedFor === context && !!current && !onShift && !endOpen && skipped !== context;
 
   const value = useMemo<ShiftState>(() => ({
-    enabled, loading, current, openShift: current?.shift ?? null, onShift, refresh, start, end, openStart, openEnd, beforeLeaving,
-  }), [enabled, loading, current, onShift, refresh, start, end, openStart, openEnd, beforeLeaving]);
+    enabled, loading, current, openShift: current?.shift ?? null, onShift, refresh, start, end, dropCash, openCashDrop, openStart, openEnd, beforeLeaving,
+  }), [enabled, loading, current, onShift, refresh, start, end, dropCash, openCashDrop, openStart, openEnd, beforeLeaving]);
 
   return <ShiftContext.Provider value={value}>
     {children}
@@ -148,5 +199,6 @@ export function ShiftProvider({children, active = true}: {children: React.ReactN
       onEnded={() => { const next = afterEnd.current; afterEnd.current = null; setEnding(null); next?.(); }}
       continueLabel={afterEnd.current ? 'Continue' : undefined}
     />}
+    {enabled && dropOpen && current?.shift && <CashDropDialog shift={current.shift} onClose={() => setDropOpen(false)} />}
   </ShiftContext.Provider>;
 }

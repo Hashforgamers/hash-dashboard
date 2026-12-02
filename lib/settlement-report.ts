@@ -63,7 +63,9 @@ export interface ReportShift {
   opening_cash: number; counted_cash: number | null; expected_cash: number | null; difference: number | null;
   handover_from_name?: string | null; handover_to_name?: string | null; closed_by_name?: string | null;
   opening_note?: string | null; closing_note?: string | null;
+  cash_to_owner?: number | null; left_in_drawer?: number | null;
   totals: { booking_cash: number; wallet_cash: number; cash_collected: number; cash_returned: number; expected_cash: number;
+    cash_to_owner_during?: number;
     upi_collected: number; upi_returned: number; payments_count: number } | null;
 }
 
@@ -810,7 +812,8 @@ function buildShifts(ws: Worksheet, shifts: ReportShift[]) {
   const cols: Array<[string, number, boolean?]> = [
     ["Staff", 16], ["Started (IST)", 20], ["Ended (IST)", 20], ["Hours", 7], ["Handed over by", 16],
     ["Opening cash", 12, true], ["Cash from bookings", 12, true], ["Cash from wallet & food", 12, true], ["Cash returned", 11, true],
-    ["Expected cash", 12, true], ["Counted cash", 12, true], ["Difference", 11, true], ["UPI received", 12, true],
+    ["Expected cash", 12, true], ["Counted cash", 12, true], ["Difference", 11, true],
+    ["Cash to owner", 12, true], ["Left in drawer", 12, true], ["UPI received", 12, true],
     ["Payments", 9], ["Handed over to", 16], ["Closed by", 14], ["Note", 40],
   ];
   ws.columns = cols.map(([, width]) => ({ width }));
@@ -824,6 +827,8 @@ function buildShifts(ws: Worksheet, shifts: ReportShift[]) {
       s.actor_name, ist(s.opened_at), s.closed_at ? ist(s.closed_at) : "Still open", r2(s.duration_minutes / 60), s.handover_from_name || "",
       s.opening_cash / 100, (t?.booking_cash || 0) / 100, (t?.wallet_cash || 0) / 100, (t?.cash_returned || 0) / 100,
       (t?.expected_cash ?? s.expected_cash ?? 0) / 100, s.closed_at && s.counted_cash != null ? s.counted_cash / 100 : null, null,
+      ((t?.cash_to_owner_during || 0) + (s.cash_to_owner || 0)) / 100,
+      s.closed_at ? (s.left_in_drawer ?? s.counted_cash ?? 0) / 100 : null,
       ((t?.upi_collected || 0) - (t?.upi_returned || 0)) / 100, t?.payments_count ?? 0, s.handover_to_name || "",
       s.closed_by_name && s.closed_by_name !== s.actor_name ? s.closed_by_name : "", [s.opening_note, s.closing_note].filter(Boolean).join(" / "),
     ];
@@ -839,7 +844,7 @@ function buildShifts(ws: Worksheet, shifts: ReportShift[]) {
   if (!sorted.length) { note(ws.getCell(2, 1), "No shifts in this period."); return; }
   const t = last + 1;
   ws.getCell(t, 1).value = "TOTAL";
-  [7, 8, 9, 12, 13].forEach((ci) => {
+  [7, 8, 9, 12, 13, 15].forEach((ci) => {
     const col = String.fromCharCode(64 + ci);
     let sum = 0;
     for (let r = 2; r <= last; r++) {
@@ -864,7 +869,7 @@ function buildReadMe(ws: Worksheet) {
     ["Trial balance", "Totals per account from the Ledger. Debits equal credits."],
     ["Transactions", "Every transaction in the period with all its amounts. All totals in this file are formulas over this sheet."],
     ["Payouts", "Transfers Hash has sent you, with UTR numbers."],
-    ["Shifts & cash drawer", "Each staff shift: opening cash, cash and UPI taken, expected vs counted cash, the difference and who handed over to whom."],
+    ["Shifts & cash drawer", "Each staff shift: opening cash, cash and UPI taken, expected vs counted cash, the difference, cash handed to the owner, what was left in the drawer and who handed over to whom."],
     ["", ""],
     ["Collected by Hash", "Online payments in the Hash app, Hash wallet and passes bought on Hash. Hash holds this money and pays it to you."],
     ["Collected by cafe", "Cash, UPI and card at your desk, pay at cafe, monthly credit and cafe wallet. This money is already with you."],
