@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/form";
 import { ArrowRight, Loader2, Shield, ShieldCheck, KeyRound } from "lucide-react";
 import { AuthShell } from "@/app/components/auth/auth-shell";
+import { AuthSteps } from "@/app/components/auth/auth-steps";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { LOGIN_URL } from "../../../src/config/env";
@@ -417,6 +418,7 @@ export default function LoginPage() {
         </div>
       )}
       <AuthShell>
+        <AuthSteps current={1} />
         <h1>Sign in</h1>
         <p className="hx-auth-lede">Use the email and password for your cafe account.</p>
 
