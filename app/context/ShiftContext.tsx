@@ -45,6 +45,7 @@ const ShiftContext = createContext<ShiftState>({
 
 export const useShift = () => useContext(ShiftContext);
 export const SWITCH_USER_EVENT = 'hash:switch-user';
+export const SWITCH_USER_STATE_EVENT = 'hash:switch-user-state';
 export const requestSwitchUser = () => window.dispatchEvent(new CustomEvent(SWITCH_USER_EVENT));
 const DISMISS_KEY = 'hash_shift_gate_skipped_v1';
 
@@ -183,7 +184,14 @@ export function ShiftProvider({children, active = true}: {children: React.ReactN
 
   const skip = () => { sessionStorage.setItem(DISMISS_KEY, context); setSkipped(context); };
   const canSkip = activeStaff?.role === 'owner' || activeStaff?.role === 'manager';
-  const showGate = enabled && loadedFor === context && !!current && !onShift && !endOpen && skipped !== context;
+  // While the PIN dialog is open the gate steps aside; it comes back for whoever is active after it closes.
+  const [switching, setSwitching] = useState(false);
+  useEffect(() => {
+    const onState = (event: Event) => setSwitching(Boolean((event as CustomEvent).detail?.open));
+    window.addEventListener(SWITCH_USER_STATE_EVENT, onState);
+    return () => window.removeEventListener(SWITCH_USER_STATE_EVENT, onState);
+  }, []);
+  const showGate = enabled && loadedFor === context && !!current && !onShift && !endOpen && !switching && skipped !== context;
 
   const value = useMemo<ShiftState>(() => ({
     enabled, loading, current, openShift: current?.shift ?? null, onShift, refresh, start, end, dropCash, openCashDrop, openStart, openEnd, beforeLeaving,

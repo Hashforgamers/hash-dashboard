@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { PrivatePin } from "../private-pin"
 import { logoutStaff } from "../log-out"
-import { useShift, SWITCH_USER_EVENT } from "@/app/context/ShiftContext"
+import { useShift, SWITCH_USER_EVENT, SWITCH_USER_STATE_EVENT } from "@/app/context/ShiftContext"
 
 const roleLabel = (role?: string) => role === "owner" ? "Owner" : role === "manager" ? "Manager" : role ? "Staff" : ""
 
@@ -33,6 +33,10 @@ export function ProfileMenu() {
     window.addEventListener(SWITCH_USER_EVENT, open)
     return () => window.removeEventListener(SWITCH_USER_EVENT, open)
   }, [])
+  // Tell the shift screens the PIN step is open, so only one dialog shows at a time.
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(SWITCH_USER_STATE_EVENT, { detail: { open: pinDialogOpen } }))
+  }, [pinDialogOpen])
 
   const name = activeStaff?.name || (activeStaff?.role === "owner" ? "Owner" : "")
   const initials = (name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]!.toUpperCase()).join("") || "?"
