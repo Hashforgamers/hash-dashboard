@@ -14,6 +14,7 @@ import { useAccess } from "@/app/context/AccessContext"
 import { subscriptionApi } from "@/lib/api"
 import { accessApi } from "@/lib/access-api"
 import { DashboardLayout } from "../../(layout)/dashboard-layout"
+import { PinCode } from "@/app/components/auth/pin-code"
 
 const INDIA_STATES = [
   "Andhra Pradesh",
@@ -611,77 +612,50 @@ export default function SelectCafePage() {
 
       {/* PIN Entry Dialog */}
       <Dialog open={showPinDialog} onOpenChange={setShowPinDialog}>
-        <DialogContent className="premium-card w-[calc(100vw-1.5rem)] rounded-lg border shadow-xl shadow-black/50 sm:max-w-md">
-          <DialogHeader className="text-center pb-2">
-            <div className="relative mx-auto mb-6">
-              <div className="feature-action-icon h-20 w-20 rounded-lg shadow-xl">
-                {isUnlocking ? (
-                  <Unlock className="h-10 w-10 animate-pulse text-white" />
-                ) : (
-                  <Lock className="h-10 w-10 text-white" />
-                )}
-              </div>
-            </div>
-            <DialogTitle className="text-2xl font-semibold md:text-3xl text-white">
-              Access {selectedCafeData?.name}
-            </DialogTitle>
-            <p className="mt-2 text-sm md:text-base text-muted-foreground">Enter your 4-digit PIN to continue</p>
-          </DialogHeader>
+        <DialogContent className="hx-pin-dialog">
+          <div className="hx-pin-head">
+            <span className="hx-pin-icon">
+              {isUnlocking ? <Unlock className="h-6 w-6 animate-pulse" /> : <Lock className="h-6 w-6" />}
+            </span>
+            <DialogTitle>Unlock {selectedCafeData?.name}</DialogTitle>
+            <p>Enter your 4-digit PIN to open the dashboard.</p>
+          </div>
 
-          <div className="space-y-6 pt-4">
-            <div className="relative">
-              <Input
-                id="access-pin"
-                type="password"
-                maxLength={4}
-                value={pin}
-                onChange={(e) => {
-                  setPin(e.target.value.replace(/\D/g, ""))
-                  setError(null)
-                }}
-                placeholder="••••"
-                className="ui-input-surface h-16 rounded-lg border-2 text-center text-3xl tracking-wide shadow-inner transition-all duration-300"
-                onKeyDown={(e) => e.key === "Enter" && handleUnlock()}
-                disabled={isUnlocking}
-              />
+          <PinCode
+            id="access-pin"
+            value={pin}
+            onChange={(next) => {
+              setPin(next)
+              setError(null)
+            }}
+            onEnter={() => handleUnlock()}
+            disabled={isUnlocking}
+            error={Boolean(error)}
+          />
 
-              <div className="flex justify-center mt-4 space-x-3">
-                {[...Array(4)].map((_, i) => (
-                  <div
-                    key={i}
-                    className={`w-4 h-4 rounded-full transition-all duration-300 ${
-                      i < pin.length
-                        ? "bg-emerald-500 scale-125 shadow-lg shadow-emerald-400/50"
-                        : "bg-muted/50"
-                    }`}
-                  />
-                ))}
-              </div>
-            </div>
+          {error && (
+            <div className="hx-notice-bad" role="alert">{error}</div>
+          )}
 
-            <Button
+          <div className="hx-pin-actions single">
+            <button
+              type="button"
               onClick={handleUnlock}
               disabled={pin.length !== 4 || isUnlocking || isSubmitting}
-              className="ui-action-primary h-14 w-full rounded-lg text-lg font-semibold text-white shadow-xl transition-all duration-300 hover:scale-105 hover:shadow-2xl disabled:transform-none disabled:opacity-50"
+              className="hx-button primary wide"
             >
               {isUnlocking ? (
-                <div className="flex items-center justify-center space-x-3">
-                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                  <span>Validating PIN...</span>
-                </div>
+                <>
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#0a0e1c] border-t-transparent" />
+                  Checking PIN…
+                </>
               ) : (
-                <div className="flex items-center justify-center space-x-2">
-                  <Unlock className="w-5 h-5" />
-                  <span>Open Dashboard</span>
-                </div>
+                <>
+                  <Unlock className="h-4 w-4" />
+                  Open dashboard
+                </>
               )}
-            </Button>
-
-            {error && (
-              <div className="text-center p-4 bg-red-500/10 border border-red-500/20 rounded-lg backdrop-blur-sm">
-                <p className="text-sm font-medium text-red-400">{error}</p>
-              </div>
-            )}
+            </button>
           </div>
         </DialogContent>
       </Dialog>

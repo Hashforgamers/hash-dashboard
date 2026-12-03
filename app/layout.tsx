@@ -5,6 +5,7 @@ import "./globals.css";
 import "./premium.css";
 import "./workspace.css";
 import "./shell.css";
+import "./auth.css";
 
 const dashboardBaseUrl =
   process.env.NEXT_PUBLIC_DASHBOARD_URL || "https://dashboard.hashforgamers.com";
