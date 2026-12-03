@@ -1668,7 +1668,9 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     const sanitizedQty = Math.max(0, Math.min(8, nextQty))
     setExtraControllerQty(sanitizedQty)
     if (isSquadMode && selectedControllerType) {
-      const mappedPlayers = Math.max(2, Math.min(squadMaxPlayers, sanitizedQty + 2))
+      // Players = extra controllers + the one included with the console; the
+      // sync effect derives extras back as players - includedControllers.
+      const mappedPlayers = Math.max(2, Math.min(squadMaxPlayers, sanitizedQty + includedControllers))
       setSquadPlayerCount(mappedPlayers)
     }
   }
