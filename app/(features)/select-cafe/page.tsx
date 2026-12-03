@@ -7,7 +7,9 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Store, Lock, Unlock, Plus, X } from "lucide-react"
+import { Store, Lock, Unlock, Plus, X, ChevronRight } from "lucide-react"
+import Image from "next/image"
+import { AuthSteps } from "@/app/components/auth/auth-steps"
 import { DASHBOARD_URL, LOGIN_URL, VENDOR_ONBOARD_URL } from "@/src/config/env"
 import { toast } from "sonner"
 import { useAccess } from "@/app/context/AccessContext"
@@ -525,7 +527,7 @@ export default function SelectCafePage() {
   }
 
   function triggerShake() {
-    const input = document.querySelector("#access-pin")
+    const input = document.querySelector("#access-pin")?.closest(".hx-pin-code") ?? document.querySelector("#access-pin")
     input?.classList.add("animate-shake")
     setTimeout(() => input?.classList.remove("animate-shake"), 500)
   }
@@ -542,77 +544,65 @@ export default function SelectCafePage() {
 
   return (
     <DashboardLayout contentScroll="contained">
-      <div className="premium-shell flex min-h-full flex-col items-center justify-center overflow-hidden px-4 py-8 sm:px-6 md:px-8">
-      <div className="relative z-20 flex w-full max-w-6xl flex-col items-center gap-8 md:gap-10">
-        <div className="space-y-4 text-center">
-          <h1 className="premium-heading select-none text-3xl font-semibold text-foreground md:text-4xl">
-            Select Your Arena
-          </h1>
-          <p className="premium-subtle mx-auto max-w-2xl select-none text-sm leading-relaxed text-[rgba(255,255,255,0.68)] md:text-base">
-            Choose a cafe, verify PIN, and launch your operations dashboard.
-          </p>
-        </div>
-
-        <div className="grid w-full max-w-4xl grid-cols-1 gap-5 md:grid-cols-2 md:gap-6">
-          {cafes.map((cafe, index) => (
-            <div
-              key={cafe.id}
-              className="group relative"
-              style={{ animationDelay: `${index * 100}ms`, animation: "fadeInUp 0.6s ease-out forwards" }}
-            >
-              <button
-                onClick={() => handleCafeClick(cafe.id)}
-                className="premium-card relative min-h-[132px] w-full rounded-[24px] border border-white/10 bg-transparent p-4 text-left shadow-[0_24px_80px_rgba(0,0,0,0.32)] backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-emerald-500/25 hover:bg-white/[0.03] md:min-h-[144px]"
-              >
-                <div className="relative flex h-full items-center gap-4 md:gap-5">
-                  <div className="feature-action-icon h-16 w-16 flex-shrink-0 rounded-[20px] border border-white/10 bg-white/5 shadow-lg transition-all duration-300 group-hover:scale-105 md:h-[72px] md:w-[72px]">
-                    <Store className="h-8 w-8 text-emerald-500 md:h-9 md:w-9" />
-                  </div>
-                  <div className="flex-1 space-y-1">
-                    <p className="text-xs uppercase tracking-wide text-[rgba(255,255,255,0.45)]">
-                      Cafe Access
-                    </p>
-                    <h3 className="text-lg font-semibold leading-tight text-foreground transition-colors duration-300 md:text-xl">
-                      {cafe.name}
-                    </h3>
-                    <p className="text-sm text-[rgba(255,255,255,0.68)] md:text-base">
-                      Operator access
-                    </p>
-                  </div>
-                </div>
-              </button>
+      <div className="hx-arena">
+        <div className="hx-arena-glow" aria-hidden="true" />
+        <header className="hx-arena-top">
+          <div className="hx-auth-brand">
+            <Image src="/hash_for_gamer_logo.png" alt="" width={36} height={36} priority />
+            <div>
+              <strong>Hash</strong>
+              <span>Cafe dashboard</span>
             </div>
-          ))}
+          </div>
+        </header>
 
-          <div className="group relative" style={{ animation: "fadeInUp 0.6s ease-out forwards" }}>
+        <div className="hx-arena-body">
+          <AuthSteps current={2} />
+          <div className="hx-arena-head">
+            <h1>Choose your cafe</h1>
+            <p>Pick the cafe you are working at today, then unlock it with your 4-digit PIN.</p>
+          </div>
+
+          <div className="hx-arena-grid">
+            {cafes.map((cafe, index) => (
+              <button
+                key={cafe.id}
+                type="button"
+                onClick={() => handleCafeClick(cafe.id)}
+                className="hx-arena-card"
+                style={{ animationDelay: `${index * 60}ms` }}
+              >
+                <span className="hx-arena-icon"><Store className="h-5 w-5" /></span>
+                <span className="hx-arena-text">
+                  <span className="hx-arena-kicker">Cafe</span>
+                  <span className="hx-arena-name">{cafe.name}</span>
+                  <span className="hx-arena-meta"><Lock className="h-3 w-3" /> PIN required</span>
+                </span>
+                <ChevronRight className="hx-arena-chevron h-4 w-4" />
+              </button>
+            ))}
+
             <button
+              type="button"
               onClick={() => handleCafeClick("add-new")}
-              className="premium-card relative min-h-[132px] w-full rounded-[24px] border border-dashed border-primary/35 bg-transparent p-4 text-left shadow-[0_24px_80px_rgba(0,0,0,0.32)] backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-emerald-500/35 hover:bg-white/[0.03] md:min-h-[144px]"
+              className="hx-arena-card add"
+              style={{ animationDelay: `${cafes.length * 60}ms` }}
             >
-              <div className="relative flex h-full items-center gap-4 md:gap-5">
-                <div className="feature-action-icon h-16 w-16 flex-shrink-0 rounded-[20px] border border-white/10 bg-white/5 transition-all duration-300 group-hover:scale-105 md:h-[72px] md:w-[72px]">
-                  <Plus className="h-8 w-8 text-primary md:h-9 md:w-9" />
-                </div>
-                <div className="flex-1 space-y-1">
-                  <p className="text-xs uppercase tracking-wide text-[rgba(255,255,255,0.45)]">
-                    New Setup
-                  </p>
-                  <h3 className="text-lg font-semibold leading-tight text-foreground transition-colors duration-300 md:text-xl">
-                    Add New Cafe
-                  </h3>
-                  <p className="text-sm text-[rgba(255,255,255,0.68)] md:text-base">
-                    Register a new gaming cafe
-                  </p>
-                </div>
-              </div>
+              <span className="hx-arena-icon"><Plus className="h-5 w-5" /></span>
+              <span className="hx-arena-text">
+                <span className="hx-arena-kicker">New setup</span>
+                <span className="hx-arena-name">Add a new cafe</span>
+                <span className="hx-arena-meta">Register another gaming cafe</span>
+              </span>
+              <ChevronRight className="hx-arena-chevron h-4 w-4" />
             </button>
           </div>
         </div>
-      </div>
 
       {/* PIN Entry Dialog */}
       <Dialog open={showPinDialog} onOpenChange={setShowPinDialog}>
         <DialogContent className="hx-pin-dialog">
+          <AuthSteps current={3} compact />
           <div className="hx-pin-head">
             <span className="hx-pin-icon">
               {isUnlocking ? <Unlock className="h-6 w-6 animate-pulse" /> : <Lock className="h-6 w-6" />}
@@ -646,7 +636,7 @@ export default function SelectCafePage() {
             >
               {isUnlocking ? (
                 <>
-                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#0a0e1c] border-t-transparent" />
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
                   Checking PIN…
                 </>
               ) : (
