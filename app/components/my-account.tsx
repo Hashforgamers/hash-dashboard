@@ -117,6 +117,10 @@ export function MyAccount() {
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
   const [previewDocument, setPreviewDocument] = useState<string | null>(null);
   const [previewDocumentName, setPreviewDocumentName] = useState<string>("");
+  const [previewDocumentKind, setPreviewDocumentKind] = useState<"pdf" | "image" | "file">("pdf");
+  const [previewDocumentState, setPreviewDocumentState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [previewDocumentError, setPreviewDocumentError] = useState<string>("");
+  const [previewDocumentFileName, setPreviewDocumentFileName] = useState<string>("document");
   const [uploadingDocumentId, setUploadingDocumentId] = useState<number | null>(null);
   const [uploadingDocumentType, setUploadingDocumentType] = useState<string | null>(null);
   const [documentActionMessage, setDocumentActionMessage] = useState<string | null>(null);
@@ -1174,13 +1178,78 @@ const handleCancelEdit = () => {
   }
   };
 
-  const handleDocumentPreview = (documentUrl: string, documentName: string) => {
-    setPreviewDocument(documentUrl);
-    setPreviewDocumentName(documentName);
+  // Documents are shown through the backend (hfg-dashboard -> hfg-onboard), which checks the
+  // owner's login and fetches the file from storage with a signed link. Raw storage links
+  // break for PDFs and Word files, so they are never opened directly.
+  const ownerAuthHeaders = (): Record<string, string> => {
+    const token = typeof window !== "undefined" ? localStorage.getItem("jwtToken") : null;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  };
+
+  const fetchDocumentBlob = async (documentId: number) => {
+    const response = await fetch(`${DASHBOARD_URL}/api/vendor/${vendorId}/documents/${documentId}/file`, {
+      headers: ownerAuthHeaders(),
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      let message = "Could not open this document. Try again in a moment.";
+      try { message = (await response.json())?.message || message; } catch {}
+      if (response.status === 401) message = "Your login has expired. Sign in again to view documents.";
+      throw new Error(message);
+    }
+    const disposition = response.headers.get("Content-Disposition") || "";
+    const fileName = /filename="?([^";]+)"?/i.exec(disposition)?.[1] || "document";
+    return { blob: await response.blob(), fileName };
+  };
+
+  const handleDocumentPreview = async (doc: { id?: number | null; name?: string }) => {
+    if (!vendorId || !doc?.id) return;
+    if (previewDocument) URL.revokeObjectURL(previewDocument);
+    setPreviewDocument(null);
+    setPreviewDocumentName(doc.name || "Document");
+    setPreviewDocumentError("");
+    setPreviewDocumentState("loading");
+    try {
+      const { blob, fileName } = await fetchDocumentBlob(Number(doc.id));
+      const type = blob.type || "";
+      setPreviewDocumentKind(type === "application/pdf" ? "pdf" : type.startsWith("image/") ? "image" : "file");
+      setPreviewDocumentFileName(fileName);
+      setPreviewDocument(URL.createObjectURL(blob));
+      setPreviewDocumentState("ready");
+    } catch (error: any) {
+      setPreviewDocumentError(error?.message || "Could not open this document.");
+      setPreviewDocumentState("error");
+    }
+  };
+
+  const downloadDocument = async (doc: { id?: number | null }) => {
+    if (!vendorId || !doc?.id) return;
+    try {
+      const { blob, fileName } = await fetchDocumentBlob(Number(doc.id));
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (error: any) {
+      setDocumentActionMessage(error?.message || "Could not download this document.");
+    }
+  };
+
+  const DOCUMENT_EXTENSIONS = ["pdf", "jpg", "jpeg", "png", "webp", "doc", "docx"];
+  const documentFileProblem = (file: File) => {
+    const ext = (file.name.split(".").pop() || "").toLowerCase();
+    if (!DOCUMENT_EXTENSIONS.includes(ext)) return "Upload a PDF, JPG, PNG, WEBP, DOC or DOCX file.";
+    if (file.size === 0) return "The file is empty. Choose the document again.";
+    if (file.size > 8 * 1024 * 1024) return "The file is larger than 8 MB. Upload a smaller copy or a photo of it.";
+    return null;
   };
 
   const handleReplaceDocument = async (documentId: number, file: File | null) => {
     if (!vendorId || !documentId || !file) return;
+    const problem = documentFileProblem(file);
+    if (problem) { setDocumentActionMessage(problem); return; }
     setUploadingDocumentId(documentId);
     setDocumentActionMessage(null);
     try {
@@ -1189,7 +1258,7 @@ const handleCancelEdit = () => {
       const response = await api.put<any, FormData>(
         `${DASHBOARD_URL}/api/vendor/${vendorId}/documents/${documentId}`,
         formData,
-        { timeoutMs: 20_000, retries: 0 }
+        { timeoutMs: 90_000, retries: 0, headers: ownerAuthHeaders() }
       );
       if (!response?.success) {
         throw new Error(response?.message || "Failed to update document");
@@ -1213,6 +1282,8 @@ const handleCancelEdit = () => {
 
   const handleUploadMissingDocument = async (documentType: string, file: File | null) => {
     if (!vendorId || !documentType || !file) return;
+    const problem = documentFileProblem(file);
+    if (problem) { setDocumentActionMessage(problem); return; }
     setUploadingDocumentType(documentType);
     setDocumentActionMessage(null);
     try {
@@ -1222,7 +1293,7 @@ const handleCancelEdit = () => {
       const response = await api.post<any, FormData>(
         `${DASHBOARD_URL}/api/vendor/${vendorId}/documents`,
         formData,
-        { timeoutMs: 20_000, retries: 0 }
+        { timeoutMs: 90_000, retries: 0, headers: ownerAuthHeaders() }
       );
       if (!response?.success) {
         throw new Error(response?.message || "Failed to upload document");
@@ -1245,13 +1316,16 @@ const handleCancelEdit = () => {
   };
 
   const closePreview = () => {
+    if (previewDocument) URL.revokeObjectURL(previewDocument);
+    setPreviewDocumentState("idle");
+    setPreviewDocumentError("");
     setPreviewDocument(null);
     setPreviewDocumentName("");
   };
 
   // Document Preview Modal Component
   const DocumentPreviewModal = () => {
-    if (!previewDocument) return null;
+    if (previewDocumentState === "idle") return null;
     return (
       <div className="fixed inset-0 flex items-center justify-center z-50 p-4 bg-black/60 backdrop-blur-sm">
         <motion.div
@@ -1271,12 +1345,25 @@ const handleCancelEdit = () => {
               <X className="h-5 w-5" />
             </Button>
           </div>
-          <div className="w-full h-[70vh] bg-muted rounded-md overflow-hidden">
-            <iframe
-              src={previewDocument}
-              className="w-full h-full border-0"
-              title="Document Preview"
-            />
+          <div className="w-full h-[70vh] bg-muted rounded-md overflow-hidden flex items-center justify-center">
+            {previewDocumentState === "loading" ? (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Opening document…</div>
+            ) : previewDocumentState === "error" ? (
+              <div className="max-w-sm text-center text-sm text-muted-foreground">
+                <p className="font-medium text-foreground">This document could not be opened</p>
+                <p className="mt-1">{previewDocumentError}</p>
+              </div>
+            ) : previewDocument && previewDocumentKind === "image" ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={previewDocument} alt={previewDocumentName} className="max-h-full max-w-full object-contain" />
+            ) : previewDocument && previewDocumentKind === "pdf" ? (
+              <iframe src={previewDocument} className="w-full h-full border-0" title="Document Preview" />
+            ) : (
+              <div className="max-w-sm text-center text-sm text-muted-foreground">
+                <p className="font-medium text-foreground">No preview for this file type</p>
+                <p className="mt-1">Word files can't be shown here. Download it to check the contents.</p>
+              </div>
+            )}
           </div>
           <div className="mt-4 flex justify-end space-x-2">
             <Button
@@ -1287,11 +1374,19 @@ const handleCancelEdit = () => {
               Close
             </Button>
             <Button
-              onClick={() => window.open(previewDocument, '_blank')}
+              onClick={() => {
+                if (!previewDocument) return;
+                const link = document.createElement("a");
+                link.href = previewDocument;
+                link.download = previewDocumentFileName;
+                link.click();
+              }}
+              disabled={previewDocumentState !== "ready"}
               variant="default"
               className="bg-primary hover:bg-primary/90 text-primary-foreground"
             >
-              Open in New Tab
+              <Download className="mr-1 h-4 w-4" />
+              Download
             </Button>
           </div>
         </motion.div>
@@ -2338,9 +2433,9 @@ const ToggleSwitch = ({
                               />
                               <div>
                                 <button
-                                  onClick={() => handleDocumentPreview(doc.documentUrl, doc.name)}
+                                  onClick={() => void handleDocumentPreview(doc)}
                                   className="font-medium text-primary hover:text-primary/80 hover:underline cursor-pointer text-left disabled:opacity-50 disabled:cursor-not-allowed"
-                                  disabled={!doc.documentUrl}
+                                  disabled={!doc.id || !doc.documentUrl}
                                   type="button"
                                 >
                                   {doc.name}
@@ -2378,12 +2473,12 @@ const ToggleSwitch = ({
                               >
                                 {doc.status === "missing" ? "missing" : doc.status}
                               </Badge>
-                              {doc.documentUrl && (
+                              {doc.id && doc.documentUrl && (
                                 <>
                                   <Button
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => handleDocumentPreview(doc.documentUrl, doc.name)}
+                                    onClick={() => void handleDocumentPreview(doc)}
                                     type="button"
                                     className="border-border text-foreground hover:bg-muted hover:text-foreground"
                                   >
@@ -2393,11 +2488,12 @@ const ToggleSwitch = ({
                                   <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={() => window.open(doc.documentUrl, '_blank')}
+                                    onClick={() => void downloadDocument(doc)}
                                     type="button"
                                     className="text-muted-foreground hover:text-foreground hover:bg-muted"
                                   >
-                                    Open
+                                    <Download className="mr-1 h-4 w-4" />
+                                    Download
                                   </Button>
                                 </>
                               )}
@@ -2407,7 +2503,7 @@ const ToggleSwitch = ({
                                     id={`doc-replace-${doc.id}`}
                                     type="file"
                                     className="hidden"
-                                    accept=".pdf,.png,.jpg,.jpeg,.webp"
+                                    accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"
                                     onChange={(e) => {
                                       const selected = e.target.files?.[0] || null;
                                       void handleReplaceDocument(Number(doc.id), selected);
@@ -2442,7 +2538,7 @@ const ToggleSwitch = ({
                                     id={`doc-upload-${doc.document_type}`}
                                     type="file"
                                     className="hidden"
-                                    accept=".pdf,.png,.jpg,.jpeg,.webp"
+                                    accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"
                                     onChange={(e) => {
                                       const selected = e.target.files?.[0] || null;
                                       void handleUploadMissingDocument(String(doc.document_type || ""), selected);
