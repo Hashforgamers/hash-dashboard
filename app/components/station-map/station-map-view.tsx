@@ -28,7 +28,7 @@ import ExtraBookingOverlay from "../extraBookingOverlay"
 import { BookingQuickView } from "../booking-quick-view"
 import { calculateExtraAmount, calculateExtraTime, formatTime, normalizeLiveSlot, releaseSlot } from "../current-slot"
 import {
-  applyLocalPositions, clearLocalLayout, readLocalLayout, readZoom, saveFailureMessage, writeLocalLayout, writeZoom, zoomKey,
+  applyLocalPositions, clearLocalLayout, readLocalLayout, saveFailureMessage, writeLocalLayout,
 } from "@/lib/station-map-storage"
 import { putStationMap, useStationLayout, zonesForCells } from "./station-picker"
 import {
@@ -83,22 +83,11 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
     setTypeFilterState(type)
     try { localStorage.setItem(typeKey, type) } catch { /* ignore */ }
   }, [typeKey])
-  const [zoomType, setZoomType] = useState("")
-  const zoomStorage = zoomKey(vendorId, `${view}.${zoomType || "default"}`)
+  // Every map opens at 100%; −, + and Fit change only the current view (nothing is saved).
   const [zoom, setZoomState] = useState(1)
-  // A zoom picked by hand (or with Fit) is remembered per vendor; auto-fit only until then.
-  const zoomRemembered = useRef(false)
-  useEffect(() => {
-    const saved = readZoom(zoomStorage, ZOOM_MIN, ZOOM_MAX)
-    zoomRemembered.current = saved !== null
-    if (saved !== null) setZoomState(saved)
-  }, [zoomStorage])
   const setZoom = useCallback((value: number) => {
-    const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Number(value.toFixed(2))))
-    zoomRemembered.current = true
-    writeZoom(zoomStorage, next)
-    setZoomState(next)
-  }, [zoomStorage])
+    setZoomState(Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Number(value.toFixed(2)))))
+  }, [])
   const [openId, setOpenId] = useState<number | null>(null)
   const [arranging, setArranging] = useState(false)
   const [draftCells, setDraftCells] = useState<Map<number, Cell>>(new Map())
@@ -203,7 +192,8 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   const activeType = types.some(t => t.type === typeFilter) ? typeFilter
     : [...types].sort((a, b) => b.count - a.count)[0]?.type || ""
   const typeStations = useMemo(() => stations.filter(s => s.type === activeType), [stations, activeType])
-  useEffect(() => setZoomType(activeType), [activeType])
+  // Back to 100% whenever the console tab changes.
+  useEffect(() => setZoomState(1), [activeType])
   const onTypeChangeRef = useRef(onTypeChange)
   onTypeChangeRef.current = onTypeChange
   useEffect(() => {
@@ -261,16 +251,6 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
     if (!box || !box.clientWidth) return null
     return readableFit(box.clientWidth - 32, box.clientHeight - 32, canvasW, canvasH)
   }, [canvasW, canvasH])
-  // Until a zoom is chosen for this type, fit it to the panel (and refit on resize).
-  useEffect(() => {
-    const box = viewportRef.current
-    if (!box || typeStations.length === 0 || arranging) return
-    const autoFit = () => { if (zoomRemembered.current) return; const scale = fit(); if (scale) setZoomState(scale) }
-    autoFit()
-    const observer = new ResizeObserver(autoFit)
-    observer.observe(box)
-    return () => observer.disconnect()
-  }, [typeStations.length, fit, arranging])
 
   // ---- Arrange mode ----
   const startArrange = () => {

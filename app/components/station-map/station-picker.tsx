@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils"
 import { BOOKING_URL, DASHBOARD_URL } from "@/src/config/env"
 import { creditAuthHeaders } from "@/lib/credit-auth"
 import { STATION_STATE_LABEL, layoutStations, mergeZones, normaliseLayout, type Station, type StationState, type Zone } from "@/lib/station-map"
-import { clearLocalLayout, readLocalLayout, readZoom, writeZoom, zoomKey, type LocalLayout } from "@/lib/station-map-storage"
+import { clearLocalLayout, readLocalLayout, zoomKey, type LocalLayout } from "@/lib/station-map-storage"
 import { LABEL_ROW_TRIM, MAP_CELL_H, MAP_CELL_W, MAP_COLUMNS, MAP_GAP, StateDot, StationTile, mapCellPos, readableFit } from "./station-tile"
 
 export type PickerStation = {
@@ -99,7 +99,7 @@ export type FloorEntry = { id: number; type: string; typeName: string; number: n
 /**
  * One console type's block of the cafe floor, at the cells arranged in Gaming
  * Stations > Map (other types' space trimmed away), with its zone label, zoom
- * that is remembered, and a tile renderer supplied by the caller. Used by the
+ * that opens at 100%, and a tile renderer supplied by the caller. Used by the
  * New session picker and the Dashboard schedule map.
  */
 export function FloorCanvas<T extends FloorEntry>({
@@ -107,7 +107,7 @@ export function FloorCanvas<T extends FloorEntry>({
 }: {
   entries: T[]
   zones: Zone[]
-  zoomStorageKey: string
+  zoomStorageKey: string // identifies the view; zoom resets to 100% when it changes (not saved)
   toolbar?: React.ReactNode
   note?: React.ReactNode
   loading?: boolean
@@ -134,34 +134,18 @@ export function FloorCanvas<T extends FloorEntry>({
   const canvasH = extent.rows * (MAP_CELL_H + MAP_GAP) - MAP_GAP - topTrim
 
   const viewportRef = useRef<HTMLDivElement>(null)
-  const [zoom, setZoomState] = useState(() => readZoom(zoomStorageKey, ZOOM_MIN, ZOOM_MAX) ?? 1)
-  // Saved zoom wins; auto-fit (and refit on resize) only until a zoom is chosen.
-  const remembered = useRef(readZoom(zoomStorageKey, ZOOM_MIN, ZOOM_MAX) !== null)
-  useEffect(() => {
-    const saved = readZoom(zoomStorageKey, ZOOM_MIN, ZOOM_MAX)
-    remembered.current = saved !== null
-    if (saved !== null) setZoomState(saved)
-  }, [zoomStorageKey])
+  // Every map opens at 100% and goes back to 100% when the view (console tab) changes;
+  // −, + and Fit change only the current view (nothing is saved).
+  const [zoom, setZoomState] = useState(1)
+  useEffect(() => setZoomState(1), [zoomStorageKey])
   const setZoom = useCallback((value: number) => {
-    const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Number(value.toFixed(2))))
-    remembered.current = true
-    writeZoom(zoomStorageKey, next)
-    setZoomState(next)
-  }, [zoomStorageKey])
+    setZoomState(Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Number(value.toFixed(2)))))
+  }, [])
   const fitScale = useCallback(() => {
     const box = viewportRef.current
     if (!box || !box.clientWidth) return null
     return readableFit(box.clientWidth - 40, box.clientHeight - 40, canvasW, canvasH)
   }, [canvasW, canvasH])
-  useEffect(() => {
-    const box = viewportRef.current
-    if (!box) return
-    const autoFit = () => { if (remembered.current) return; const scale = fitScale(); if (scale !== null) setZoomState(scale) }
-    autoFit()
-    const observer = new ResizeObserver(autoFit)
-    observer.observe(box)
-    return () => observer.disconnect()
-  }, [fitScale])
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
@@ -253,7 +237,7 @@ export function StationFloorPicker({
   loading?: boolean
   note?: string
   canPick: boolean // false: the server assigns the station (view only)
-  zoomStorageKey: string // zoom is remembered per vendor and console type
+  zoomStorageKey: string // identifies the view; zoom resets to 100% when it changes
 }) {
   const floorById = useMemo(() => new Map(floor.map(f => [f.id, f])), [floor])
   // Cells come from the floor (saved map, or this device's pending layout).
