@@ -1,4 +1,5 @@
 "use client"
+import { HashLoader } from "@/components/ui/hash-loader";
 import { useEffect, useMemo, useRef, useState } from "react"
 import { motion } from "framer-motion"
 import { Gamepad2, Loader2, Plus, SearchX } from "lucide-react"
@@ -77,7 +78,7 @@ export default function GamesManagementPage() {
 
         <div ref={scrollRef} className={styles.scroller}>
           {loading ? (
-            <div className="grid min-h-[320px] place-items-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>
+            <HashLoader className="min-h-[320px]" label="Loading games…" />
           ) : vendorGames.length === 0 ? (
             <EmptyState
               icon={<Gamepad2 className="h-8 w-8" />}

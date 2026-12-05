@@ -300,7 +300,7 @@ export default function EmployeeAccessPage() {
                   </Select>
                 </div>
                 <div className="flex items-end md:col-span-1">
-                  <Button className="w-full" onClick={() => void handleCreate()} disabled={!name.trim() || isCreating}>
+                  <Button className="w-full" onClick={() => handleCreate()} disabled={!name.trim() || isCreating}>
                     {isCreating ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> : <UserCog className="mr-2 h-4 w-4" />}
                     {isCreating ? "Adding…" : "Add"}
                   </Button>
@@ -457,7 +457,7 @@ export default function EmployeeAccessPage() {
                     Saving permission changes…
                   </span>
                 )}
-                <Button size="sm" variant="outline" onClick={() => void handleResetPermissions()} disabled={isResettingPermissions}>
+                <Button size="sm" variant="outline" onClick={() => handleResetPermissions()} disabled={isResettingPermissions}>
                   <RefreshCw className={`mr-2 h-3.5 w-3.5 ${isResettingPermissions ? "animate-spin" : ""}`} />
                   {isResettingPermissions ? "Resetting..." : "Reset Default"}
                 </Button>

@@ -285,7 +285,7 @@ export default function WhatsAppSettings() {
       {loadError && (
         <div className="flex flex-wrap items-center justify-between gap-3 p-6 text-sm">
           <p className="text-red-300">{loadError}</p>
-          <Button variant="outline" size="sm" onClick={() => void refresh().catch(e => setLoadError(e.message))}><RefreshCw className="mr-2 h-4 w-4" />Try again</Button>
+          <Button variant="outline" size="sm" onClick={() => refresh().catch(e => setLoadError(e.message))}><RefreshCw className="mr-2 h-4 w-4" />Try again</Button>
         </div>
       )}
 
@@ -305,7 +305,7 @@ export default function WhatsAppSettings() {
           {/* Balance and stats */}
           <div className="grid gap-3 sm:grid-cols-3">
             <Stat icon={Wallet} label="Messages left" value={credits.toLocaleString()} hint="1 message = 1 credit. Undelivered messages are refunded.">
-              <Button className="w-full" disabled={buying || !live || !data.pack_price_paise} onClick={() => void buy()}>
+              <Button className="w-full" disabled={buying || !live || !data.pack_price_paise} onClick={() => buy()}>
                 {buying ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
                 {data.pack_price_paise ? `Add ${data.pack_size || 100} messages · ${rupees(data.pack_price_paise)}` : 'Top-ups open soon'}
               </Button>
@@ -318,7 +318,7 @@ export default function WhatsAppSettings() {
           {lowCredits && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
               <p>{credits === 0 ? 'You’re out of messages, so booking updates are paused.' : `Only ${credits} messages left. Booking updates pause when you run out.`}</p>
-              <Button size="sm" variant="outline" className="border-amber-500/40 bg-transparent" disabled={buying || !data.pack_price_paise} onClick={() => void buy()}>Top up</Button>
+              <Button size="sm" variant="outline" className="border-amber-500/40 bg-transparent" disabled={buying || !data.pack_price_paise} onClick={() => buy()}>Top up</Button>
             </div>
           )}
 
@@ -362,7 +362,7 @@ export default function WhatsAppSettings() {
                             {REMINDER_CHOICES.map(choice => (
                               <button key={choice.minutes} type="button" role="radio" aria-checked={prefs.reminder_minutes === choice.minutes}
                                 disabled={savingKey !== null}
-                                onClick={() => void savePref({ reminder_minutes: choice.minutes }, 'reminder_minutes', `Reminders go out ${choice.label} before the session.`)}
+                                onClick={() => savePref({ reminder_minutes: choice.minutes }, 'reminder_minutes', `Reminders go out ${choice.label} before the session.`)}
                                 className={cn('rounded-full border px-3 py-1 text-xs transition-colors',
                                   prefs.reminder_minutes === choice.minutes ? 'border-primary/60 bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:text-foreground')}>
                                 {choice.label} before
@@ -433,7 +433,7 @@ export default function WhatsAppSettings() {
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-white/[0.03] px-3 py-2 text-sm">
                     <p className="text-muted-foreground">{mode === 'promotion' ? 'Offers are off for your cafe.' : 'Customer updates are off for your cafe.'}</p>
                     <Button size="sm" variant="outline" disabled={savingKey !== null}
-                      onClick={() => void savePref({ [sendPref]: true } as Partial<Preferences>, sendPref, mode === 'promotion' ? 'Offers turned on.' : 'Customer updates turned on.')}>
+                      onClick={() => savePref({ [sendPref]: true } as Partial<Preferences>, sendPref, mode === 'promotion' ? 'Offers turned on.' : 'Customer updates turned on.')}>
                       {mode === 'promotion' ? <Megaphone className="mr-2 h-4 w-4" /> : <Check className="mr-2 h-4 w-4" />}Turn on
                     </Button>
                   </div>
@@ -465,7 +465,7 @@ export default function WhatsAppSettings() {
                   <span>{mode === 'promotion' ? 'This gamer agreed to receive offers from us' : 'This gamer asked for or agreed to messages from us'}</span>
                 </label>
                 <div className="flex flex-wrap items-center gap-3">
-                  <Button disabled={!canSend} onClick={() => void send()}>
+                  <Button disabled={!canSend} onClick={() => send()}>
                     {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}Send · 1 credit
                   </Button>
                   {sendItem && !sendItem.ready && <span className="text-xs text-amber-300">Hash is finishing setup for this message.</span>}
@@ -486,7 +486,7 @@ export default function WhatsAppSettings() {
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-semibold text-foreground">Recent messages</h4>
-              <Button variant="ghost" size="sm" onClick={() => void refresh().then(() => toast.success('Up to date')).catch(e => toast.error(e.message))}>
+              <Button variant="ghost" size="sm" onClick={() => refresh().then(() => toast.success('Up to date')).catch(e => toast.error(e.message))}>
                 <RefreshCw className="mr-2 h-3.5 w-3.5" />Refresh
               </Button>
             </div>

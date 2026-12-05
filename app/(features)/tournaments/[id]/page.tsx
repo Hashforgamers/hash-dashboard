@@ -1,5 +1,6 @@
 'use client';
-import { buttonVariants } from "@/components/ui/button";
+import { HashLoader } from "@/components/ui/hash-loader";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { cn } from "@/lib/utils";
 
 import { useCallback, useState, useEffect } from 'react';
@@ -289,10 +290,7 @@ export default function TournamentDetailPage() {
   // ── Guards ────────────────────────────────────────
   if (tokenLoading || loadingEvent) return (
     <div className="page-container items-center justify-center">
-      <div className="flex flex-col items-center gap-3">
-        <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-        <p className="body-text-muted">Loading tournament…</p>
-      </div>
+      <HashLoader label="Loading tournament…" />
     </div>
   );
 

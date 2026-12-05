@@ -1,5 +1,6 @@
 "use client"
 
+import { HashLoader } from "@/components/ui/hash-loader";
 import { toast } from "sonner";
 import React, { useState, useEffect, useRef, useMemo } from "react"
 import { motion, AnimatePresence } from "framer-motion"
@@ -5763,10 +5764,7 @@ useEffect(() => {
   if (isLoading && !hasRenderableSnapshot) {
     return (
       <main className={embedded ? "h-full min-h-0 bg-background flex items-center justify-center" : "min-h-screen bg-background flex items-center justify-center"}>
-        <div className="text-center">
-          <Loader2 className="w-12 h-12 animate-spin text-primary mx-auto mb-4" />
-          <p className="text-foreground">Loading slot data…</p>
-        </div>
+        <HashLoader label="Loading slot data…" />
       </main>
     )
   }

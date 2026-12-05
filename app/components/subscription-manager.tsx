@@ -302,7 +302,7 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
       {error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-400/40 bg-red-500/10 p-3 text-red-100">
           <span className="flex items-center gap-2"><AlertTriangle className="h-4 w-4 shrink-0" />{error}</span>
-          <Button size="sm" variant="outline" onClick={() => void load()}>Reload</Button>
+          <Button size="sm" variant="outline" onClick={() => load()}>Reload</Button>
         </div>
       )}
 
@@ -322,11 +322,11 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
           </div>
           <div className="flex flex-wrap gap-2">
             {hasPlan && !autopayOn && recurring >= 100 && currentCode && (
-              <Button disabled={locked} onClick={() => void review({code: currentCode}, {cycle: terms!.billing_cycle, extraPcs: terms!.extra_pcs || 0})}>
+              <Button disabled={locked} onClick={() => review({code: currentCode}, {cycle: terms!.billing_cycle, extraPcs: terms!.extra_pcs || 0})}>
                 <Repeat className="mr-2 h-4 w-4" />Turn on autopay
               </Button>
             )}
-            {autopayOn && <Button variant="outline" disabled={busy} onClick={() => void cancelAutopay()}>Turn off autopay</Button>}
+            {autopayOn && <Button variant="outline" disabled={busy} onClick={() => cancelAutopay()}>Turn off autopay</Button>}
             {hasPlan && <Button variant="ghost" onClick={() => { setTab("plans"); setPreview(null); }}>Change plan</Button>}
           </div>
         </div>
@@ -376,7 +376,7 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
       {unapplied && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-400/40 bg-red-500/10 p-4 text-red-100">
           <div><p className="font-medium">Payment received, activation needs Hash support</p><p className="text-red-100/80">Do not pay again. Share reference {unapplied.invoice_number || unapplied.id} with Hash.</p></div>
-          <Button size="sm" variant="outline" onClick={() => void invoice(unapplied)}>View receipt</Button>
+          <Button size="sm" variant="outline" onClick={() => invoice(unapplied)}>View receipt</Button>
         </div>
       )}
       {pending && (
@@ -386,9 +386,9 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
             <p className="text-amber-100/80">{pending.terms.package_name} · {money(pending.amount_paise)}. Resume the same checkout, or cancel it to choose something else.</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={busy} onClick={() => void resume(pending)}>Resume</Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void checkStatus(pending)}>Check status</Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void cancelPurchase(pending)}>Cancel</Button>
+            <Button size="sm" disabled={busy} onClick={() => resume(pending)}>Resume</Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => checkStatus(pending)}>Check status</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => cancelPurchase(pending)}>Cancel</Button>
           </div>
         </div>
       )}
@@ -453,7 +453,7 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
                         </div>
                       </div>
                     )}
-                    <Button className="mt-4 w-full" variant={isCurrent ? "outline" : "default"} disabled={locked || (isCurrent && autopayOn && qty === (terms?.extra_pcs || 0))} onClick={() => void review(plan)}>
+                    <Button className="mt-4 w-full" variant={isCurrent ? "outline" : "default"} disabled={locked || (isCurrent && autopayOn && qty === (terms?.extra_pcs || 0))} onClick={() => review(plan)}>
                       {isCurrent ? (qty !== (terms?.extra_pcs || 0) ? "Update PCs" : autopayOn ? "Current plan" : "Renew this plan") : hasPlan ? "Upgrade" : "Choose plan"}
                     </Button>
                   </article>
@@ -476,7 +476,7 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
                 <input className="mt-1 block w-28 rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground" type="number" min="1" max="10000" step="1" value={addPcs}
                   onChange={(e) => { setAddPcs(Number(e.target.value)); setPreview(null); }} />
               </label>
-              <Button disabled={locked || !Number.isInteger(addPcs) || addPcs < 1} onClick={() => void review(currentPlan, {addPcs: true})}>Review</Button>
+              <Button disabled={locked || !Number.isInteger(addPcs) || addPcs < 1} onClick={() => review(currentPlan, {addPcs: true})}>Review</Button>
               <p className="w-full text-xs text-muted-foreground">{money(extraPcPrice * 100)} per PC per month. You pay the prorated amount until {date(paidThrough)}; {autopayOn ? "autopay then debits the new total." : "your renewal date stays the same."}</p>
             </div>
           ) : (
@@ -505,8 +505,8 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
                         <td className="px-4 py-3"><Badge variant={state.tone}>{state.label}</Badge></td>
                         <td className="px-4 py-3 text-right">
                           {PENDING_STATES.includes(row.state)
-                            ? <Button size="sm" disabled={busy} onClick={() => void resume(row)}>Resume</Button>
-                            : <Button size="sm" variant="outline" onClick={() => void invoice(row)}><FileText className="mr-1.5 h-3.5 w-3.5" />{row.state === "mandate" ? "Details" : "Invoice"}</Button>}
+                            ? <Button size="sm" disabled={busy} onClick={() => resume(row)}>Resume</Button>
+                            : <Button size="sm" variant="outline" onClick={() => invoice(row)}><FileText className="mr-1.5 h-3.5 w-3.5" />{row.state === "mandate" ? "Details" : "Invoice"}</Button>}
                         </td>
                       </tr>
                     );

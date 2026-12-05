@@ -1,6 +1,6 @@
 "use client";
 import { cn } from "@/lib/utils";
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 
 import { useActionFeedback } from "../hooks/use-action-feedback";
 import type React from "react";
