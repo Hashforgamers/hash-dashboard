@@ -17,6 +17,7 @@ import HashLoader from "./ui/HashLoader"
 import { useSocket } from "../context/SocketContext"
 import { useSubscription } from "@/hooks/useSubscription"
 import { useRouter, useSearchParams } from "next/navigation"
+import { ProfileCompletion } from "./profile-completion"
 
 const DashboardWallet = dynamic(
   () => import('./cafe-wallet-workspace').then(module => module.CafeWalletWorkspace),
@@ -419,6 +420,9 @@ export function DashboardContent() {
               </button>
             </motion.div>
           )}  */}
+
+          {/* Complete your profile: documents, bank and photos skipped at signup */}
+          {isOwnerSession && !isLocked && <ProfileCompletion vendorId={vendorId} />}
 
           {/* Top Compact Row */}
           <motion.div
