@@ -1,4 +1,5 @@
 "use client";
+import { normalizePhone, phoneError } from "@/lib/phone"
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -153,10 +154,11 @@ function RapidBookings() {
     const phoneToValidate = selectedName?.phone || phone;
 
 
-    if (!/^\d{10}$/.test(phoneToValidate)) {
-      errors.contactNumber = "Please enter a valid 10-digit phone number";
-    }else{
-      setContactNumber(phoneToValidate)
+    const phoneProblem = phoneToValidate ? phoneError(phoneToValidate) : "Phone number is required";
+    if (phoneProblem) {
+      errors.contactNumber = phoneProblem;
+    } else {
+      setContactNumber(normalizePhone(phoneToValidate))
     }
 
     if (!selectedSlots || selectedSlots.length === 0) {
@@ -414,7 +416,7 @@ function RapidBookings() {
         consoleType: selectedSystem?.type || consoleType,
         name: name,
         email: "demo@1example.com",
-        phone: phone,
+        phone: normalizePhone(phone) || phone,
         bookedDate: normalizeBookedDate(date),
         slotId: slotIds,
         paymentType: paymentType,
