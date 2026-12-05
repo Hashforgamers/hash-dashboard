@@ -154,8 +154,8 @@ export default function GamerCampaignDialog({
   return (
     <Dialog open={open} onOpenChange={value => { if (!sending) onOpenChange(value); }}>
       <DialogContent className="max-h-[92vh] w-[96vw] overflow-y-auto p-0 sm:max-w-4xl">
-        <DialogHeader className="border-b border-border bg-gradient-to-br from-emerald-500/[0.12] via-transparent to-transparent p-5 text-left">
-          <DialogTitle className="flex items-center gap-2 text-lg"><Megaphone className="h-5 w-5 text-emerald-400" />WhatsApp campaign</DialogTitle>
+        <DialogHeader className="border-b border-border p-5 text-left">
+          <DialogTitle className="flex items-center gap-2 text-lg"><Megaphone className="h-5 w-5 text-muted-foreground" />WhatsApp campaign</DialogTitle>
           <DialogDescription>Pick who gets it, pick an offer, send. We check every number first, so you only pay for messages that can be delivered.</DialogDescription>
         </DialogHeader>
 
@@ -163,7 +163,7 @@ export default function GamerCampaignDialog({
           <div className="space-y-6">
             {/* 1. Who */}
             <section className="space-y-2.5">
-              <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 text-[11px] text-emerald-300">1</span>Who should get it?</h4>
+              <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/10 text-[11px] text-foreground">1</span>Who should get it?</h4>
               <div className="grid gap-2 sm:grid-cols-2">
                 {segmentList.map(s => {
                   const count = s.pick(gamers).length;
@@ -171,12 +171,12 @@ export default function GamerCampaignDialog({
                   return (
                     <button key={s.id} type="button" onClick={() => { setSegmentId(s.id); sendKey.current = null; }} disabled={count === 0}
                       className={cn('flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors disabled:opacity-40',
-                        active ? 'border-emerald-500/50 bg-emerald-500/10' : 'border-border hover:bg-white/[0.03]')}>
+                        active ? 'border-primary/60 bg-primary/10' : 'border-border hover:bg-white/[0.03]')}>
                       <span className="min-w-0">
                         <span className="block truncate text-sm text-foreground">{s.label}</span>
                         <span className="block truncate text-xs text-muted-foreground">{s.hint}</span>
                       </span>
-                      <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs tabular-nums', active ? 'bg-emerald-500/20 text-emerald-200' : 'bg-white/5 text-muted-foreground')}>{count}</span>
+                      <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs tabular-nums', active ? 'bg-primary/20 text-foreground' : 'bg-white/5 text-muted-foreground')}>{count}</span>
                     </button>
                   );
                 })}
@@ -185,16 +185,16 @@ export default function GamerCampaignDialog({
 
             {/* 2. What */}
             <section className="space-y-2.5">
-              <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 text-[11px] text-emerald-300">2</span>What’s the offer?</h4>
+              <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/10 text-[11px] text-foreground">2</span>What’s the offer?</h4>
               <div className="flex flex-wrap gap-1.5">
                 {presets.map(p => (
                   <button key={p.id} type="button" onClick={() => { setPresetId(p.id); setText(p.text); sendKey.current = null; }}
-                    className={cn('rounded-full border px-3 py-1 text-xs transition-colors', presetId === p.id ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200' : 'border-border text-muted-foreground hover:text-foreground')}>
+                    className={cn('rounded-full border px-3 py-1 text-xs transition-colors', presetId === p.id ? 'border-primary/60 bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:text-foreground')}>
                     {p.title}
                   </button>
                 ))}
                 <button type="button" onClick={() => { setPresetId('custom'); setText(''); sendKey.current = null; }}
-                  className={cn('inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition-colors', presetId === 'custom' ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200' : 'border-border text-muted-foreground hover:text-foreground')}>
+                  className={cn('inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition-colors', presetId === 'custom' ? 'border-primary/60 bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:text-foreground')}>
                   <PenLine className="h-3 w-3" />Write your own
                 </button>
               </div>
@@ -270,7 +270,7 @@ export default function GamerCampaignDialog({
               )}
             </div>
 
-            <Button className="w-full bg-emerald-600 text-white hover:bg-emerald-500" size="lg" disabled={!canSend} onClick={() => void send()}>
+            <Button className="w-full" size="lg" disabled={!canSend} onClick={() => void send()}>
               {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
               {check?.will_send ? `Send to ${check.will_send} gamer${check.will_send === 1 ? '' : 's'}` : 'Send campaign'}
             </Button>
