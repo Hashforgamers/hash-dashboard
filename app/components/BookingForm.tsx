@@ -1,4 +1,5 @@
 import { badgeVariants } from "@/components/ui/badge";
+import { normalizePhone, phoneError } from "@/lib/phone"
 import { cn } from "@/lib/utils";
 
 import { toast } from "sonner";
@@ -486,6 +487,7 @@ const [isPrivateMode, setIsPrivateMode] = useState<boolean>(false);
     if (!email.trim()) newErrors.email = 'Email is required';
     else if (!/\S+@\S+\.\S+/.test(email)) newErrors.email = 'Email is invalid';
     if (!phone.trim()) newErrors.phone = 'Phone number is required';
+    else if (phoneError(phone)) newErrors.phone = phoneError(phone);
     if (selectedSlots.length === 0) newErrors.slots = 'Please select at least one time slot';
     if (!paymentType) newErrors.payment = 'Please select a payment method';
 
@@ -590,7 +592,7 @@ const [isPrivateMode, setIsPrivateMode] = useState<boolean>(false);
           consoleType: selectedConsole.type,
           name,
           email,
-          phone,
+          phone: normalizePhone(phone) || phone.trim(),
           bookedDate: normalizeBookedDate(selectedDate),
           slotId: selectedSlots,
           paymentType: paymentType === "Monthly Credit" ? "monthly_credit" : paymentType,

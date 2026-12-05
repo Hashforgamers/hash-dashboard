@@ -1,5 +1,6 @@
 "use client"
 
+import { normalizePhone, phoneError } from "@/lib/phone"
 import { HashLoader } from "@/components/ui/hash-loader";
 import { toast } from "sonner";
 import React, { useState, useEffect, useRef, useMemo } from "react"
@@ -2090,6 +2091,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     const hasEmail = Boolean(email.trim())
 
     if (phoneRequired && !hasPhone) newErrors.phone = 'Phone number is required'
+    else if (hasPhone && phoneError(phone)) newErrors.phone = phoneError(phone)
     if (emailRequired && !hasEmail) newErrors.email = 'Email is required'
     if (hasEmail && !/\S+@\S+\.\S+/.test(email)) newErrors.email = 'Email is invalid'
     if (selectedSlots.length === 0) newErrors.slots = 'Please select at least one time slot'
@@ -2125,7 +2127,10 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         if (!hasName) return true
         return squadPhoneRequired && !hasPhone
       })
-      if (hasInvalidMember) {
+      const badMemberPhone = squadMembers.find((m) => m.phone.trim() && phoneError(m.phone))
+      if (badMemberPhone) {
+        newErrors.squad_members = `${badMemberPhone.name.trim() || 'Squad member'}: ${phoneError(badMemberPhone.phone)}`
+      } else if (hasInvalidMember) {
         newErrors.squad_members = squadPhoneRequired
           ? 'Fill both name and phone for squad members, or leave both empty'
           : 'Add a name for each squad member, or leave the row empty'
@@ -2189,7 +2194,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         consoleType: selectedSlots[0]?.console_name || '',
         name,
         email: bookingFieldConfig.email.visible ? email : '',
-        phone: bookingFieldConfig.phone.visible ? phone : '',
+        phone: bookingFieldConfig.phone.visible ? (normalizePhone(phone) || phone.trim()) : '',
         userId: matchedPrimaryUser?.id ?? null,
         bookedDate: normalizeBookedDate(selectedSlots[0]?.date || ''),
         slotId: selectedSlots.map(slot => slot.slot_id),
@@ -2234,7 +2239,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
           members: isSquadMode
             ? squadMembers
                 .filter((m) => m.name.trim() && (m.phone.trim() || !(bookingFieldConfig.phone.visible && bookingFieldConfig.phone.required)))
-                .map((m) => ({ name: m.name.trim(), phone: m.phone.trim() }))
+                .map((m) => ({ name: m.name.trim(), phone: normalizePhone(m.phone) || m.phone.trim() }))
             : [],
         }
       }
