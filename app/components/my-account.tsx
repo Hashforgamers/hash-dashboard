@@ -11,6 +11,7 @@ import { CafeRequests } from './cafe-requests';
 import { CafeWalletWorkspace } from './cafe-wallet-workspace';
 import { SettlementSummaryPanel } from "./settlement-summary-panel";
 import { useState, useEffect, useRef } from "react";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -93,6 +94,7 @@ export function MyAccount() {
   const isOwnerSession = (activeStaff?.role || "owner") === "owner";
   const [cafeImages, setCafeImages] = useState<string[]>([]);
   const [page, setPage] = useState<string | null>("Cafe Gallery");
+  const [notificationTab, setNotificationTab] = useState("whatsapp");
   const linkedSectionRef = useRef<string | null>(null);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -1701,7 +1703,7 @@ const ToggleSwitch = ({
                   <div className="flex flex-col items-center space-y-3">
                    
                     <div className="relative transition-transform duration-300 ease-in-out hover:scale-105">
-                      <div className="h-32 w-32 rounded-full p-[4px] bg-gradient-to-r from-emerald-500 via-blue-500 to-blue-500 animate-spin-slow">
+                      <div className="h-32 w-32 rounded-full border border-border p-[4px]">
                         <div className="h-full w-full rounded-full bg-background flex items-center justify-center overflow-hidden">
                           <img
                             src={HFG_DEFAULT_LOGO}
@@ -3291,8 +3293,16 @@ const ToggleSwitch = ({
   </Card>
 )}
 
-{page === "Notification Preferences" && <WhatsAppSettings />}
 {page === "Notification Preferences" && (
+  <Tabs value={notificationTab} onValueChange={setNotificationTab} className="mb-4">
+    <TabsList>
+      <TabsTrigger value="whatsapp">WhatsApp messages</TabsTrigger>
+      <TabsTrigger value="alerts">Dashboard alerts</TabsTrigger>
+    </TabsList>
+  </Tabs>
+)}
+{page === "Notification Preferences" && notificationTab === "whatsapp" && <WhatsAppSettings />}
+{page === "Notification Preferences" && notificationTab === "alerts" && (
   <Card className="content-card account-panel overflow-hidden">
     <CardHeader className="pb-4">
       <CardTitle className="account-section-title flex items-center gap-2">

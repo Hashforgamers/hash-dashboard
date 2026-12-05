@@ -254,7 +254,7 @@ export default function ForgotPasswordPage() {
   // ─────────────────────────────────────────────────────────────────────────
   return (
     <AuthShell wide>
-        <Card className="rounded-[14px] border border-[rgba(148,160,255,0.2)] bg-[linear-gradient(180deg,#111830,#0b1122)] shadow-[0_24px_70px_rgba(0,0,0,0.45)]">
+        <Card className="rounded-[14px] border border-border bg-card shadow-[0_24px_70px_rgba(0,0,0,0.45)]">
           <CardHeader className="text-center pb-4">
             {/* Step indicator */}
             <StepIndicator step={step} />

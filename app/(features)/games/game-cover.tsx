@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils"
 import { initials, seedHue } from "./library"
 import styles from "./games.module.css"
 
-/** Full-bleed cover art, or a gradient tile seeded from the name when there is none (or it fails to load). */
+/** Full-bleed cover art, or a solid tile coloured from the name when there is none (or it fails to load). */
 export function GameCover({ name, src, className, size = "md" }: { name: string; src?: string | null; className?: string; size?: "sm" | "md" | "lg" }) {
   const [failed, setFailed] = useState(false)
   if (src && !failed) {

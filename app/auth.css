@@ -16,8 +16,8 @@
   --hx-accent-2: hsl(262 80% 62%);
   --hx-field: rgba(255, 255, 255, 0.03);
   --hx-bad-text: #fca5a5;
-  /* the dashboard's own brand gradient (same as the profile avatar) */
-  --hx-gradient: linear-gradient(135deg, hsl(var(--primary) / 0.9), hsl(262 80% 62% / 0.9));
+  /* Solid brand fill: the dashboard uses flat surfaces, no gradients. */
+  --hx-gradient: hsl(var(--primary));
 }
 
 /* ---------- split layout ---------- */
@@ -38,26 +38,18 @@
   align-items: flex-end;
   padding: 56px;
   border-right: 1px solid var(--hx-border);
-  background: linear-gradient(160deg, hsl(224 28% 11%), hsl(var(--background)) 70%);
+  background: hsl(var(--card));
 }
 .hx-auth-glow {
   position: absolute;
   inset: -20%;
-  background:
-    radial-gradient(600px 400px at 30% 30%, hsl(var(--primary) / 0.35), transparent 60%),
-    radial-gradient(500px 360px at 70% 70%, hsl(262 80% 62% / 0.22), transparent 60%);
-  filter: blur(10px);
+  display: none;
 }
 .hx-auth-art::after {
   content: "";
   position: absolute;
   inset: 0;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
-  background-size: 44px 44px;
-  mask-image: linear-gradient(180deg, transparent, #000 40%, transparent);
-  -webkit-mask-image: linear-gradient(180deg, transparent, #000 40%, transparent);
+  display: none;
 }
 .hx-auth-copy { position: relative; z-index: 1; max-width: 460px; }
 .hx-auth-copy h2 { margin: 0 0 18px; font-size: 34px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; color: var(--hx-text); }
@@ -127,7 +119,7 @@
 }
 .hx-button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); border-color: rgba(255, 255, 255, 0.16); }
 .hx-button:active:not(:disabled) { transform: translateY(1px); }
-.hx-button.primary { border-color: transparent; color: hsl(var(--primary-foreground)); background: hsl(var(--primary)); box-shadow: 0 6px 18px hsl(var(--primary) / 0.25); }
+.hx-button.primary { border-color: transparent; color: hsl(var(--primary-foreground)); background: hsl(var(--primary)); }
 .hx-button.primary:hover:not(:disabled) { background: hsl(var(--primary) / 0.9); }
 .hx-button.wide { width: 100%; min-height: 42px; }
 .hx-button:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -142,10 +134,7 @@
   padding: 28px 26px 24px;
   border-radius: 14px;
   border: 1px solid var(--hx-border-strong);
-  background:
-    radial-gradient(420px 220px at 15% -10%, hsl(var(--primary) / 0.22), transparent 60%),
-    radial-gradient(360px 200px at 100% 0%, hsl(262 80% 62% / 0.12), transparent 60%),
-    linear-gradient(180deg, hsl(var(--popover)), hsl(var(--card)));
+  background: hsl(var(--card));
   color: var(--hx-text);
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
   overflow-x: hidden;
@@ -156,19 +145,14 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-  background-size: 32px 32px;
-  mask-image: linear-gradient(180deg, #000, transparent 55%);
-  -webkit-mask-image: linear-gradient(180deg, #000, transparent 55%);
+  display: none;
 }
 .hx-pin-dialog > :not(:last-child), .hx-pin-dialog > .hx-pin-actions { position: relative; }
 .hx-pin-dialog > button:last-child { top: 14px; right: 14px; color: var(--hx-muted); }
 .hx-pin-head { display: grid; justify-items: center; gap: 6px; text-align: center; }
 .hx-pin-icon {
   display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 8px; border-radius: 14px;
-  color: #fff; background: var(--hx-gradient); box-shadow: 0 8px 24px hsl(var(--primary) / 0.35);
+  color: hsl(var(--primary)); background: hsl(var(--primary) / 0.12); border: 1px solid hsl(var(--primary) / 0.25);
 }
 .hx-pin-dialog .hx-pin-head h2 { margin: 0; padding: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.02em; color: var(--hx-text); }
 .hx-pin-head p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--hx-muted); }
@@ -187,7 +171,7 @@
   transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
 }
 .hx-pin-box.filled { border-color: hsl(var(--primary) / 0.45); background: hsl(var(--primary) / 0.08); }
-.hx-pin-box .dot { width: 12px; height: 12px; border-radius: 999px; background: var(--hx-gradient); box-shadow: 0 0 12px hsl(var(--primary) / 0.55); }
+.hx-pin-box .dot { width: 12px; height: 12px; border-radius: 999px; background: hsl(var(--foreground)); }
 .hx-pin-code:focus-within .hx-pin-box.active { border-color: hsl(var(--primary) / 0.7); box-shadow: 0 0 0 3px hsl(var(--primary) / 0.18); }
 .hx-pin-code:focus-within .hx-pin-box.active:not(.filled)::after { content: ""; width: 2px; height: 26px; border-radius: 2px; background: var(--hx-accent); animation: hx-caret 1s steps(1) infinite; }
 .hx-pin-code.is-error .hx-pin-box { border-color: rgba(255, 122, 122, 0.55); }
@@ -238,18 +222,11 @@
 }
 .hx-arena-glow {
   position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background:
-    radial-gradient(700px 420px at 12% -8%, hsl(var(--primary) / 0.16), transparent 60%),
-    radial-gradient(620px 380px at 95% 105%, hsl(262 80% 62% / 0.1), transparent 60%);
+  display: none;
 }
 .hx-arena::after {
   content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-  background-size: 44px 44px;
-  mask-image: radial-gradient(900px 520px at 50% 30%, #000, transparent 75%);
-  -webkit-mask-image: radial-gradient(900px 520px at 50% 30%, #000, transparent 75%);
+  display: none;
 }
 .hx-arena-top { display: flex; align-items: center; justify-content: space-between; padding: 22px 32px; }
 .hx-arena-top .hx-auth-brand { margin: 0; }
@@ -267,7 +244,7 @@
 .hx-arena-card:hover { border-color: hsl(var(--primary) / 0.5); background: hsl(var(--popover)); transform: translateY(-1px); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35); }
 .hx-arena-card:focus-visible { outline: 2px solid hsl(var(--primary) / 0.7); outline-offset: 2px; }
 .hx-arena-card.add { border-style: dashed; background: transparent; }
-.hx-arena-icon { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 10px; color: #fff; background: var(--hx-gradient); box-shadow: 0 6px 16px hsl(var(--primary) / 0.25); }
+.hx-arena-icon { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 10px; color: hsl(var(--primary)); background: hsl(var(--primary) / 0.12); }
 .hx-arena-card.add .hx-arena-icon { color: hsl(var(--primary)); background: hsl(var(--primary) / 0.12); box-shadow: none; }
 .hx-arena-text { display: grid; gap: 2px; min-width: 0; flex: 1; }
 .hx-arena-kicker { font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--hx-subtle); }
