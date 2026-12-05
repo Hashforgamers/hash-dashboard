@@ -674,3 +674,31 @@ body {
     max-width: none;
   }
 }
+
+/* Complete your profile checklist (dashboard home) */
+.profile-checklist { margin-bottom: 0.5rem; border: 1px solid hsl(var(--primary) / 0.28); border-radius: 12px; background: linear-gradient(90deg, hsl(var(--primary) / 0.12), hsl(var(--card))); }
+.profile-checklist-bar { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0.625rem 0.5rem 0.75rem; }
+.profile-checklist-icon { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 8px; background: hsl(var(--primary) / 0.18); color: hsl(var(--primary)); flex-shrink: 0; }
+.profile-checklist-title { display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; white-space: nowrap; }
+.profile-checklist-title strong { font-size: 0.85rem; font-weight: 650; }
+.profile-checklist-title span { font-size: 0.75rem; color: hsl(var(--muted-foreground)); }
+.profile-checklist-track { flex: 1; min-width: 3rem; max-width: 12rem; height: 4px; border-radius: 4px; background: hsl(var(--muted-foreground) / 0.2); overflow: hidden; }
+.profile-checklist-track > div { height: 100%; border-radius: 4px; background: hsl(var(--primary)); }
+.profile-checklist-next { margin-left: auto; font-size: 0.8rem; font-weight: 600; color: hsl(var(--primary)); white-space: nowrap; }
+.profile-checklist-next:hover { text-decoration: underline; }
+.profile-checklist em { margin-left: 0.375rem; font-style: normal; font-size: 0.7rem; padding: 0.05rem 0.375rem; border-radius: 999px; background: hsl(var(--primary) / 0.16); }
+.profile-checklist-toggle { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 8px; color: hsl(var(--muted-foreground)); }
+.profile-checklist-toggle:hover { background: hsl(var(--muted-foreground) / 0.12); color: hsl(var(--foreground)); }
+.profile-checklist-items { list-style: none; margin: 0; padding: 0.25rem 0.75rem 0.625rem; display: grid; gap: 0.375rem; }
+.profile-checklist-items li { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0.625rem; border-radius: 10px; background: hsl(var(--card)); border: 1px solid hsl(var(--border)); }
+.profile-checklist-items li > div { flex: 1; min-width: 0; }
+.profile-checklist-items strong { display: block; font-size: 0.82rem; font-weight: 600; }
+.profile-checklist-items small { display: block; font-size: 0.74rem; color: hsl(var(--muted-foreground)); }
+.profile-checklist-items a { font-size: 0.78rem; font-weight: 600; color: hsl(var(--primary)); white-space: nowrap; }
+.profile-checklist-dot { display: grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 50%; border: 1.5px solid hsl(var(--muted-foreground) / 0.5); flex-shrink: 0; }
+.profile-checklist-items li.done .profile-checklist-dot { border-color: hsl(152 60% 45%); background: hsl(152 60% 45%); color: #fff; }
+.profile-checklist-items li.done strong { color: hsl(var(--muted-foreground)); text-decoration: line-through; }
+.profile-checklist-status { font-size: 0.74rem; color: hsl(152 60% 45%); font-weight: 600; }
+@media (max-width: 640px) {
+  .profile-checklist-track, .profile-checklist-title span { display: none; }
+}
