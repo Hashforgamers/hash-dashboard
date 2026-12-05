@@ -16,7 +16,7 @@ import { BOOKING_URL, DASHBOARD_URL } from "@/src/config/env";
 import { mergeConsecutiveBookings } from "@/app/utils/slot-utils";
 import QrLiveSessions from "./qr-live-sessions";
 import { PcConfirmation, usePcConfirmations } from './pc-confirmation';
-import HashLoader from './ui/HashLoader';
+import { SectionSkeleton } from '@/components/ui/section-skeleton';
 import ExtraBookingOverlay from "./extraBookingOverlay";
 import MealDetailsModal from "./mealsDetailmodal";
 import { useStationLabels } from "@/app/hooks/useStationLabels";
@@ -1094,7 +1094,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
     <div className="dashboard-module dashboard-module-panel live-session-card flex h-full min-h-0 flex-col overflow-hidden rounded-lg p-3 sm:p-4">
       {currentSlots?.available ? (
         <div className="flex h-full items-center justify-center">
-          <HashLoader />
+          <SectionSkeleton rows={4} label="Loading live sessions…" />
         </div>
       ) : (
         <>

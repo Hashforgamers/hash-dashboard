@@ -40,7 +40,7 @@ import { jwtDecode } from "jwt-decode";
 import { DASHBOARD_URL } from "@/src/config/env";
 import { VENDOR_ONBOARD_URL } from "@/src/config/env"
 import { BOOKING_URL } from "@/src/config/env"
-import HashLoader from "./ui/HashLoader";
+import { SectionSkeleton } from "@/components/ui/section-skeleton";
 import { motion } from "framer-motion";
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faIndianRupeeSign } from '@fortawesome/free-solid-svg-icons'
@@ -1587,7 +1587,7 @@ const handleDeleteImage = async (imageIndex: number) => {
     prevPageRef.current = page;
   }, [page]);
 
-  if (loading) return <HashLoader className="min-h-[500px]" />;
+  if (loading) return <SectionSkeleton variant="cards" rows={4} label="Loading your account…" />;
   if (!data) return <div className="text-center text-destructive p-8">Failed to load data. Please try again later.</div>;
 
   // Add this Toggle Switch component before your main component

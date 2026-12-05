@@ -25,7 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { jwtDecode } from "jwt-decode";
 import React from "react";
 import { DASHBOARD_URL} from "@/src/config/env";
-import HashLoader from "./ui/HashLoader";
+import { SectionSkeleton } from "@/components/ui/section-skeleton";
 import { MobileCompactCard } from "@/components/ui/mobile-compact-card";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { readStringParam, updateSearchParams } from "@/lib/deeplink";
@@ -702,7 +702,7 @@ export function TransactionTable() {
   };
 
   if (boolTrans) {
-    return <HashLoader className="min-h-[500px]" />;
+    return <SectionSkeleton variant="table" rows={8} label="Loading transactions…" />;
   }
 
   const reportTabs=<nav className="flex gap-2 border-b pb-2" aria-label="Transaction report views"><Button variant={reportView==='bookings'?'secondary':'ghost'} onClick={()=>setReportView('bookings')}>Booking transactions</Button><Button variant={reportView==='settlement'?'secondary':'ghost'} onClick={()=>setReportView('settlement')}>Settlement</Button><Button variant={reportView==='ledger'?'secondary':'ghost'} onClick={()=>setReportView('ledger')}>Money & wallet ledger</Button><Button variant={reportView==='shifts'?'secondary':'ghost'} onClick={()=>setReportView('shifts')}>Shifts & cash drawer</Button>{vendorId && <HistoryImport key={vendorId} vendor={vendorId} />}</nav>;
