@@ -1,7 +1,7 @@
 'use client';
 
 import { releaseButtonClass } from "./live-session-actions";
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { cn } from "@/lib/utils";
 import { confirmDialog } from "@/app/components/confirm-dialog";
 import { LiveSessionDue } from './live-session-due';

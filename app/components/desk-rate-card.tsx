@@ -1,5 +1,5 @@
 "use client"
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { useEffect, useState, type ReactNode } from "react"
 import { ConsoleLinks } from "./desk-console-mapping"
 import { RateCardsOverview } from "./rate-card-view"

@@ -1,4 +1,4 @@
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { cn } from "@/lib/utils";
 // frontend/src/pages/PassRedemption.tsx
 import { approvePassBooking } from "@/lib/pass-booking-approval"

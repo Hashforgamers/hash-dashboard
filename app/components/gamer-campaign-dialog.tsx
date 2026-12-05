@@ -270,7 +270,7 @@ export default function GamerCampaignDialog({
               )}
             </div>
 
-            <Button className="w-full" size="lg" disabled={!canSend} onClick={() => void send()}>
+            <Button className="w-full" size="lg" disabled={!canSend} onClick={() => send()}>
               {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
               {check?.will_send ? `Send to ${check.will_send} gamer${check.will_send === 1 ? '' : 's'}` : 'Send campaign'}
             </Button>

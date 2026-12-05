@@ -1,4 +1,4 @@
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { cn } from "@/lib/utils";
 // components/MealDetailsModal.tsx - Complete responsive version
 import React, { useState, useEffect, useMemo } from 'react';

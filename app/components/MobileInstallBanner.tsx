@@ -1,5 +1,5 @@
 "use client";
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 
 import { useEffect, useMemo, useState } from "react";
 import { Download, Smartphone, X } from "lucide-react";

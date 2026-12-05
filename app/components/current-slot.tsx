@@ -1,5 +1,5 @@
 import { checkoutButtonClass, releaseButtonClass, retryButtonClass } from "./live-session-actions";
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { cn } from "@/lib/utils";
 import { isFlexBooking } from "@/lib/flex-booking";
 import { badgeVariants } from "@/components/ui/badge";

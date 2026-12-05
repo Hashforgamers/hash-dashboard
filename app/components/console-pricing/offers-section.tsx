@@ -1,3 +1,4 @@
+import { HashLoader } from "@/components/ui/hash-loader";
 import { badgeVariants } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { ComponentType } from "react";
@@ -95,10 +96,7 @@ export function OffersSection({
       </div>
 
       {isLoadingOffers ? (
-        <div className="flex-1 flex flex-col items-center justify-center gap-3 text-muted-foreground">
-          <Loader2 className="w-10 h-10 animate-spin text-primary" />
-          <p className="body-text-muted">Loading offers…</p>
-        </div>
+        <HashLoader className="flex-1" label="Loading offers…" />
       ) : offers.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed py-8 border-border">
           <Sparkles className="w-6 h-6 text-muted-foreground" />

@@ -68,7 +68,7 @@ export default function ShiftReport({vendorId}: {vendorId: number}) {
         <p className="mt-1 max-w-2xl text-xs text-muted-foreground">Each shift starts with a cash count and ends with one. Desk payments (bookings, wallet top-ups, food, extra time) are counted in the shift that was open when they were taken. Times are IST.</p>
       </div>
       <div className="flex gap-2">
-        <Button variant="outline" size="sm" disabled={loading} onClick={() => void load()}><RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />Refresh</Button>
+        <Button variant="outline" size="sm" disabled={loading} onClick={() => load()}><RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />Refresh</Button>
         <Button size="sm" disabled={!rows?.length} onClick={download}><Download className="mr-1.5 h-3.5 w-3.5" />Download CSV</Button>
       </div>
     </header>

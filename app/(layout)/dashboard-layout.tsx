@@ -1,5 +1,6 @@
 "use client"
 
+import { HashLoader } from "@/components/ui/hash-loader";
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { ChevronsLeft, ChevronsRight } from "lucide-react"
 import { usePathname, useRouter } from "next/navigation"
@@ -252,7 +253,7 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
             }`}
           >
             {hasAccess && subscriptionPending ? (
-              <div role="status" aria-live="polite" className="flex min-h-[220px] items-center justify-center text-sm text-muted-foreground">Loading your workspace…</div>
+              <HashLoader label="Loading your workspace…" />
             ) : hasAccess && hasSubscriptionAccess ? (
               children
             ) : !hasAccess ? (

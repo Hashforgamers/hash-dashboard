@@ -1,5 +1,6 @@
 "use client";
 
+import { HashLoader } from "@/components/ui/hash-loader";
 import React, { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { jwtDecode } from "jwt-decode";
@@ -124,9 +125,7 @@ const ConsoleSelector: React.FC<ConsoleSelectorProps> = ({ onSelectConsole }) =>
       <h2 className="mb-6 text-center text-2xl font-semibold">Select Console Type</h2>
 
       {isLoading ? (
-        <div className="flex items-center justify-center py-12">
-          <div className="h-12 w-12 animate-spin rounded-full border-b-2 border-t-2 border-emerald-500"></div>
-        </div>
+        <HashLoader label="Loading consoles…" />
       ) : !hasConsoles ? (
         <div className="py-10 text-center">
           <p className="mb-2 text-muted-foreground">No available console types found for this cafe.</p>

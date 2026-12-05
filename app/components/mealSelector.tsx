@@ -1,4 +1,4 @@
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import React, { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import {

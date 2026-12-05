@@ -1,5 +1,6 @@
 "use client";
-import { buttonVariants } from "@/components/ui/button";
+import { HashLoader } from "@/components/ui/hash-loader";
+import { buttonVariants } from "@/components/ui/button-variants";
 
 import DeskRateEditor from "./desk-rate-card";
 import { creditAuthHeaders } from "@/lib/credit-auth";
@@ -1476,10 +1477,7 @@ export default function ConsolePricing() {
           </div>
 
           {isLoadingControllerPricing ? (
-            <div className="flex-1 flex flex-col items-center justify-center gap-3 text-muted-foreground">
-              <Loader2 className="w-10 h-10 animate-spin text-primary" />
-              <p className="body-text-muted">Loading controller pricing…</p>
-            </div>
+            <HashLoader className="flex-1" label="Loading controller pricing…" />
           ) : (
           <div className="min-h-0 flex-1 overflow-y-auto pr-1 space-y-3">
             {controllerConsoleTabs.length === 0 ? (

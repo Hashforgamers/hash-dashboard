@@ -650,7 +650,7 @@ export default function GamersCreditControl() {
                   <button type="button" onClick={() => setSettleAmount(String(Number(Number(openAccount.outstanding_amount).toFixed(2))))} className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground">Full {money(openAccount.outstanding_amount)}</button>
                 </div>
                 <Segmented label="Payment method" value={settleMode} options={PAY_METHODS} onChange={setSettleMode} />
-                <Button className="h-11 w-full" disabled={isSettling || !(collectValue > 0)} onClick={() => void settleNow(openAccount)}>
+                <Button className="h-11 w-full" disabled={isSettling || !(collectValue > 0)} onClick={() => settleNow(openAccount)}>
                   {isSettling ? "Recording…" : collectValue > 0 ? `Collect ${money(collectValue)} by ${settleMode}` : "Enter amount"}
                 </Button>
               </section>
@@ -666,7 +666,7 @@ export default function GamersCreditControl() {
                   <Field label="Reason"><Input maxLength={200} placeholder="e.g. Wrong charge on 28 Nov" value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} className="h-9" /></Field>
                 </div>
                 <p className="text-[11px] text-muted-foreground">Plus adds to what they owe, minus reduces it. This is not a payment.</p>
-                <Button size="sm" variant="outline" disabled={isAdjusting || !adjustAmount || adjustReason.trim().length < 5} onClick={() => void adjustBalance(openAccount)}>{isAdjusting ? "Saving…" : "Save correction"}</Button>
+                <Button size="sm" variant="outline" disabled={isAdjusting || !adjustAmount || adjustReason.trim().length < 5} onClick={() => adjustBalance(openAccount)}>{isAdjusting ? "Saving…" : "Save correction"}</Button>
               </div>}
             </div>
 

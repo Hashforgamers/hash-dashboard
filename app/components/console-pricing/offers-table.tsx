@@ -1,4 +1,4 @@
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { cn } from "@/lib/utils";
 import type { ComponentType } from "react";
 import { Calendar, Clock, Loader2, Pencil, Trash2 } from "lucide-react";
