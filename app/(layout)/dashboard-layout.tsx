@@ -253,7 +253,7 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
             }`}
           >
             {hasAccess && subscriptionPending ? (
-              <HashLoader label="Loading your workspace…" />
+              <HashLoader fullScreen label="Loading…" />
             ) : hasAccess && hasSubscriptionAccess ? (
               children
             ) : !hasAccess ? (

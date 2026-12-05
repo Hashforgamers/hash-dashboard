@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { useDashboardData } from "@/app/context/DashboardDataContext"
 import { useAccess } from "@/app/context/AccessContext"
-import HashLoader from "./ui/HashLoader"
+import { DashboardSkeleton } from "@/components/ui/section-skeleton"
 import { useSocket } from "../context/SocketContext"
 import { useSubscription } from "@/hooks/useSubscription"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -383,13 +383,13 @@ export function DashboardContent() {
   )
 
   if (!dashboardData) {
-    return <HashLoader className="py-[42vh]" />
+    return <DashboardSkeleton />
   }
 
   return (
     <>
       {dashboardData?.available ? (
-        <HashLoader className="py-[50vh]" />
+        <DashboardSkeleton />
       ) : (
         <div className="operations-dashboard relative flex h-full min-h-0 flex-col gap-2 overflow-hidden text-foreground max-md:gap-1.5 sm:gap-3">
           {isLocked && <LockedOverlay />}
