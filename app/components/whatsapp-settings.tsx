@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   BellRing, CalendarCheck2, Check, CheckCheck, ChevronDown, Clock3, Copy, ExternalLink, Gift, Link2,
-  Loader2, Megaphone, MessageCircle, RefreshCw, Send, ShieldCheck, Sparkles, Wallet,
+  Loader2, Megaphone, MessageCircle, RefreshCw, Send, ShieldCheck, Plus, Wallet,
 } from 'lucide-react';
 import { useAccess } from '@/app/context/AccessContext';
 import { BOOKING_URL } from '@/src/config/env';
@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 
 type Kind = 'confirmation' | 'reminder' | 'booking_link' | 'update' | 'promotion';
@@ -106,6 +107,7 @@ export default function WhatsAppSettings() {
   const [buying, setBuying] = useState(false);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [openPreview, setOpenPreview] = useState<Kind | null>(null);
+  const [tab, setTab] = useState('overview');
 
   const [mode, setMode] = useState<'update' | 'promotion'>('update');
   const [recipient, setRecipient] = useState('');
@@ -254,11 +256,11 @@ export default function WhatsAppSettings() {
   return (
     <section className="content-card account-panel mb-5 overflow-hidden">
       {/* Header */}
-      <div className="relative border-b border-border bg-gradient-to-br from-emerald-500/[0.12] via-transparent to-transparent p-5 sm:p-6">
+      <div className="border-b border-border p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex items-start gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-600 shadow-lg shadow-emerald-500/20">
-              <MessageCircle className="h-6 w-6 text-white" />
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-white/[0.04]">
+              <MessageCircle className="h-5 w-5 text-emerald-400" />
             </div>
             <div>
               <h3 className="text-lg font-semibold text-foreground">WhatsApp messages</h3>
@@ -292,12 +294,19 @@ export default function WhatsAppSettings() {
       )}
 
       {data && prefs && (
-        <div className="space-y-8 p-5 sm:p-6">
+        <Tabs value={tab} onValueChange={setTab} className="p-5 sm:p-6">
+          <TabsList className="mb-5 h-auto w-full justify-start overflow-x-auto sm:w-auto">
+            <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="automatic">Automatic messages</TabsTrigger>
+            <TabsTrigger value="send">Send a message</TabsTrigger>
+            <TabsTrigger value="activity">Activity</TabsTrigger>
+          </TabsList>
+          <TabsContent value="overview" className="mt-0 space-y-5">
           {/* Balance and stats */}
           <div className="grid gap-3 sm:grid-cols-3">
             <Stat icon={Wallet} label="Messages left" value={credits.toLocaleString()} hint="1 message = 1 credit. Undelivered messages are refunded.">
-              <Button className="w-full bg-emerald-600 text-white hover:bg-emerald-500" disabled={buying || !live || !data.pack_price_paise} onClick={() => void buy()}>
-                {buying ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
+              <Button className="w-full" disabled={buying || !live || !data.pack_price_paise} onClick={() => void buy()}>
+                {buying ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
                 {data.pack_price_paise ? `Add ${data.pack_size || 100} messages · ${rupees(data.pack_price_paise)}` : 'Top-ups open soon'}
               </Button>
             </Stat>
@@ -313,6 +322,17 @@ export default function WhatsAppSettings() {
             </div>
           )}
 
+          <div className="grid gap-3 sm:grid-cols-3">
+            {([['automatic', 'Automatic messages', `${AUTOMATIONS.filter(a => prefs[a.pref]).length} of ${AUTOMATIONS.length} on`], ['send', 'Send a message', 'Update or offer to one gamer'], ['activity', 'Activity', `${data.messages.length ? data.messages.length + ' recent messages' : 'No messages yet'}`]] as const).map(([value, title, hint]) => (
+              <button key={value} type="button" onClick={() => setTab(value)} className="rounded-xl border border-border px-4 py-3 text-left transition-colors hover:bg-white/[0.03]">
+                <span className="block text-sm font-medium text-foreground">{title}</span>
+                <span className="block text-xs text-muted-foreground">{hint}</span>
+              </button>
+            ))}
+          </div>
+          </TabsContent>
+
+          <TabsContent value="automatic" className="mt-0">
           {/* Automatic messages */}
           <div className="space-y-3">
             <div>
@@ -344,7 +364,7 @@ export default function WhatsAppSettings() {
                                 disabled={savingKey !== null}
                                 onClick={() => void savePref({ reminder_minutes: choice.minutes }, 'reminder_minutes', `Reminders go out ${choice.label} before the session.`)}
                                 className={cn('rounded-full border px-3 py-1 text-xs transition-colors',
-                                  prefs.reminder_minutes === choice.minutes ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200' : 'border-border text-muted-foreground hover:text-foreground')}>
+                                  prefs.reminder_minutes === choice.minutes ? 'border-primary/60 bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:text-foreground')}>
                                 {choice.label} before
                               </button>
                             ))}
@@ -387,6 +407,9 @@ export default function WhatsAppSettings() {
             </div>
           </div>
 
+          </TabsContent>
+
+          <TabsContent value="send" className="mt-0">
           {/* Send a message */}
           <div className="space-y-3">
             <div>
@@ -395,12 +418,12 @@ export default function WhatsAppSettings() {
             </div>
             <div className="grid gap-5 rounded-xl border border-border p-4 lg:grid-cols-[1fr_minmax(0,22rem)]">
               <div className="space-y-4">
-                <div className="inline-flex rounded-lg border border-border bg-white/[0.03] p-1" role="tablist" aria-label="Message type">
+                <div className="inline-flex rounded-lg bg-[rgba(118,118,128,0.18)] p-0.5" role="tablist" aria-label="Message type">
                   {([['update', 'Update', MessageCircle], ['promotion', 'Offer', Gift]] as const).map(([value, label, Icon]) => (
                     <button key={value} type="button" role="tab" aria-selected={mode === value}
                       onClick={() => { setMode(value); setConsent(false); sendKey.current = null; }}
                       className={cn('inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors',
-                        mode === value ? 'bg-emerald-600 text-white shadow' : 'text-muted-foreground hover:text-foreground')}>
+                        mode === value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
                       <Icon className="h-4 w-4" />{label}
                     </button>
                   ))}
@@ -442,7 +465,7 @@ export default function WhatsAppSettings() {
                   <span>{mode === 'promotion' ? 'This gamer agreed to receive offers from us' : 'This gamer asked for or agreed to messages from us'}</span>
                 </label>
                 <div className="flex flex-wrap items-center gap-3">
-                  <Button className="bg-emerald-600 text-white hover:bg-emerald-500" disabled={!canSend} onClick={() => void send()}>
+                  <Button disabled={!canSend} onClick={() => void send()}>
                     {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}Send · 1 credit
                   </Button>
                   {sendItem && !sendItem.ready && <span className="text-xs text-amber-300">Hash is finishing setup for this message.</span>}
@@ -456,6 +479,9 @@ export default function WhatsAppSettings() {
             </div>
           </div>
 
+          </TabsContent>
+
+          <TabsContent value="activity" className="mt-0 space-y-5">
           {/* Activity */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
@@ -512,7 +538,9 @@ export default function WhatsAppSettings() {
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
             Gamers can reply STOP at any time and we stop messaging them. Booking updates only go to gamers who booked with you.
           </p>
-        </div>
+          </TabsContent>
+        </Tabs>
+        
       )}
     </section>
   );
