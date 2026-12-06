@@ -19,7 +19,7 @@ export async function fetchSettlementSummary(
 ): Promise<SettlementSummary | null> {
   const res = await api.get<any>(
     `${DASHBOARD_URL}/api/vendor/${vendorId}/settlements/summary?from=${from}&to=${to}`,
-    { timeoutMs: 12_000, retries: 1 },
+    { timeoutMs: 30_000, retries: 1 },
   );
   if (!res?.success) return null;
   return { from: res.from, to: res.to, totals: res.totals, rows: Array.isArray(res.rows) ? res.rows : [], payouts: res.payouts || [] };

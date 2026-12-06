@@ -30,6 +30,8 @@ import { MobileCompactCard } from "@/components/ui/mobile-compact-card";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { readStringParam, updateSearchParams } from "@/lib/deeplink";
 import { useSocket } from "@/app/context/SocketContext";
+import { useDashboardData } from "@/app/context/DashboardDataContext";
+import { ApiError } from "@/lib/http-client";
 import { useApiClient } from "@/app/hooks/useApiClient";
 import { SettlementSummaryPanel, fetchSettlementSummary } from "./settlement-summary-panel";
 import { buildSettlementWorkbook, settlementReportFileName } from "@/lib/settlement-report";
@@ -77,6 +79,23 @@ interface Transaction {
   sgstAmount?: number;
   igstAmount?: number;
   totalWithTax?: number;
+}
+
+const MOBILE_PAGE_SIZE = 50;
+const LIVE_RELOAD_GAP_MS = 10_000;
+
+function describeLoadError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return "Your session has expired. Sign in again to see transactions.";
+    if (error.status === 403) return error.message && error.message !== "Forbidden"
+      ? error.message
+      : "Your role or plan does not include transactions.";
+    if (error.status === 400) return error.message;
+  }
+  const message = error instanceof Error ? error.message : "";
+  if (/timeout/i.test(message)) return "The report is taking too long. Try a shorter date range or retry.";
+  if (typeof navigator !== "undefined" && !navigator.onLine) return "You are offline. Transactions will load when you are back online.";
+  return "Could not load transactions. Please retry.";
 }
 
 interface VendorTaxProfile {
@@ -183,7 +202,14 @@ export function TransactionTable() {
   const [searchTerm, setSearchTerm] = useState("");
   const [token, setToken] = useState<string | null>(null);
   const { socket } = useSocket();
-  const [vendorId, setVendorId] = useState<number | null>(null);
+  // The cafe picked in the cafe switcher, like every other page; the token's
+  // own cafe only when nothing is picked.
+  const { vendorId: selectedVendorId } = useDashboardData();
+  const [tokenVendorId, setVendorId] = useState<number | null>(null);
+  const vendorId = selectedVendorId ?? tokenVendorId;
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [mobileLimit, setMobileLimit] = useState(MOBILE_PAGE_SIZE);
   const [fromDate, setFromDate] = useState<string>(getMonthStartISODate());
   const [toDate, setToDate] = useState<string>(getTodayISODate());
   const [appliedFromDate, setAppliedFromDate] = useState<string>(getMonthStartISODate());
@@ -344,27 +370,35 @@ export function TransactionTable() {
 
     const controller = new AbortController();
     let inFlight = false;
+    let lastLoadAt = 0;
     const loadData = async (initial = false) => {
       if (inFlight || controller.signal.aborted || (!initial && document.hidden)) return;
       inFlight = true;
-      if (initial) setBoolTrans(true);
+      if (initial) {
+        setBoolTrans(true);
+        setTransactions([]);
+        setMobileLimit(MOBILE_PAGE_SIZE);
+        setLoadError(null);
+      }
+      lastLoadAt = Date.now();
 
       try {
         const data = await httpJson<Transaction[]>(apiUrl, {
           headers: { Authorization: `Bearer ${token}` },
           signal: controller.signal,
-          timeoutMs: 12000,
+          // A long range for a busy cafe can take a while on a cold server;
+          // 12s used to give up and leave the page at ₹0 with no message.
+          timeoutMs: 30000,
           retries: 1,
         });
         if (controller.signal.aborted) return;
-        const sorted = [...(data || [])].sort((a, b) => {
-          const aDate = new Date(`${a.slotDate} ${a.slotTime}`).getTime();
-          const bDate = new Date(`${b.slotDate} ${b.slotTime}`).getTime();
-          return bDate - aDate;
-        });
-        setTransactions(sorted);
+        // The server already sends newest first (IST date, then time).
+        setTransactions(Array.isArray(data) ? data : []);
+        setLoadError(null);
       } catch (error) {
+        if (controller.signal.aborted) return;
         console.error("Error fetching transactions:", error);
+        setLoadError(describeLoadError(error));
       } finally {
         inFlight = false;
         if (!controller.signal.aborted) setBoolTrans(false);
@@ -376,9 +410,11 @@ export function TransactionTable() {
     window.addEventListener("desk-transactions-imported", reloadImported);
     // Refresh soon after any payment or session change instead of waiting for the poll.
     let liveTimer: ReturnType<typeof setTimeout> | undefined;
+    // Busy cafes send many of these a minute; reload at most every 10s.
     const reloadLive = () => {
       clearTimeout(liveTimer);
-      liveTimer = setTimeout(() => void loadData(), 800);
+      const wait = Math.max(800, LIVE_RELOAD_GAP_MS - (Date.now() - lastLoadAt));
+      liveTimer = setTimeout(() => void loadData(), wait);
     };
     MONEY_EVENTS.forEach((event) => socket?.on(event, reloadLive));
 
@@ -393,7 +429,7 @@ export function TransactionTable() {
       controller.abort();
       clearInterval(pollingInterval);
     };
-  }, [vendorId, token, appliedFromDate, appliedToDate, socket]);
+  }, [vendorId, token, appliedFromDate, appliedToDate, socket, reloadKey]);
 
   useEffect(() => {
     if (!deepLinkReady) return;
@@ -712,6 +748,15 @@ export function TransactionTable() {
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-col gap-3 overflow-hidden sm:gap-3">
       {reportTabs}
+      {loadError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300">
+          <span>
+            {loadError}
+            {transactions.length > 0 ? " Showing the last loaded figures." : " The figures below are not your real totals."}
+          </span>
+          <Button size="sm" variant="outline" onClick={() => setReloadKey((k) => k + 1)}>Retry</Button>
+        </div>
+      )}
       {/* <CHANGE> Updated metric cards to use default card styling instead of colorful gradients */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
         <motion.div
@@ -974,7 +1019,8 @@ export function TransactionTable() {
             No transactions found for selected filters.
           </MobileCompactCard>
         ) : (
-          filteredTransactions.map((transaction) => (
+          <>
+          {filteredTransactions.slice(0, mobileLimit).map((transaction) => (
             <MobileCompactCard key={`mobile_txn_${transaction.id}`}>
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -1006,7 +1052,13 @@ export function TransactionTable() {
                 </div>
               </div>
             </MobileCompactCard>
-          ))
+          ))}
+          {filteredTransactions.length > mobileLimit && (
+            <Button variant="outline" className="w-full" onClick={() => setMobileLimit((n) => n + MOBILE_PAGE_SIZE)}>
+              Show more ({filteredTransactions.length - mobileLimit} left)
+            </Button>
+          )}
+          </>
         )}
       </div>
 
