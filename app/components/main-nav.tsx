@@ -20,6 +20,7 @@ import {
   Wallet,
   Star,
   QrCode,
+  Baby,
 } from "lucide-react";
 import { useAccess } from "@/app/context/AccessContext";
 import { Permission } from "@/lib/rbac";
@@ -48,6 +49,7 @@ export const navItems: NavItem[] = [
   {href:"/transaction",icon:Receipt,label:"Transactions",permission:"transactions.view",section:"Café Operations"},
   {href:"/know-your-gamers",icon:Users,label:"Gamers",permission:"gamers.view",section:"Gamers"},
   {href:"/gamers-credit",icon:Wallet,label:"Gamer Credit",permission:"credit.manage",section:"Gamers"},
+  {href:"/kid-accounts",icon:Baby,label:"Kid Accounts",permission:"wallet.topup",section:"Gamers"},
   {href:"/pass",icon:Ticket,label:"Passes & Memberships",permission:"passes.manage",section:"Gamers"},
   {href:"/reviews",icon:Star,label:"Reviews",permission:"reviews.manage",section:"Gamers"},
   {href:"/console-pricing",icon:DollarSign,label:"Pricing & Offers",permission:"pricing.manage",section:"Management"},
