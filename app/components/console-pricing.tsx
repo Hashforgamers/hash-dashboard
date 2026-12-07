@@ -97,6 +97,21 @@ export default function ConsolePricing() {
   const [pricingDevice, setPricingDevice] = useState("");
   const [deskRevision, setDeskRevision] = useState(0);
   const { cards: deskCards, loading: deskCardsLoading } = useDeskCards(contextVendorId ?? null, deskRevision);
+  // Slot length the app and kiosk sell (null when days differ), so a rate card can set the same price there.
+  const [slotMinutes, setSlotMinutes] = useState<number | null>(null);
+  useEffect(() => {
+    if (!contextVendorId) return;
+    const abort = new AbortController();
+    fetch(`${DASHBOARD_URL}/api/vendor/${contextVendorId}/dashboard`, { headers: creditAuthHeaders(), signal: abort.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const days = Array.isArray(d?.operatingHours) ? d.operatingHours : [];
+        const lengths = new Set<number>(days.filter((day: any) => day?.isEnabled !== false).map((day: any) => Number(day?.slotDurationMinutes)).filter((n: number) => n > 0));
+        if (!abort.signal.aborted) setSlotMinutes(lengths.size === 1 ? [...lengths][0] : null);
+      })
+      .catch(() => undefined);
+    return () => abort.abort();
+  }, [contextVendorId]);
   const [activeTab, setActiveTab] = useState<PricingTab>("default");
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
   const [offers, setOffers] = useState<PricingOffer[]>([]);
@@ -782,6 +797,18 @@ export default function ConsolePricing() {
     }
   };
 
+  // One device's app/kiosk slot price, set from a standard rate card so all channels charge the same.
+  const saveSlotPrice = async (consoleType: string, price: number) => {
+    // Only this device: the server updates just the keys it is sent, so other unsaved edits stay put.
+    const payload = { [toBackendPricingKey(normalizeConsoleSlug(consoleType))]: price };
+    const response = await fetch(`${DASHBOARD_URL}/api/vendor/${vendorId}/console-pricing`, { method: "POST", headers: creditAuthHeaders(), body: JSON.stringify(payload) });
+    const saved = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(apiErrorText(saved, "The rate card was saved, but the app price could not be updated."));
+    await refreshBasePricingCache(true);
+    setPrices((prev) => ({ ...prev, [consoleType]: { value: price, isValid: true, hasChanged: false } }));
+    showToast(`App and kiosk price is now ₹${price} per slot.`);
+  };
+
   const handleResetDefaultPricing = async () => {
     if (!vendorId) return;
     setIsLoading(true);
@@ -1313,6 +1340,8 @@ export default function ConsolePricing() {
             {consoleTypes.filter(console=>console.type === (pricingDevice || consoleTypes[0]?.type)).map((console) => (
               <DeskRateEditor key={`${contextVendorId}-${console.type}`} vendor={contextVendorId} title={console.name}
                 slotPrice={Number(prices[console.type]?.value ?? 0)}
+                slotMinutes={slotMinutes}
+                onSyncAppPrice={(price) => saveSlotPrice(console.type, price)}
                 onChanged={() => setDeskRevision((n) => n + 1)}
                 games={availableGames.filter(game=>normalizeConsoleSlug(game.platform_type || game.game_name) === normalizeConsoleSlug(console.type))} />
             ))}

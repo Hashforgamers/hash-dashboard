@@ -52,6 +52,17 @@ export function deskSubtotal(card: DeskCard, minutes: number, players: number) {
   return Number.isSafeInteger(total) ? total / 100 : null
 }
 
+/** App/kiosk price per slot that matches a standard card with one plain time price (whole rupees), else null. */
+export function appSlotPriceFor(definition: Pick<RateDefinition, "game_variant" | "rules">, slotMinutes: number | null) {
+  if (!slotMinutes || slotMinutes <= 0 || definition.game_variant?.trim() || definition.rules.length !== 1) return null
+  const rule = definition.rules[0]
+  if (rule.per_player || !rule.unit_minutes || rule.min_minutes > 1 || rule.max_minutes !== null || rule.min_players > 1) return null
+  const amount = Number(rule.amount)
+  if (!rule.amount || !Number.isFinite(amount) || amount <= 0) return null
+  const price = Math.round((amount * slotMinutes) / rule.unit_minutes)
+  return price >= 1 && price <= 10000 ? price : null
+}
+
 export const gameRateKey = (value = "") => value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "")
 
 export function resolveSessionRate(cards: DeskCard[], minutes: number, players: number, choice = "", selectedGame = "") {
@@ -80,7 +91,7 @@ export function resolveSessionRate(cards: DeskCard[], minutes: number, players: 
 
 const UNIT_OPTIONS: [string, string][] = [["60", "hour"], ["30", "30 min"], ["15", "15 min"], ["session", "whole session (flat)"], ["custom", "custom minutes…"]]
 
-export default function DeskRateEditor({ vendor, games, baseRate, title, slotPrice, onChanged }: { vendor: number | null; games: { id: number; game_name: string }[]; baseRate?: ReactNode; title?: string; slotPrice?: number; onChanged?: () => void }) {
+export default function DeskRateEditor({ vendor, games, baseRate, title, slotPrice, slotMinutes, onSyncAppPrice, onChanged }: { vendor: number | null; games: { id: number; game_name: string }[]; baseRate?: ReactNode; title?: string; slotPrice?: number; slotMinutes?: number | null; onSyncAppPrice?: (price: number) => Promise<void>; onChanged?: () => void }) {
   const [revision, setRevision] = useState(0)
   const refresh = (update: (n: number) => number) => { setRevision(update); onChanged?.() }
   const { cards, error, loading } = useDeskCards(vendor, revision)
@@ -94,6 +105,7 @@ export default function DeskRateEditor({ vendor, games, baseRate, title, slotPri
   const [previewMinutes, setPreviewMinutes] = useState(60)
   const [previewPlayers, setPreviewPlayers] = useState(1)
   const [gameScoped, setGameScoped] = useState(false)
+  const [syncApp, setSyncApp] = useState(true)
   useEffect(() => { if (games.length && !games.some(item => String(item.id) === game)) setGame(String(games[0].id)) }, [games, game])
   const gameCards = cards.filter(card => card.game_id === Number(game))
   const savedMode = gameCards[0]?.pricing_mode ?? (gameCards.some(card => card.is_active && !card.archived && !card.definition.game_variant) ? "variants" : "slot")
@@ -138,6 +150,15 @@ export default function DeskRateEditor({ vendor, games, baseRate, title, slotPri
     finally { setSaving(false) }
   }
   const quote = draft ? deskSubtotal({ definition: draft } as DeskCard, previewMinutes, previewPlayers) : null
+  // A standard card with one plain time price can also set the app/kiosk price, so all three match.
+  // Only when it is the device's one standard card: with several (e.g. 55″ and 65″) the app can't tell them apart.
+  const otherStandard = gameCards.some(card => !card.archived && card.is_active && !card.definition.game_variant && card.profile !== editing?.profile)
+  const appPriceFromDraft = draft && !gameScoped && !otherStandard ? appSlotPriceFor(draft, slotMinutes ?? null) : null
+  const appHour = slotPrice != null && slotMinutes ? (slotPrice * 60) / slotMinutes : null
+  const differentFromApp = appHour === null ? [] : gameCards.filter(card => !card.archived && card.is_active).filter(card => {
+    const hour = deskSubtotal(card, 60, 1)
+    return hour !== null && Math.abs(hour - appHour) >= 0.5
+  })
   const overlaps = draft ? overlappingRules(draft.rules) : []
   const variants = [...new Set(gameCards.map(card => card.definition.game_variant).filter(Boolean))]
   const sizes = [...new Set(gameCards.map(card => card.definition.screen_size_inches).filter(Boolean))]
@@ -168,6 +189,7 @@ export default function DeskRateEditor({ vendor, games, baseRate, title, slotPri
       <RateCardsOverview cards={gameCards.filter(card => showArchived || !card.archived)} actions={card => <>{!card.archived && <><button className={button} disabled={busy} onClick={() => edit(card)}>Edit</button><button className={button} disabled={busy} onClick={() => edit(card, true)}>Copy</button><button className={button} disabled={busy} onClick={() => maintain(card, { is_active: !card.is_active })}>{card.is_active ? "Turn off" : "Turn on"}</button></>}
           <button className={button} disabled={busy} onClick={() => maintain(card, { archived: !card.archived })}>{card.archived ? "Restore" : "Archive"}</button></>} />
       {!gameCards.length && !draft && <p className="text-sm text-muted-foreground">No rate cards yet. Press “New rate card” to make one.</p>}
+      {mode === "variants" && differentFromApp.length > 0 && appHour !== null && <p role="note" className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-200">The app and kiosk charge ₹{Math.round(appHour * 100) / 100} for 1 hour. {differentFromApp.map(card => `${rateLabel(card)} (₹${deskSubtotal(card, 60, 1)})`).join(", ")} {differentFromApp.length > 1 ? "charge" : "charges"} a different amount at the desk only. Edit a standard card and tick “Same price in the app and kiosk” to match them.</p>}
     </>}
     {draft && <form className="space-y-4 rounded-lg border border-primary/30 p-3" onSubmit={async e => {
       e.preventDefault(); setSaving(true); setStatus("")
@@ -176,6 +198,7 @@ export default function DeskRateEditor({ vendor, games, baseRate, title, slotPri
         const definition = { ...draft, game_variant: gameScoped ? draft.game_variant.trim() : "", model_name: draft.model_name.trim() || draft.name.trim() }
         const profile = editing?.profile || "custom_" + crypto.randomUUID().replaceAll("-", "")
         await write(endpoint, "PUT", { game_id: Number(game), profile, revision: editing?.revision, definition })
+        if (syncApp && appPriceFromDraft !== null && appPriceFromDraft !== slotPrice && onSyncAppPrice) await onSyncAppPrice(appPriceFromDraft)
         setDraft(null); setEditing(null); setModeDraft(null); refresh(n => n + 1); setStatus(editing ? "Rate saved. Existing bookings keep their price." : definition.game_variant ? `Game rate for ${definition.game_variant} is on. Your standard rate is unchanged.` : "Rate card saved and turned on.")
       } catch (e) { setStatus(e instanceof Error ? e.message : "Could not save rate.") }
       finally { setSaving(false) }
@@ -197,7 +220,7 @@ export default function DeskRateEditor({ vendor, games, baseRate, title, slotPri
             {gameScoped && <input aria-label="Game name" maxLength={120} list={`variants-${game}`} className={`${inline} h-8 w-48`} value={draft.game_variant} onChange={e => setDraft({ ...draft, game_variant: e.target.value })} placeholder="e.g. GTA 6" />}
             <datalist id={`variants-${game}`}>{variants.map(name => <option key={name} value={name} />)}</datalist>
           </div>
-          <p className="text-xs text-muted-foreground">{gameScoped ? "Charged only when staff choose this game for a booking. Other games keep the standard rate." : "Your normal rate. The customer app keeps its own price per slot."}</p>
+          <p className="text-xs text-muted-foreground">{gameScoped ? "Charged only when staff choose this game for a booking. Other games keep the standard rate." : "Your normal rate for every game."}</p>
         </div>
         <label className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={draft.controllers_included} onChange={e => setDraft({ ...draft, controllers_included: e.target.checked })} /><span>Extra controllers are free on this rate<span className="block text-muted-foreground">Leave off to charge extra controllers at your Extra controllers price.</span></span></label>
       </div>
@@ -234,6 +257,12 @@ export default function DeskRateEditor({ vendor, games, baseRate, title, slotPri
         </fieldset> })}</div>
         {overlaps.length > 0 && <p role="alert" className="text-xs text-amber-400">Prices {overlaps.map(([a, b]) => `${a} and ${b}`).join(", ")} cover the same time and players. Change their times or player counts so each booking matches one price.</p>}
       </div>
+      {appPriceFromDraft !== null && onSyncAppPrice && (
+        <label className="flex items-start gap-2 rounded-lg border border-primary/30 bg-primary/5 p-3 text-xs"><input type="checkbox" className="mt-0.5" checked={syncApp} onChange={e => setSyncApp(e.target.checked)} />
+          <span><b>Same price in the app and kiosk</b><span className="block text-muted-foreground">{appPriceFromDraft === slotPrice ? `The app and kiosk already charge ₹${slotPrice} per ${slotMinutes}-min slot, the same as this card.` : `Also change the app and kiosk price from ₹${slotPrice} to ₹${appPriceFromDraft} per ${slotMinutes}-min slot when you save.`}</span></span>
+        </label>
+      )}
+      {draft && (gameScoped || otherStandard) && <p className="text-xs text-muted-foreground">{gameScoped ? "Game rates are charged at the desk only. The app and kiosk can’t pick a game, so they keep the normal price per slot." : "This device has more than one standard card, so this card is charged at the desk only. The app and kiosk keep the price per slot."}</p>}
       <div className="flex flex-wrap items-center gap-3 rounded-lg bg-muted/30 p-3 text-xs"><strong>Try it</strong><label>Minutes<input type="number" min={1} className={`${inline} w-24`} value={previewMinutes} onChange={e => setPreviewMinutes(Number(e.target.value))} /></label><label>Players<input type="number" min={1} max={1000} className={`${inline} w-24`} value={previewPlayers} onChange={e => setPreviewPlayers(Number(e.target.value))} /></label><span aria-live="polite" className="text-sm font-semibold">{quote === null ? "No price matches this time and group size" : `Gaming charge ₹${quote.toFixed(2)}`}</span><span className="text-muted-foreground">Before offers and extras.</span></div>
       <details className="text-xs"><summary className="cursor-pointer text-muted-foreground">More options</summary>
         <label className="mt-2 block max-w-sm">Group name for reports (optional)<input maxLength={120} list={`models-${game}`} className={input} value={draft.model_name} onChange={e => setDraft({ ...draft, model_name: e.target.value })} placeholder="Same as the card name" /><datalist id={`models-${game}`}>{models.map(name => <option key={name} value={name} />)}</datalist></label>

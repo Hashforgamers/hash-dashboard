@@ -62,3 +62,17 @@ test('consoles grouped by TV size and mismatches found',()=>{
   same(m.mismatchedConsoleIds(rows,[1,2,3],55),[2,3])
   same(m.mismatchedConsoleIds(rows,[1,2,3],null),[])
 })
+test('a standard card with one plain hourly price sets a matching app slot price',()=>{
+  const ts2=require('typescript')
+  const mod2={exports:{}}
+  vm.runInNewContext(ts2.transpileModule(fs.readFileSync(path.join(__dirname,'../app/components/desk-rate-card.tsx'),'utf8'),{compilerOptions:{jsx:ts2.JsxEmit.ReactJSX,module:ts2.ModuleKind.CommonJS,target:ts2.ScriptTarget.ES2020}}).outputText,{module:mod2,exports:mod2.exports,require:n=>n.startsWith('@/')||n.startsWith('./')?{}:require(n)})
+  const f=mod2.exports.appSlotPriceFor
+  const r=(o)=>({min_minutes:1,max_minutes:null,min_players:1,max_players:1000,amount:'120',unit_minutes:60,per_player:false,...o})
+  assert.equal(f({game_variant:'',rules:[r()]},30),60)
+  assert.equal(f({game_variant:'',rules:[r()]},60),120)
+  assert.equal(f({game_variant:'GTA 6',rules:[r()]},30),null)
+  assert.equal(f({game_variant:'',rules:[r({per_player:true})]},30),null)
+  assert.equal(f({game_variant:'',rules:[r({unit_minutes:0})]},30),null)
+  assert.equal(f({game_variant:'',rules:[r(),r({min_minutes:61})]},30),null)
+  assert.equal(f({game_variant:'',rules:[r()]},null),null)
+})
