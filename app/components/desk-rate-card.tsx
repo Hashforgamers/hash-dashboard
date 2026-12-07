@@ -149,6 +149,20 @@ export default function DeskRateEditor({ vendor, games, baseRate, title, slotPri
     catch (e) { setStatus(e instanceof Error ? e.message : "Could not change pricing.") }
     finally { setSaving(false) }
   }
+  // Price of one app slot on this card, e.g. a 30-min slot on "1 Hour PC" = ₹50. null if the card has no price for that length.
+  const appPriceFromCard = (card: DeskCard) => {
+    if (!slotMinutes || card.archived || card.definition.game_variant) return null
+    const value = deskSubtotal(card, slotMinutes, 1)
+    return value === null ? null : Math.round(value)
+  }
+  async function applyAsAppPrice(card: DeskCard) {
+    const price = appPriceFromCard(card)
+    if (price === null || !onSyncAppPrice) return
+    setSaving(true); setStatus("")
+    try { await onSyncAppPrice(price); setStatus(`App and kiosk now charge ₹${price} per ${slotMinutes}-min slot, the same as “${rateLabel(card)}” at the desk.`) }
+    catch (e) { setStatus(e instanceof Error ? e.message : "Could not update the app price.") }
+    finally { setSaving(false) }
+  }
   const quote = draft ? deskSubtotal({ definition: draft } as DeskCard, previewMinutes, previewPlayers) : null
   // A standard card with one plain time price can also set the app/kiosk price, so all three match.
   // Only when it is the device's one standard card: with several (e.g. 55″ and 65″) the app can't tell them apart.
@@ -186,13 +200,16 @@ export default function DeskRateEditor({ vendor, games, baseRate, title, slotPri
         <div><span className="text-sm font-medium">Rate cards</span>{mode === "slot" && <span className="block text-xs text-muted-foreground">Not in use while one price per slot is on.</span>}</div>
         <div className="flex gap-2"><button className={button} disabled={busy} onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Hide archived" : "Show archived"}</button><button className={buttonVariants({ size: "sm" })} disabled={busy || !game} onClick={startNew}>+ New rate card</button></div>
       </div>
+      {slotPrice != null && slotMinutes ? <p className="rounded-md border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">App & kiosk price now: <b className="text-foreground">₹{slotPrice} per {slotMinutes}-min slot</b>. To charge the same in the app as at the desk, press <b className="text-foreground">Use for app & kiosk</b> on the rate card that has a {slotMinutes}-min price.</p> : null}
       {(() => {
         const shown = gameCards.filter(card => showArchived || !card.archived)
         const standard = shown.filter(card => !card.definition.game_variant)
         const gameRates = shown.filter(card => !!card.definition.game_variant)
         const group = (heading: string, hint: string, list: DeskCard[]) => list.length > 0 && <div className="space-y-2 rounded-lg border border-border p-3">
           <div><span className="text-sm font-semibold">{heading}</span><span className="ml-2 text-xs text-muted-foreground">{list.length} card{list.length === 1 ? "" : "s"}</span><span className="block text-xs text-muted-foreground">{hint}</span></div>
-          <RateCardsOverview cards={list} actions={card => <>{!card.archived && <><button className={button} disabled={busy} onClick={() => edit(card)}>Edit</button><button className={button} disabled={busy} onClick={() => edit(card, true)}>Copy</button><button className={button} disabled={busy} onClick={() => maintain(card, { is_active: !card.is_active })}>{card.is_active ? "Turn off" : "Turn on"}</button></>}
+          <RateCardsOverview cards={list} actions={card => <>{!card.archived && <><button className={button} disabled={busy} onClick={() => edit(card)}>Edit</button><button className={button} disabled={busy} onClick={() => edit(card, true)}>Copy</button><button className={button} disabled={busy} onClick={() => maintain(card, { is_active: !card.is_active })}>{card.is_active ? "Turn off" : "Turn on"}</button>{onSyncAppPrice && appPriceFromCard(card) !== null && (appPriceFromCard(card) === slotPrice
+            ? <span className="self-center rounded bg-emerald-500/15 px-1.5 py-px text-[11px] text-emerald-300">Same as app & kiosk</span>
+            : <button className={buttonVariants({ size: "sm" })} disabled={busy} title={`Set the app and kiosk price to ₹${appPriceFromCard(card)} per ${slotMinutes}-min slot`} onClick={() => applyAsAppPrice(card)}>Use for app & kiosk (₹{appPriceFromCard(card)}/slot)</button>)}</>}
           <button className={button} disabled={busy} onClick={() => maintain(card, { archived: !card.archived })}>{card.archived ? "Restore" : "Archive"}</button></>} />
         </div>
         return <>
