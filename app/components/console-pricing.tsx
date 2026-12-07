@@ -2,7 +2,9 @@
 import { HashLoader } from "@/components/ui/hash-loader";
 import { buttonVariants } from "@/components/ui/button-variants";
 
-import DeskRateEditor from "./desk-rate-card";
+import DeskRateEditor, { useDeskCards } from "./desk-rate-card";
+import { offerPreset, apiErrorText, bundleSaving, controllerProblems, discountForGroupTotal, squadProblem, squadRows } from "@/lib/pricing-setup";
+import { controllerBundleTotal } from "@/lib/controller-charge";
 import { creditAuthHeaders } from "@/lib/credit-auth";
 import { useActionFeedback } from "../hooks/use-action-feedback";
 import React, { useState, useEffect, useRef } from "react";
@@ -15,7 +17,6 @@ import {
   Minus,
   Save,
   Users,
-  AlertTriangle,
 } from "lucide-react";
 import { BOOKING_URL, DASHBOARD_URL } from "@/src/config/env";
 import { Card, CardHeader, CardContent } from "@/components/ui/card";
@@ -32,7 +33,6 @@ import {
   DEFAULT_CONSOLE_TYPES,
   controllerPreviewQuantities,
   defaultControllerPricing,
-  squadGroupLabelByConsoleType,
   squadRuleDefaults,
 } from "./console-pricing/constants";
 import { OfferFormModal } from "./console-pricing/offer-form-modal";
@@ -55,8 +55,6 @@ import type {
   VendorUser,
 } from "./console-pricing/types";
 import {
-  discountToFinalTotalAmount,
-  finalTotalAmountToDiscount,
   getConsoleDisplayName,
   normalizePricingState,
   normalizeSquadPricing,
@@ -97,8 +95,10 @@ export default function ConsolePricing() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [vendorId, setVendorId] = useState<number | null>(null);
   const [pricingDevice, setPricingDevice] = useState("");
+  const [deskRevision, setDeskRevision] = useState(0);
+  const { cards: deskCards, loading: deskCardsLoading } = useDeskCards(contextVendorId ?? null, deskRevision);
   const [activeTab, setActiveTab] = useState<PricingTab>("default");
-  const [viewMode, setViewMode] = useState<"grid" | "table">("table");
+  const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
   const [offers, setOffers] = useState<PricingOffer[]>([]);
   const [availableGames, setAvailableGames] = useState<AvailableGame[]>([]);
   const [isLoadingOffers, setIsLoadingOffers] = useState(false);
@@ -116,13 +116,14 @@ export default function ConsolePricing() {
   const [controllerPricingChanged, setControllerPricingChanged] = useState(false);
   const [activeControllerConsole, setActiveControllerConsole] = useState<string>("");
   const [squadPlayerLimits, setSquadPlayerLimits] = useState<Record<string, number>>({});
-  const [squadPricing, setSquadPricing] = useState<SquadPricingState>(squadRuleDefaults);
+  // Starts empty: showing made-up defaults before the server answers looked like saved settings.
+  const [squadPricing, setSquadPricing] = useState<SquadPricingState>({});
   const [isLoadingSquadPricing, setIsLoadingSquadPricing] = useState(false);
   const [isSavingSquadPricing, setIsSavingSquadPricing] = useState(false);
   const [squadPricingChanged, setSquadPricingChanged] = useState(false);
   const [squadPricingError, setSquadPricingError] = useState<string | null>(null);
-  const [squadFinalDraft, setSquadFinalDraft] = useState<Record<string, string>>({});
-  const [squadRuleWarnings, setSquadRuleWarnings] = useState<Record<string, string>>({});
+  const [squadTotalDraft, setSquadTotalDraft] = useState<Record<string, string>>({});
+  const [squadBasePrices, setSquadBasePrices] = useState<Record<string, number>>({});
   const [taxProfile, setTaxProfile] = useState<VendorTaxProfile>({
     vendor_id: 0,
     gst_registered: false,
@@ -249,7 +250,8 @@ export default function ConsolePricing() {
     offersKey,
     async () => {
       if (!vendorId) return [];
-      const res = await fetch(`${DASHBOARD_URL}/api/vendor/${vendorId}/pricing-offers`, { headers: creditAuthHeaders() });
+      // Deleted offers are only switched off on the server; hide them here so "Delete" visibly removes them.
+      const res = await fetch(`${DASHBOARD_URL}/api/vendor/${vendorId}/pricing-offers?active_only=true`, { headers: creditAuthHeaders() });
       if (!res.ok) throw new Error("Failed");
       const data = await res.json();
       return Array.isArray(data?.offers) ? data.offers : [];
@@ -493,7 +495,8 @@ export default function ConsolePricing() {
     if (!vendorId || activeTab !== "squad") return;
     if (cachedSquadPricing) {
       setSquadPricing(normalizeSquadPricing(cachedSquadPricing));
-      setSquadPlayerLimits(cachedSquadPricing.max_players || {});
+      setSquadPlayerLimits((cachedSquadPricing as any).max_players || {});
+      setSquadBasePrices((cachedSquadPricing as any).base_prices || {});
       return;
     }
     fetchSquadPricingRules();
@@ -550,9 +553,9 @@ export default function ConsolePricing() {
     try {
       const data = await refreshSquadCache(true);
       setSquadPricing(normalizeSquadPricing(data));
-      setSquadPlayerLimits(data.max_players || {});
-      setSquadFinalDraft({});
-      setSquadRuleWarnings({});
+      setSquadPlayerLimits((data as any)?.max_players || {});
+      setSquadBasePrices((data as any)?.base_prices || {});
+      setSquadTotalDraft({});
       setSquadPricingChanged(false);
     } catch (error) {
       console.error("Failed to load squad pricing rules", error);
@@ -814,13 +817,14 @@ export default function ConsolePricing() {
           offer_description: offerForm.offer_description || null,
         }),
       });
-      if (!response.ok) throw new Error("Failed");
-      showToast("Offer created successfully!");
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result?.success === false) throw new Error(apiErrorText(result, "Could not create the offer."));
+      showToast("Offer created.");
       setShowOfferForm(false);
       resetOfferForm();
       fetchOffers();
     } catch (error: any) {
-      reportError(error.message || "Error creating offer");
+      reportError(error?.message || "Could not create the offer.");
     } finally {
       setIsCreatingOffer(false); // ✅ loader off
     }
@@ -846,31 +850,33 @@ export default function ConsolePricing() {
           }),
         }
       );
-      if (!response.ok) throw new Error("Failed");
-      showToast("Offer updated successfully!");
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result?.success === false) throw new Error(apiErrorText(result, "Could not save the offer."));
+      showToast("Offer saved.");
       setShowOfferForm(false);
       resetOfferForm();
       fetchOffers();
     } catch (error) {
-      reportError("Error updating offer");
+      reportError(error instanceof Error ? error.message : "Could not save the offer.");
     } finally {
       setIsUpdatingOffer(false); // ✅ loader off
     }
   };
 
   const handleDeleteOffer = async (id: number) => {
-    if (!vendorId || !(await confirmAction({ title: `Delete "${offers.find(o => o.id === id)?.name || "pricing offer"}"?`, description: "This removes the promotion from the pricing configuration. New bookings will no longer use this offer.", action: "Delete offer" }))) return;
+    if (!vendorId || !(await confirmAction({ title: `Delete "${offers.find(o => o.id === id)?.offer_name || "this offer"}"?`, description: "The offer stops now. New bookings pay the normal price. Bookings already made keep their price.", action: "Delete offer" }))) return;
     setDeletingOfferId(id); // ✅ loader on for this specific row
     try {
       const response = await fetch(`${DASHBOARD_URL}/api/vendor/${vendorId}/pricing-offers/${id}`, {
         method: "DELETE",
         headers: creditAuthHeaders(),
       });
-      if (!response.ok) throw new Error("Unable to delete offer. Please retry.");
-      showToast("Offer deleted!");
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result?.success === false) throw new Error(apiErrorText(result, "Could not delete the offer. Please retry."));
+      showToast("Offer deleted.");
       fetchOffers();
     } catch (error) {
-      reportError("Error deleting offer");
+      reportError(error instanceof Error ? error.message : "Could not delete the offer.");
     } finally {
       setDeletingOfferId(null); // ✅ loader off
     }
@@ -882,11 +888,27 @@ export default function ConsolePricing() {
       available_game_id: offer.available_game_id.toString(),
       offered_price: offer.offered_price.toString(),
       start_date: offer.start_date,
-      start_time: offer.start_time,
+      start_time: String(offer.start_time || "").slice(0, 5),
       end_date: offer.end_date,
-      end_time: offer.end_time,
+      end_time: String(offer.end_time || "").slice(0, 5),
       offer_name: offer.offer_name,
       offer_description: offer.offer_description || "",
+    });
+    setShowOfferForm(true);
+  };
+
+  // New offers start filled in: the device being looked at, ~20% off, from now until the end of next week.
+  const openNewOffer = (open: boolean) => {
+    if (!open) { setShowOfferForm(false); return; }
+    const deviceGame = availableGames.find((game) => normalizeConsoleSlug(game.platform_type || game.game_name) === normalizeConsoleSlug(pricingDevice)) || availableGames[0];
+    const base = Number(deviceGame?.single_slot_price || 0);
+    setEditingOffer(null);
+    setOfferForm({
+      available_game_id: deviceGame ? String(deviceGame.id) : "",
+      offered_price: base > 0 ? String(Math.max(1, Math.round(base * 0.8))) : "",
+      ...offerPreset("week"),
+      offer_name: "",
+      offer_description: "",
     });
     setShowOfferForm(true);
   };
@@ -929,7 +951,7 @@ export default function ConsolePricing() {
       const newTier: ControllerTier = {
         id: `${consoleType}-tier-${Date.now()}`,
         quantity: nextQty,
-        total_price: current.base_price * nextQty,
+        total_price: Math.round(current.base_price * nextQty * 0.9),
       };
       return {
         ...prev,
@@ -1023,7 +1045,7 @@ export default function ConsolePricing() {
         config.tiers.some(t => !Number.isInteger(t.quantity) || t.quantity < 2 || t.quantity > 64 || !Number.isFinite(t.total_price) || t.total_price < 0) ||
         new Set(config.tiers.map(t => t.quantity)).size !== config.tiers.length;
     });
-    if (invalid) {setControllerPricingError('Use valid prices and unique whole controller quantities from 2 to 64.');setIsSavingControllerPricing(false);return;}
+    if (invalid) {setControllerPricingError(controllerConsoleTabs.flatMap(c => controllerProblems(controllerPricing[c.type] || { base_price: 0, tiers: [] }).map(p => `${c.name}: ${p}`)).join(" ") || 'Check the controller prices.');setIsSavingControllerPricing(false);return;}
     const pricingPayload = controllerConsoleTabs.reduce(
       (acc, consoleType) => {
         const config = controllerPricing[consoleType.type] || { base_price: 0, tiers: [] };
@@ -1052,13 +1074,9 @@ export default function ConsolePricing() {
         body: JSON.stringify({ pricing: pricingPayload }),
       });
       const data = await response.json();
-      if (!response.ok || !data?.success) {
-        const backendMessage =
-          data?.message || (Array.isArray(data?.errors) ? data.errors.join(", ") : "Unable to save");
-        throw new Error(backendMessage);
-      }
+      if (!response.ok || !data?.success) throw new Error(apiErrorText(data, "Could not save controller prices."));
 
-      showToast("Controller pricing saved successfully.");
+      showToast("Controller prices saved.");
       setControllerPricingChanged(false);
       fetchControllerPricing();
     } catch (error) {
@@ -1070,176 +1088,50 @@ export default function ConsolePricing() {
   };
 
   const updateSquadRule = (group: string, playerCount: number, value: string) => {
-    const parsed = Math.max(0, Math.min(90, Number(value) || 0));
-    const rowKey = squadRowKey(group, playerCount);
+    const parsed = Math.max(0, Math.min(90, round2(Number(value) || 0)));
     setSquadPricing((prev) => ({
       ...prev,
-      [group]: {
-        ...(prev[group] || {}),
-        [String(playerCount)]: parsed,
-      },
+      [group]: { ...(prev[group] || {}), [String(playerCount)]: parsed },
     }));
-    setSquadFinalDraft((prev) => {
+    setSquadTotalDraft((prev) => {
       const next = { ...prev };
-      delete next[rowKey];
-      return next;
-    });
-    setSquadRuleWarnings((prev) => {
-      const next = { ...prev };
-      delete next[rowKey];
+      delete next[squadRowKey(group, playerCount)];
       return next;
     });
     setSquadPricingChanged(true);
   };
 
-  const updateSquadRuleByFinalAmount = (group: string, playerCount: number, value: string, basePrice: number) => {
-    const rowKey = squadRowKey(group, playerCount);
-    setSquadFinalDraft((prev) => ({ ...prev, [rowKey]: value }));
-
-    const parsed = Number(value);
-    const maxTotal = round2(Math.max(0, basePrice * playerCount));
-    if (!Number.isNaN(parsed) && parsed > maxTotal) {
-      setSquadRuleWarnings((prev) => ({
-        ...prev,
-        [rowKey]: `Discounted price is more than base price. Max allowed is ₹${maxTotal}.`,
-      }));
-    } else {
-      setSquadRuleWarnings((prev) => {
-        const next = { ...prev };
-        delete next[rowKey];
-        return next;
-      });
+  const SUGGESTED_SQUAD: Record<number, number> = { 2: 0, 3: 3, 4: 5, 5: 8, 6: 10, 7: 12, 8: 15, 9: 18, 10: 20 };
+  const fillSquad = (group: string, maxPlayers: number, kind: "suggested" | "none") => {
+    const rules: Record<string, number> = {};
+    let last = 0;
+    for (let p = 2; p <= maxPlayers; p += 1) {
+      last = kind === "none" ? 0 : SUGGESTED_SQUAD[p] ?? Math.min(50, last + 2);
+      rules[String(p)] = last;
     }
-  };
-
-  const checkAndApplySquadFinalAmount = (group: string, playerCount: number, basePrice: number) => {
-    const rowKey = squadRowKey(group, playerCount);
-    const maxTotal = round2(Math.max(0, basePrice * playerCount));
-    const draftValue = squadFinalDraft[rowKey];
-    const parsed = Number(draftValue);
-    const safeFinalTotal = Number.isNaN(parsed) ? maxTotal : Math.max(0, parsed);
-
-    if (safeFinalTotal > maxTotal) {
-      // Too high final amount means negative discount; enforce minimum discount = 0%.
-      setSquadPricing((prev) => ({
-        ...prev,
-        [group]: {
-          ...(prev[group] || {}),
-          [String(playerCount)]: 0,
-        },
-      }));
-      setSquadFinalDraft((prev) => ({ ...prev, [rowKey]: String(maxTotal) }));
-      setSquadRuleWarnings((prev) => ({
-        ...prev,
-        [rowKey]: `Discounted price is more than base price. Auto-set to minimum discount (0%).`,
-      }));
-      setSquadPricingChanged(true);
-      return;
-    }
-
-    const discount = finalTotalAmountToDiscount(basePrice, safeFinalTotal, playerCount);
-    setSquadPricing((prev) => ({
-      ...prev,
-      [group]: {
-        ...(prev[group] || {}),
-        [String(playerCount)]: discount,
-      },
-    }));
-    setSquadFinalDraft((prev) => ({
-      ...prev,
-      [rowKey]: String(round2(safeFinalTotal)),
-    }));
-    setSquadRuleWarnings((prev) => {
-      const next = { ...prev };
-      delete next[rowKey];
-      return next;
-    });
-    setSquadPricingChanged(true);
-  };
-
-  const changeSquadRulePlayerCount = (group: string, oldPlayerCount: number, nextValue: string) => {
-    const maxPlayers = squadPlayerLimits[group] || 2;
-    const parsed = Math.max(2, Math.min(maxPlayers, Math.round(Number(nextValue) || oldPlayerCount)));
-    setSquadPricing((prev) => {
-      const current = { ...(prev[group] || {}) };
-      const oldKey = String(oldPlayerCount);
-      const newKey = String(parsed);
-      const oldDiscount = Number(current[oldKey] ?? 0);
-      delete current[oldKey];
-      if (current[newKey] === undefined) {
-        current[newKey] = oldDiscount;
-      } else {
-        current[newKey] = Math.max(0, Math.min(90, Number(current[newKey] || 0)));
-      }
-      return { ...prev, [group]: current };
-    });
-    const oldKey = squadRowKey(group, oldPlayerCount);
-    const newKey = squadRowKey(group, parsed);
-    setSquadFinalDraft((prev) => {
-      const next = { ...prev };
-      if (prev[oldKey] !== undefined && next[newKey] === undefined) {
-        next[newKey] = prev[oldKey];
-      }
-      delete next[oldKey];
-      return next;
-    });
-    setSquadRuleWarnings((prev) => {
-      const next = { ...prev };
-      if (prev[oldKey] && !next[newKey]) {
-        next[newKey] = prev[oldKey];
-      }
-      delete next[oldKey];
-      return next;
-    });
-    setSquadPricingChanged(true);
-  };
-
-  const removeSquadRule = (group: string, playerCount: number) => {
-    setSquadPricing((prev) => {
-      const current = { ...(prev[group] || {}) };
-      delete current[String(playerCount)];
-      return { ...prev, [group]: current };
-    });
-    const rowKey = squadRowKey(group, playerCount);
-    setSquadFinalDraft((prev) => {
-      const next = { ...prev };
-      delete next[rowKey];
-      return next;
-    });
-    setSquadRuleWarnings((prev) => {
-      const next = { ...prev };
-      delete next[rowKey];
-      return next;
-    });
-    setSquadPricingChanged(true);
-  };
-
-  const addSquadRule = (group: string) => {
-    const maxPlayers = squadPlayerLimits[group] || 2;
-    setSquadPricing((prev) => {
-      const current = { ...(prev[group] || {}) };
-      let nextPlayerCount: number | null = null;
-      for (let p = 2; p <= maxPlayers; p += 1) {
-        if (current[String(p)] === undefined) {
-          nextPlayerCount = p;
-          break;
-        }
-      }
-      if (nextPlayerCount === null) return prev;
-      current[String(nextPlayerCount)] = 0;
-      return { ...prev, [group]: current };
-    });
+    setSquadPricing((prev) => ({ ...prev, [group]: rules }));
+    setSquadTotalDraft({});
     setSquadPricingChanged(true);
   };
 
   const saveSquadPricingRules = async () => {
     if (!vendorId) return;
+    for (const [group, rules] of Object.entries(squadPricing)) {
+      const keys = Object.keys(rules || {}).map(Number).filter(Number.isFinite);
+      const problem = squadProblem(squadRows(0, rules || {}, Math.max(2, Number(squadPlayerLimits[group] || 0), ...keys)));
+      if (problem) { setSquadPricingError(problem.text); return; }
+    }
     setIsSavingSquadPricing(true);
     setSquadPricingError(null);
     try {
       const pricingPayload = Object.entries(squadPricing).reduce((acc, [group, rules]) => {
         acc[group] = {};
-        Object.entries(rules || {}).forEach(([players, discount]) => {
+        const keys = Object.keys(rules || {}).map(Number).filter(Number.isFinite);
+        const maxPlayers = Math.max(2, Number(squadPlayerLimits[group] || 0), ...keys);
+        // Every size is sent, so a size left blank is saved as 0% instead of silently missing.
+        const filled: Record<string, number> = {};
+        for (let p = 2; p <= maxPlayers; p += 1) filled[String(p)] = Number(rules?.[String(p)] ?? 0);
+        Object.entries(filled).forEach(([players, discount]) => {
           const discountPercent = round2(Math.max(0, Math.min(90, Number(discount) || 0)));
           acc[group][players] = {
             discount_percent: discountPercent,
@@ -1254,12 +1146,8 @@ export default function ConsolePricing() {
         body: JSON.stringify({ pricing: pricingPayload }),
       });
       const data = await response.json();
-      if (!response.ok || !data?.success) {
-        const backendMessage =
-          data?.message || (Array.isArray(data?.errors) ? data.errors.join(", ") : "Unable to save");
-        throw new Error(backendMessage);
-      }
-      showToast("Squad pricing rules saved.");
+      if (!response.ok || !data?.success) throw new Error(apiErrorText(data, "Could not save group discounts."));
+      showToast("Group discounts saved.");
       setSquadPricingChanged(false);
       fetchSquadPricingRules();
     } catch (error) {
@@ -1288,30 +1176,10 @@ export default function ConsolePricing() {
     "shadow-sm bg-muted text-primary";
   const inactiveTabButtonClass =
     "text-muted-foreground hover:text-foreground";
-  const pricingCardClass =
-    "grid grid-cols-[minmax(0,1fr)_140px] items-center gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_180px]";
   const inputSurfaceClass =
     "dashboard-module-input focus-visible:ring-primary/60 text-foreground placeholder:text-muted-foreground";
   const selectSurfaceClass =
     "dashboard-module-input h-10 w-full rounded-md px-3 text-sm outline-none focus:ring-2 focus:ring-primary/60 text-foreground";
-  const summaryCardClass = "dashboard-module-surface rounded-lg p-3";
-  const squadOverview = (() => {
-    const groups = Object.keys(squadPricing || {});
-    const allRules = groups.flatMap((group) =>
-      Object.entries(squadPricing[group] || {})
-        .filter(([players, discount]) => Number.isFinite(Number(players)) && Number.isFinite(Number(discount)))
-        .map(([, discount]) => Number(discount || 0))
-    );
-    const slabCount = allRules.length;
-    const avgDiscount = slabCount > 0 ? round2(allRules.reduce((a, b) => a + b, 0) / slabCount) : 0;
-    const highestDiscount = slabCount > 0 ? round2(Math.max(...allRules)) : 0;
-    return {
-      consoleCount: groups.length || 0,
-      slabCount,
-      avgDiscount,
-      highestDiscount,
-    };
-  })();
   const controllerConsoleTabs: ConsoleType[] = Object.keys(controllerPricing)
     .map((rawType) => {
       const normalizedType = normalizeConsoleSlug(rawType);
@@ -1332,6 +1200,23 @@ export default function ConsolePricing() {
     ? activeControllerConsole
     : controllerConsoleTabs[0]?.type || "";
   const editedConsoleCount = consoleTypes.filter((console) => prices[console.type]?.hasChanged).length;
+  const deskSummary = (consoleType: string) => {
+    const gameIds = availableGames
+      .filter((game) => normalizeConsoleSlug(game.platform_type || game.game_name) === normalizeConsoleSlug(consoleType))
+      .map((game) => game.id);
+    const cards = deskCards.filter((card) => gameIds.includes(card.game_id) && !card.archived);
+    const usingCards = cards.length > 0 && (cards[0].pricing_mode ?? "slot") === "variants";
+    if (deskCardsLoading) return <span className="text-muted-foreground">…</span>;
+    if (!usingCards) return <span className="text-muted-foreground">Same as slot price</span>;
+    const on = cards.filter((card) => card.is_active);
+    const gameCards = on.filter((card) => card.definition.game_variant).length;
+    return (
+      <span className="text-foreground">
+        {on.length} rate card{on.length === 1 ? "" : "s"}
+        {gameCards ? <span className="text-muted-foreground"> · {gameCards} game-only</span> : null}
+      </span>
+    );
+  };
 
   return (
     <div className="console-pricing-page dashboard-module dashboard-typography relative flex h-full min-h-0 flex-col gap-3 overflow-y-auto overflow-x-hidden px-1 pb-2 sm:px-2">
@@ -1388,20 +1273,48 @@ export default function ConsolePricing() {
           ) : consoleTypes.length === 0 ? (
             <p className="px-3 py-4 text-sm text-muted-foreground">No consoles configured.</p>
           ) : (<>
-          <div className="mb-3 flex flex-wrap gap-2" aria-label="Choose device pricing">
-            {consoleTypes.map(console=><button key={console.type} type="button" aria-pressed={(pricingDevice || consoleTypes[0]?.type) === console.type} onClick={()=>setPricingDevice(console.type)} className={`rounded-lg border px-4 py-2 text-sm ${(pricingDevice || consoleTypes[0]?.type) === console.type ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground"}`}>{console.name}</button>)}
+          <ol className="mb-3 grid gap-2 text-xs text-muted-foreground sm:grid-cols-3" aria-label="How pricing works">
+            <li className="rounded-lg border border-border bg-card px-3 py-2"><b className="text-foreground">1 · Price per slot.</b> What gamers pay in the app, per slot. Set it for each device below.</li>
+            <li className="rounded-lg border border-border bg-card px-3 py-2"><b className="text-foreground">2 · Desk pricing.</b> Staff charge the same slot price, or use rate cards for different times, TV sizes or private rooms.</li>
+            <li className="rounded-lg border border-border bg-card px-3 py-2"><b className="text-foreground">3 · Extras.</b> Offers, group discounts and extra controllers come off or on top, from the tabs above.</li>
+          </ol>
+          <div className="mb-3 overflow-x-auto rounded-lg border border-border">
+            <table className="w-full min-w-[560px] text-sm" aria-label="Prices for every device">
+              <thead className="bg-muted/30 text-left text-xs text-muted-foreground">
+                <tr><th className="px-3 py-2 font-medium">Device</th><th className="px-3 py-2 font-medium">Price per slot</th><th className="px-3 py-2 font-medium">Desk pricing</th><th className="px-3 py-2" /></tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {consoleTypes.map((console) => {
+                  const Icon = console.icon;
+                  const isSelected = (pricingDevice || consoleTypes[0]?.type) === console.type;
+                  const desk = deskSummary(console.type);
+                  return (
+                    <tr key={console.type} className={isSelected ? "bg-primary/5" : undefined}>
+                      <td className="px-3 py-2"><span className="flex items-center gap-2 font-medium text-foreground"><Icon className="h-4 w-4 text-primary" />{console.name}</span></td>
+                      <td className="px-3 py-2">
+                        <label className="flex items-center gap-1.5">
+                          <span className="text-muted-foreground">₹</span>
+                          <Input aria-label={`${console.name} price per slot in rupees`} aria-invalid={Boolean(errors[console.type])} type="number" min={0} max={10000} step={1} inputMode="numeric" value={String(prices[console.type]?.value ?? "")} onChange={e=>handlePriceChange(console.type,e.target.value)} className={`${inputSurfaceClass} h-9 w-28 text-right tabular-nums ${prices[console.type]?.hasChanged ? "border-amber-500/70" : ""}`} />
+                          <span className="text-xs text-muted-foreground">/ slot</span>
+                        </label>
+                        {errors[console.type] && <p className="mt-1 text-xs text-destructive">{errors[console.type]}</p>}
+                      </td>
+                      <td className="px-3 py-2 text-xs">{desk}</td>
+                      <td className="px-3 py-2 text-right">
+                        <button type="button" aria-pressed={isSelected} onClick={() => setPricingDevice(console.type)} className={buttonVariants({ variant: isSelected ? "secondary" : "outline", size: "sm" })}>{isSelected ? "Editing below" : "Desk pricing"}</button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
           <div className="mb-3 grid gap-3">
             {consoleTypes.filter(console=>console.type === (pricingDevice || consoleTypes[0]?.type)).map((console) => (
               <DeskRateEditor key={`${contextVendorId}-${console.type}`} vendor={contextVendorId} title={console.name}
-                games={availableGames.filter(game=>normalizeConsoleSlug(game.platform_type || game.game_name) === normalizeConsoleSlug(console.type))}
-                baseRate={<div className="flex flex-wrap items-center justify-between gap-3">
-                  <label className="flex items-center gap-3 text-sm">Price per slot (₹)
-                    <Input aria-label={`${console.name} price per slot in rupees`} aria-invalid={Boolean(errors[console.type])} type="number" min={0} max={10000} step={1} inputMode="numeric" value={String(prices[console.type]?.value ?? "")} onChange={e=>handlePriceChange(console.type,e.target.value)} className={`${inputSurfaceClass} h-9 w-32 text-right tabular-nums`} />
-                  </label>
-                  {prices[console.type]?.hasChanged && <span className="text-xs text-amber-500">Unsaved slot rate</span>}
-                  {errors[console.type] && <p className="text-xs text-destructive">{errors[console.type]}</p>}
-                </div>} />
+                slotPrice={Number(prices[console.type]?.value ?? 0)}
+                onChanged={() => setDeskRevision((n) => n + 1)}
+                games={availableGames.filter(game=>normalizeConsoleSlug(game.platform_type || game.game_name) === normalizeConsoleSlug(console.type))} />
             ))}
           </div>
 
@@ -1410,7 +1323,7 @@ export default function ConsolePricing() {
               <p className="text-xs text-muted-foreground">
                 {editedConsoleCount > 0
                   ? `${editedConsoleCount} console${editedConsoleCount > 1 ? "s" : ""} edited`
-                  : "No unsaved changes"}
+                  : "Prices are saved"}
               </p>
               <div className="flex items-center gap-2">
                 <button
@@ -1433,7 +1346,7 @@ export default function ConsolePricing() {
                   ) : (
                     <>
                       <Check className="icon-md" />
-                      Save slot rates
+                      Save prices
                     </>
                   )}
                 </button>
@@ -1449,7 +1362,7 @@ export default function ConsolePricing() {
           offers={offers}
           viewMode={viewMode}
           setViewMode={setViewMode}
-          setShowOfferForm={setShowOfferForm}
+          setShowOfferForm={openNewOffer}
           isLoadingOffers={isLoadingOffers}
           deletingOfferId={deletingOfferId}
           getConsoleIcon={getConsoleIcon}
@@ -1469,197 +1382,112 @@ export default function ConsolePricing() {
           transition={{ duration: 0.2 }}
           className="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden"
         >
-          <div className="shrink-0">
-            <h2 className="text-sm font-semibold text-foreground sm:text-base">Extra Controller Pricing</h2>
-            {controllerPricingError && (
-              <p className="mt-2 text-xs font-medium text-red-300">{controllerPricingError}</p>
-            )}
-          </div>
-
           {isLoadingControllerPricing ? (
-            <HashLoader className="flex-1" label="Loading controller pricing…" />
+            <HashLoader className="flex-1" label="Loading controller prices…" />
           ) : (
           <div className="min-h-0 flex-1 overflow-y-auto pr-1 space-y-3">
-            {controllerConsoleTabs.length === 0 ? (
+            <p className="text-xs text-muted-foreground">The first controller comes with the console. Set what each extra one costs, and optional bundle deals (for example 3 controllers for ₹100). The bill always uses the cheapest mix.</p>
+            {controllerConsoleTabs.length === 0 && (
               <div className="dashboard-module-surface rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
-                No controller-enabled console type found yet. Set controller policy in console catalog/inventory and refresh.
+                None of your devices take extra controllers yet. Turn on controllers for a console type in Console Management, then come back here.
               </div>
-            ) : null}
-            <div className="dashboard-module-tab-group inline-flex items-center gap-2 rounded-lg p-1">
-              {controllerConsoleTabs.map((console) => {
-                const isActive = activeControllerConfigType === console.type;
-                const Icon = console.icon;
-                return (
-                  <button
-                    key={`controller-tab-${console.type}`}
-                    type="button"
-                    onClick={() => setActiveControllerConsole(console.type)}
-                    className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-                      isActive
-                        ? "dashboard-module-tab-active bg-primary/12 text-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                    {console.name}
-                  </button>
-                );
-              })}
-            </div>
-
-            {(() => {
-              const console = controllerConsoleTabs.find((row) => row.type === activeControllerConfigType);
-              if (!console) return null;
+            )}
+            {controllerConsoleTabs.map((console) => {
               const Icon = console.icon;
               const config = controllerPricing[console.type] || { base_price: 0, tiers: [] };
-              const sortedTiers = [...config.tiers].sort((a, b) => a.quantity - b.quantity);
+              const perHour = (config.charge_mode || "per_session") === "per_hour";
+              const problems = controllerProblems(config);
+              const unit = perHour ? "/ hour" : "/ booking";
               return (
                 <Card key={console.type} className="dashboard-module-surface rounded-lg">
-                  <CardHeader className="border-b border-border pb-3">
-                    <div className="flex items-center gap-2">
-                      <Icon className="icon-md text-primary" />
-                      <span className="card-title">{console.name}</span>
-                    </div>
+                  <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+                    <span className="flex items-center gap-2"><Icon className="icon-md text-primary" /><span className="card-title">{console.name}</span></span>
+                    <span className="text-xs text-muted-foreground">{config.base_price > 0 ? `₹${config.base_price} per extra controller ${perHour ? "per hour" : "per booking"}` : "Extra controllers are free"}</span>
                   </CardHeader>
-
-                  <CardContent className="space-y-3 p-4">
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div className="space-y-1.5 sm:col-span-2">
-                        <span className="table-header-text">Charge extra controllers</span>
-                        <div className="flex flex-wrap items-center gap-3">
-                          <div className="inline-flex rounded-lg border border-border bg-muted/30 p-1" role="radiogroup" aria-label="Charge extra controllers">
-                            {([["per_session", "Per session (flat)"], ["per_hour", "Per hour"]] as const).map(([mode, label]) => {
-                              const active = (config.charge_mode || "per_session") === mode;
-                              return (
-                                <button key={mode} type="button" role="radio" aria-checked={active} onClick={() => setControllerChargeMode(console.type, mode)}
-                                  className={`h-8 rounded-md px-3 text-sm font-medium transition-colors ${active ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/40" : "text-muted-foreground hover:text-foreground"}`}>
-                                  {label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                          <p className="body-text-muted text-xs">
-                            {(config.charge_mode || "per_session") === "per_hour"
-                              ? `₹${config.base_price} per controller per hour, in 30-minute blocks (30 min = ₹${Math.round(config.base_price / 2 * 100) / 100}). Tier offers apply to the hourly price.`
-                              : `₹${config.base_price} per controller for the whole session, however long it is.`}
-                          </p>
+                  <CardContent className="space-y-4 p-4">
+                    <div className="flex flex-wrap items-end gap-4">
+                      <label className="space-y-1.5">
+                        <span className="table-header-text block">Price for 1 extra controller</span>
+                        <span className="flex items-center gap-1.5"><span className="text-muted-foreground">₹</span>
+                          <Input aria-label={`${console.name} price for one extra controller`} type="number" min={0} inputMode="numeric" value={config.base_price} onChange={(e) => updateControllerBasePrice(console.type, e.target.value)} className={`${inputSurfaceClass} h-9 w-28 text-right tabular-nums`} />
+                        </span>
+                      </label>
+                      <div className="space-y-1.5">
+                        <span className="table-header-text block">Charge it</span>
+                        <div className="inline-flex rounded-lg border border-border bg-muted/30 p-1" role="radiogroup" aria-label={`${console.name}: charge extra controllers`}>
+                          {([["per_session", "Once per booking"], ["per_hour", "Every hour"]] as const).map(([mode, label]) => {
+                            const active = (config.charge_mode || "per_session") === mode;
+                            return (
+                              <button key={mode} type="button" role="radio" aria-checked={active} onClick={() => setControllerChargeMode(console.type, mode)}
+                                className={`h-8 rounded-md px-3 text-sm font-medium transition-colors ${active ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/40" : "text-muted-foreground hover:text-foreground"}`}>
+                                {label}
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
-                      <div className="space-y-1.5">
-                        <label className="table-header-text">Base Price (1 Controller){(config.charge_mode || "per_session") === "per_hour" ? " per hour" : ""}</label>
-                        <Input
-                          type="number"
-                          min={0}
-                          value={config.base_price}
-                          onChange={(e) => updateControllerBasePrice(console.type, e.target.value)}
-                          className={inputSurfaceClass}
-                        />
-                      </div>
+                      <p className="pb-2 text-xs text-muted-foreground">{perHour ? `Billed in half hours: 30 min = ₹${Math.round((config.base_price / 2) * 100) / 100}.` : "One charge, however long they play."}</p>
                     </div>
 
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
-                        <h3 className="table-header-text">Tier Offers</h3>
-                        <button
-                          onClick={() => addControllerTier(console.type)}
-                          className={secondaryButtonClass}
-                        >
-                          <Plus className="icon-md" />
-                          Add Tier
+                        <span className="table-header-text">Bundle deals (optional)</span>
+                        <button onClick={() => addControllerTier(console.type)} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                          <Plus className="icon-md" /> Add bundle
                         </button>
                       </div>
-
-                      {sortedTiers.length === 0 ? (
-                        <p className="body-text-muted">No tier offers added.</p>
+                      {config.tiers.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">No bundles. Every extra controller costs ₹{config.base_price}.</p>
                       ) : (
                         <div className="space-y-2">
-                          {sortedTiers.map((tier) => (
-                            <div
-                              key={tier.id}
-                              className="dashboard-module-surface grid grid-cols-1 gap-2 rounded-lg p-3 sm:grid-cols-[1fr_1fr_auto]"
-                            >
-                              <div className="space-y-1">
-                                <label className="table-header-text">Quantity</label>
-                                <Input
-                                  type="number"
-                                  min={2}
-                                  value={tier.quantity}
-                                  onChange={(e) =>
-                                    updateControllerTier(console.type, tier.id, "quantity", e.target.value)
-                                  }
-                                  className={inputSurfaceClass}
-                                />
+                          {[...config.tiers].sort((x, y) => x.quantity - y.quantity).map((tier) => {
+                            const saving = bundleSaving(config.base_price, tier.quantity, tier.total_price);
+                            return (
+                              <div key={tier.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm">
+                                <Input aria-label="Controllers in bundle" type="number" min={2} max={64} value={tier.quantity} onChange={(e) => updateControllerTier(console.type, tier.id, "quantity", e.target.value)} className={`${inputSurfaceClass} h-8 w-16 text-right tabular-nums`} />
+                                <span className="text-muted-foreground">extra controllers for ₹</span>
+                                <Input aria-label="Bundle price" type="number" min={0} value={tier.total_price} onChange={(e) => updateControllerTier(console.type, tier.id, "total_price", e.target.value)} className={`${inputSurfaceClass} h-8 w-24 text-right tabular-nums`} />
+                                <span className={`text-xs ${saving > 0 ? "text-emerald-300" : "text-amber-300"}`}>{saving > 0 ? `saves ₹${saving}` : saving < 0 ? `costs ₹${-saving} more than single controllers` : "same as single controllers"}</span>
+                                <button onClick={() => removeControllerTier(console.type, tier.id)} className={`${destructiveIconButtonClass} ml-auto`} title="Remove bundle" aria-label="Remove bundle">
+                                  <Minus className="icon-md" />
+                                </button>
                               </div>
-                              <div className="space-y-1">
-                                <label className="table-header-text">Tier Total (₹)</label>
-                                <Input
-                                  type="number"
-                                  min={0}
-                                  value={tier.total_price}
-                                  onChange={(e) =>
-                                    updateControllerTier(console.type, tier.id, "total_price", e.target.value)
-                                  }
-                                  className={inputSurfaceClass}
-                                />
-                              </div>
-                              <button
-                                onClick={() => removeControllerTier(console.type, tier.id)}
-                                className={`${destructiveIconButtonClass} self-end`}
-                                title="Remove tier"
-                              >
-                                <Minus className="icon-md" />
-                              </button>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
                     </div>
 
-                    <div className="dashboard-module-surface rounded-lg p-3">
-                      <p className="table-header-text mb-2">Pricing Preview{(config.charge_mode || "per_session") === "per_hour" ? " · per hour of the session" : " · per session"}</p>
+                    <div className="rounded-lg bg-muted/30 p-3">
+                      <p className="table-header-text mb-2">What gamers pay</p>
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                         {controllerPreviewQuantities.map((qty) => (
-                          <div key={`${console.type}-${qty}`} className="dashboard-module-card rounded-md p-2">
-                            <p className="body-text-muted">{qty} controller{qty > 1 ? "s" : ""}</p>
-                            {(config.charge_mode || "per_session") === "per_hour" ? (
-                              <>
-                                <p className="stat-value text-foreground">₹{calculateControllerTotal(console.type, qty)}<span className="text-xs font-normal text-muted-foreground"> / hour</span></p>
-                                <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">1h ₹{calculateControllerTotal(console.type, qty)} · 2h ₹{calculateControllerTotal(console.type, qty) * 2}</p>
-                              </>
-                            ) : (
-                              <p className="stat-value text-foreground">₹{calculateControllerTotal(console.type, qty)}<span className="text-xs font-normal text-muted-foreground"> / session</span></p>
-                            )}
+                          <div key={`${console.type}-${qty}`} className="rounded-md border border-border bg-card px-2 py-1.5">
+                            <p className="text-xs text-muted-foreground">{qty + 1} players ({qty} extra)</p>
+                            <p className="font-semibold tabular-nums text-foreground">₹{controllerBundleTotal(config.base_price, config.tiers, qty)}<span className="text-xs font-normal text-muted-foreground"> {unit}</span></p>
                           </div>
                         ))}
                       </div>
                     </div>
+                    {problems.length > 0 && <p role="alert" className="text-xs text-amber-300">{problems.join(" ")}</p>}
                   </CardContent>
                 </Card>
               );
-            })()}
-
+            })}
+            {controllerPricingError && <p role="alert" className="text-sm font-medium text-red-300">{controllerPricingError}</p>}
           </div>
           )}
 
-          <div className="shrink-0">
-            <button
-              onClick={saveControllerPricing}
-              disabled={isSavingControllerPricing || !controllerPricingChanged}
-              className={primaryButtonClass}
-            >
-              {isSavingControllerPricing ? (
-                <>
-                  <Loader2 className="icon-md animate-spin" />
-                  Saving…
-                </>
-              ) : (
-                <>
-                  <Save className="icon-md" />
-                  Save Controller Pricing
-                </>
-              )}
-            </button>
-          </div>
+          {controllerConsoleTabs.length > 0 && (
+            <div className="sticky bottom-2 z-10 shrink-0">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2 border-border bg-card">
+                <p className="text-xs text-muted-foreground">{controllerPricingChanged ? "You have unsaved changes" : "Controller prices are saved"}</p>
+                <button onClick={saveControllerPricing} disabled={isSavingControllerPricing || !controllerPricingChanged} className={primaryButtonClass}>
+                  {isSavingControllerPricing ? (<><Loader2 className="icon-md animate-spin" /> Saving…</>) : (<><Save className="icon-md" /> Save controller prices</>)}
+                </button>
+              </div>
+            </div>
+          )}
         </motion.div>
       )}
 
@@ -1670,233 +1498,87 @@ export default function ConsolePricing() {
           transition={{ duration: 0.2 }}
           className="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden"
         >
-          <div className="shrink-0">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground sm:text-base">
-                  <Users className="icon-md text-primary" />
-                  Squad pricing
-                </h2>
-              </div>
-
-            </div>
-            {squadPricingError && (
-              <p className="mt-2 text-xs font-medium text-red-300">{squadPricingError}</p>
-            )}
-          </div>
-
-          <div className="grid shrink-0 grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className={summaryCardClass}>
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Consoles</p>
-              <p className="text-lg font-semibold text-foreground">{squadOverview.consoleCount}</p>
-            </div>
-            <div className={summaryCardClass}>
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Slabs</p>
-              <p className="text-lg font-semibold text-foreground">{squadOverview.slabCount}</p>
-            </div>
-            <div className={summaryCardClass}>
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Avg Discount</p>
-              <p className="text-lg font-semibold text-foreground">{squadOverview.avgDiscount}%</p>
-            </div>
-            <div className={summaryCardClass}>
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Top Discount</p>
-              <p className="text-lg font-semibold text-foreground">{squadOverview.highestDiscount}%</p>
-            </div>
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1 space-y-3">
+            <p className="text-xs text-muted-foreground">When friends book several stations together, each player pays less. Set the % off for each group size, or type what the whole group should pay. Bigger groups must get the same or more off.</p>
             {isLoadingSquadPricing ? (
-              <div className="dashboard-module-surface flex h-full items-center justify-center rounded-lg p-4 text-muted-foreground">
-                <Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" />
-                Loading squad rules…
+              <div className="dashboard-module-surface flex items-center justify-center rounded-lg p-6 text-muted-foreground">
+                <Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" /> Loading group discounts…
               </div>
+            ) : Object.keys(squadPricing).length === 0 ? (
+              <div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">None of your devices are set up for group bookings yet.</div>
             ) : (
-              <div className="grid grid-cols-1 gap-3">
-                {consoleTypes.filter((console) => Object.hasOwn(squadPricing, squadGroupLabelByConsoleType[console.type] || console.type)).map((console) => {
-                  const group = squadGroupLabelByConsoleType[console.type] || console.type;
-                  if (!group) return null;
-                  const maxPlayers = squadPlayerLimits[group] || 2;
-                  const basePrice = Number(prices?.[console.type]?.value || 0);
-                  const rules = Object.entries(squadPricing?.[group] || {})
-                    .map(([players, discount]) => ({ players: Number(players), discount: Number(discount || 0) }))
-                    .filter((row) => Number.isFinite(row.players))
-                    .sort((a, b) => a.players - b.players);
-                  const canAddMore = rules.length < Math.max(0, maxPlayers - 1);
-                  const topDiscount = rules.length ? Math.max(...rules.map((r) => r.discount)) : 0;
-                  const Icon = console.icon;
-
-                  return (
-                    <Card key={`squad-${console.type}`} className="dashboard-module-surface overflow-hidden rounded-lg">
-                      <CardHeader className="border-b border-border pb-3 bg-card">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <div className="rounded-md p-2 bg-muted text-muted-foreground">
-                              <Icon className="icon-md text-primary" />
-                            </div>
-                            <div>
-                              <p className="card-title">{console.name}</p>
-                              <p className="text-xs text-muted-foreground">Base ₹{basePrice} per player</p>
-                            </div>
-                          </div>
-                          <button
-                            onClick={() => addSquadRule(group)}
-                            disabled={!canAddMore}
-                            className={secondaryButtonClass}
-                          >
-                            <Plus className="icon-md" />
-                            Add Slab
-                          </button>
-                        </div>
-                        <div className="mt-2 flex flex-wrap gap-2 text-xs">
-                          <span className="rounded-full border px-2 py-1 border-border bg-primary/10 text-primary">
-                            {rules.length} slabs
-                          </span>
-                          <span className="rounded-full border px-2 py-1 border-emerald-400/20 bg-emerald-500/10 text-emerald-200">
-                            max {maxPlayers} players
-                          </span>
-                          <span className="rounded-full border px-2 py-1 border-purple-400/20 bg-purple-500/10 text-purple-200">
-                            top {round2(topDiscount)}%
-                          </span>
-                        </div>
-                      </CardHeader>
-
-                      <CardContent className="space-y-3 p-4">
-                        {rules.length === 0 ? (
-                          <div className="dashboard-module-card rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
-                            No squad slabs configured for {console.name}.
-                          </div>
-                        ) : (
-                          <>
-                            <div className="hidden px-1 md:grid md:grid-cols-[110px_120px_180px_1fr_auto] md:gap-2">
-                              <span className="table-header-text">Players</span>
-                              <span className="table-header-text">Discount</span>
-                              <span className="table-header-text">Final Total</span>
-                              <span className="table-header-text">Live Preview</span>
-                              <span className="table-header-text">Action</span>
-                            </div>
-
-                            {rules.map((rule) => {
-                              const discountAmount = Number(((basePrice * rule.discount) / 100).toFixed(2));
-                              const finalUnitAmount = Number((basePrice - discountAmount).toFixed(2));
-                              const finalTotalAmount = Number((finalUnitAmount * rule.players).toFixed(2));
-                              const rowKey = squadRowKey(group, rule.players);
-                              const maxTotal = Number((basePrice * rule.players).toFixed(2));
-                              const finalDraftValue =
-                                squadFinalDraft[rowKey] !== undefined
-                                  ? squadFinalDraft[rowKey]
-                                  : String(finalTotalAmount);
-                              const draftNumeric = Number(finalDraftValue);
-                              const isDraftHigherThanBase =
-                                !Number.isNaN(draftNumeric) && draftNumeric > maxTotal;
-                              const warningText =
-                                squadRuleWarnings[rowKey] ||
-                                (isDraftHigherThanBase
-                                  ? `Discounted price is more than base price. Max allowed is ₹${maxTotal}.`
-                                  : "");
-
-                              return (
-                                <div
-                                  key={`${group}-${rule.players}`}
-                                  className="dashboard-module-card rounded-lg p-3"
-                                >
-                                  <div className="grid grid-cols-1 gap-2 md:grid-cols-[110px_120px_180px_1fr_auto]">
-                                    <div className="flex items-center gap-2">
-                                      <Input
-                                        type="number"
-                                        min={2}
-                                        max={maxPlayers}
-                                        value={rule.players}
-                                        onChange={(e) => changeSquadRulePlayerCount(group, rule.players, e.target.value)}
-                                        className={`${inputSurfaceClass} h-8`}
-                                      />
-                                    </div>
-
-                                    <div className="flex items-center gap-2">
-                                      <Input
-                                        type="number"
-                                        min={0}
-                                        max={90}
-                                        value={rule.discount}
-                                        onChange={(e) => updateSquadRule(group, rule.players, e.target.value)}
-                                        className={`${inputSurfaceClass} h-8`}
-                                      />
-                                      <span className="text-xs text-muted-foreground">%</span>
-                                    </div>
-
-                                    <div className="flex items-center gap-2">
-                                      <Input
-                                        type="number"
-                                        min={0}
-                                        max={basePrice > 0 ? basePrice * rule.players : undefined}
-                                        value={finalDraftValue}
-                                        onChange={(e) => updateSquadRuleByFinalAmount(group, rule.players, e.target.value, basePrice)}
-                                        className={`${inputSurfaceClass} h-8`}
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() => checkAndApplySquadFinalAmount(group, rule.players, basePrice)}
-                                        className={buttonVariants({ variant: "soft-info", size: "sm" })}
-                                      >
-                                        Check
-                                      </button>
-                                    </div>
-
-                                    <div className="dashboard-module-surface flex items-center justify-between rounded-md px-2 py-1.5 text-xs">
-                                      <span
-                                        className={`text-muted-foreground ${warningText ? "inline-flex items-center gap-1 text-amber-300" : ""}`}
-                                        title={warningText || undefined}
-                                      >
-                                        {warningText ? <AlertTriangle className="h-3.5 w-3.5" /> : null}
-                                        {warningText ? "Review" : "OK"}
-                                      </span>
-                                      <span className="text-foreground">
-                                        Unit ₹{finalUnitAmount} x {rule.players} = ₹{finalTotalAmount}
-                                      </span>
-                                    </div>
-
-                                    <button
-                                      onClick={() => removeSquadRule(group, rule.players)}
-                                      className={destructiveIconButtonClass}
-                                      title="Remove discount for this player count"
-                                    >
-                                      <Minus className="icon-md" />
-                                    </button>
-                                  </div>
-                                  {warningText && (
-                                    <p className="mt-1.5 text-xs text-amber-300">{warningText}</p>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </>
-                        )}
-                      </CardContent>
-                    </Card>
-                  );
-                })}
-              </div>
+              Object.keys(squadPricing).map((group) => {
+                const known = consoleTypes.find((c) => normalizeConsoleSlug(c.type) === normalizeConsoleSlug(group));
+                const name = known?.name || getConsoleDisplayName(normalizeConsoleSlug(group));
+                const Icon = known?.icon || resolveConsoleIcon(undefined, group) || Monitor;
+                const base = Number(squadBasePrices[group] ?? prices[known?.type || group]?.value ?? 0);
+                const keys = Object.keys(squadPricing[group] || {}).map(Number).filter(Number.isFinite);
+                const maxPlayers = Math.max(2, Number(squadPlayerLimits[group] || 0), ...keys);
+                const rows = squadRows(base, squadPricing[group] || {}, maxPlayers);
+                const problem = squadProblem(rows);
+                return (
+                  <Card key={`squad-${group}`} className="dashboard-module-surface overflow-hidden rounded-lg">
+                    <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+                      <span className="flex items-center gap-2"><Icon className="icon-md text-primary" /><span className="card-title">{name}</span><span className="text-xs text-muted-foreground">₹{base} per player normally</span></span>
+                      <span className="flex gap-2">
+                        <button type="button" className={buttonVariants({ variant: "outline", size: "sm" })} onClick={() => fillSquad(group, maxPlayers, "suggested")}>Use suggested</button>
+                        <button type="button" className={buttonVariants({ variant: "outline", size: "sm" })} onClick={() => fillSquad(group, maxPlayers, "none")}>No discount</button>
+                      </span>
+                    </CardHeader>
+                    <CardContent className="p-0">
+                      <table className="w-full text-sm" aria-label={`${name} group discounts`}>
+                        <thead className="bg-muted/30 text-left text-xs text-muted-foreground">
+                          <tr><th className="px-4 py-2 font-medium">Group size</th><th className="px-4 py-2 font-medium">% off</th><th className="px-4 py-2 font-medium">Each player pays</th><th className="px-4 py-2 font-medium">Whole group pays</th></tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {rows.map((row) => {
+                            const key = squadRowKey(group, row.players);
+                            const bad = problem?.players === row.players;
+                            return (
+                              <tr key={key} className={bad ? "bg-amber-500/10" : undefined}>
+                                <td className="px-4 py-2 font-medium text-foreground">{row.players} players</td>
+                                <td className="px-4 py-2">
+                                  <span className="flex items-center gap-1">
+                                    <Input aria-label={`${name} ${row.players} players percent off`} type="number" min={0} max={90} step={1} value={row.discount} onChange={(e) => updateSquadRule(group, row.players, e.target.value)} className={`${inputSurfaceClass} h-8 w-20 text-right tabular-nums ${bad ? "border-amber-500/70" : ""}`} />
+                                    <span className="text-xs text-muted-foreground">%</span>
+                                  </span>
+                                </td>
+                                <td className="px-4 py-2 tabular-nums text-foreground">₹{row.perPlayer}{row.discount > 0 && <span className="ml-1 text-xs text-muted-foreground line-through">₹{base}</span>}</td>
+                                <td className="px-4 py-2">
+                                  <span className="flex items-center gap-1"><span className="text-muted-foreground">₹</span>
+                                    <Input aria-label={`${name} ${row.players} players group total`} type="number" min={0} max={row.fullTotal || undefined} disabled={!base}
+                                      value={squadTotalDraft[key] ?? String(row.total)}
+                                      onChange={(e) => setSquadTotalDraft((d) => ({ ...d, [key]: e.target.value }))}
+                                      onBlur={() => { const raw = squadTotalDraft[key]; if (raw === undefined) return; updateSquadRule(group, row.players, String(discountForGroupTotal(base, row.players, Number(raw)))); }}
+                                      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                                      className={`${inputSurfaceClass} h-8 w-24 text-right tabular-nums`} />
+                                    {row.discount > 0 && <span className="text-xs text-emerald-300">saves ₹{Math.round((row.fullTotal - row.total) * 100) / 100}</span>}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                      {problem && <p role="alert" className="px-4 py-2 text-xs text-amber-300">{problem.text}</p>}
+                    </CardContent>
+                  </Card>
+                );
+              })
             )}
+            {squadPricingError && <p role="alert" className="text-sm font-medium text-red-300">{squadPricingError}</p>}
           </div>
 
-          <div className="shrink-0">
-            <button
-              onClick={saveSquadPricingRules}
-              disabled={isSavingSquadPricing || !squadPricingChanged}
-              className={primaryButtonClass}
-            >
-              {isSavingSquadPricing ? (
-                <>
-                  <Loader2 className="icon-md animate-spin" />
-                  Saving Squad Rules…
-                </>
-              ) : (
-                <>
-                  <Users className="icon-md" />
-                  Save Squad Pricing
-                </>
-              )}
-            </button>
-          </div>
+          {Object.keys(squadPricing).length > 0 && (
+            <div className="sticky bottom-2 z-10 shrink-0">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2 border-border bg-card">
+                <p className="text-xs text-muted-foreground">{squadPricingChanged ? "You have unsaved changes" : "Group discounts are saved"}</p>
+                <button onClick={saveSquadPricingRules} disabled={isSavingSquadPricing || !squadPricingChanged} className={primaryButtonClass}>
+                  {isSavingSquadPricing ? (<><Loader2 className="icon-md animate-spin" /> Saving…</>) : (<><Users className="icon-md" /> Save group discounts</>)}
+                </button>
+              </div>
+            </div>
+          )}
         </motion.div>
       )}
 

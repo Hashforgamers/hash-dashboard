@@ -19,6 +19,14 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { OffersTable } from "./offers-table";
 import { PricingOffer } from "./types";
 import { useTimeFormat } from "@/app/hooks/useTimeFormat";
+import { OfferStatusPill } from "./offer-status-pill";
+import { getConsoleDisplayName } from "./utils";
+import { normalizeConsoleSlug } from "../console-catalog";
+
+export const shortDate = (iso: string) => {
+  const d = new Date(`${iso}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+};
 
 interface OffersSectionProps {
   offers: PricingOffer[];
@@ -91,7 +99,7 @@ export function OffersSection({
 
         <button onClick={() => setShowOfferForm(true)} className={primaryButtonClass}>
           <PlusCircle className="icon-md" />
-          New Offer
+          New offer
         </button>
       </div>
 
@@ -100,10 +108,11 @@ export function OffersSection({
       ) : offers.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed py-8 border-border">
           <Sparkles className="w-6 h-6 text-muted-foreground" />
-          <h3 className="section-title text-muted-foreground/60">No active offers yet</h3>
+          <h3 className="section-title text-muted-foreground/80">No offers running</h3>
+          <p className="body-text-muted text-center">Add one to fill quiet hours or weekends. It shows in the app with the old price crossed out.</p>
           <button onClick={() => setShowOfferForm(true)} className={`${secondaryButtonClass} mt-2`}>
             <Plus className="icon-md" />
-            Add New Offer
+            New offer
           </button>
         </div>
       ) : viewMode === "grid" ? (
@@ -121,13 +130,8 @@ export function OffersSection({
                     <h2 className="card-title truncate">{offer.offer_name}</h2>
                     <div className="flex items-center gap-1.5 mt-1">
                       <Icon className="w-3 h-3 text-primary shrink-0" />
-                      <span className="table-header-text text-foreground">{offer.console_type}</span>
-                      {offer.is_currently_active && (
-                        <span className="flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs font-semibold border-emerald-500/20 bg-emerald-500/10 text-emerald-300">
-                          <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse" />
-                          LIVE
-                        </span>
-                      )}
+                      <span className="text-xs font-medium text-foreground">{getConsoleDisplayName(normalizeConsoleSlug(offer.console_type), undefined)}</span>
+                      <OfferStatusPill offer={offer} />
                     </div>
                   </div>
                   <div className="flex gap-1 shrink-0">
@@ -153,7 +157,7 @@ export function OffersSection({
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="stat-value-large text-primary">₹{offer.offered_price}</p>
-                      <p className="table-header-text mt-0.5">Offer Rate</p>
+                      <p className="table-header-text mt-0.5">per slot during the offer</p>
                     </div>
                     <div className="text-right">
                       <p className="text-sm line-through text-muted-foreground">₹{offer.default_price}</p>
@@ -167,7 +171,7 @@ export function OffersSection({
                     <div className="flex items-center gap-2 body-text-muted">
                       <Calendar className="icon-md text-primary shrink-0" />
                       <span>
-                        {offer.start_date} → {offer.end_date}
+                        {shortDate(offer.start_date)} → {shortDate(offer.end_date)}
                       </span>
                     </div>
                     <div className="flex items-center gap-2 body-text-muted">

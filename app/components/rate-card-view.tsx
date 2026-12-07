@@ -38,7 +38,7 @@ export function RateCardsOverview({ cards, actions }: { cards: DeskCard[]; actio
                 {table.columns.map(card => (
                   <th key={card.profile} className="px-3 py-2 font-medium">
                     <span className="block text-foreground">{rateLabel(card as any)}</span>
-                    <span className="block font-normal">{card.definition.game_variant ? `Only ${card.definition.game_variant}` : "Standard games"}{!card.is_active ? " · disabled" : ""}</span>
+                    <span className="block font-normal">{card.definition.game_variant ? `Only ${card.definition.game_variant}` : "Every game (standard)"}{!card.is_active ? " · off" : ""}</span>
                   </th>
                 ))}
               </tr>
@@ -69,12 +69,12 @@ export function RateCardsOverview({ cards, actions }: { cards: DeskCard[]; actio
               <div className="min-w-0 space-y-1">
                 <p className="text-sm font-semibold text-foreground">{rateLabel(card)}</p>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <span className="rounded bg-muted px-1.5 py-px text-foreground">{card.definition.game_variant ? `Only ${card.definition.game_variant}` : "Standard games"}</span>
+                  <span className="rounded bg-muted px-1.5 py-px text-foreground">{card.definition.game_variant ? `Only ${card.definition.game_variant}` : "Every game (standard)"}</span>
                   <span className={cn("rounded px-1.5 py-px", card.definition.controllers_included ? "bg-emerald-500/15 text-emerald-300" : "bg-muted text-muted-foreground")}>
                     {card.definition.controllers_included ? "Controllers included" : "Extra controllers charged"}
                   </span>
                   <span className={cn("rounded px-1.5 py-px", card.archived ? "bg-muted text-muted-foreground" : card.is_active ? "bg-primary/15 text-primary" : "bg-amber-500/15 text-amber-300")}>
-                    {card.archived ? "Archived" : card.is_active ? "Enabled" : "Disabled"}
+                    {card.archived ? "Archived" : card.is_active ? "On" : "Off"}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">Stations <StationChips ids={card.definition.console_ids || []} /></div>

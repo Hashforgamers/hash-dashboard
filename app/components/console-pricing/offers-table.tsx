@@ -4,6 +4,10 @@ import type { ComponentType } from "react";
 import { Calendar, Clock, Loader2, Pencil, Trash2 } from "lucide-react";
 import { PricingOffer } from "./types";
 import { useTimeFormat } from "@/app/hooks/useTimeFormat";
+import { OfferStatusPill } from "./offer-status-pill";
+import { shortDate } from "./offers-section";
+import { getConsoleDisplayName } from "./utils";
+import { normalizeConsoleSlug } from "../console-catalog";
 
 interface OffersTableProps {
   offers: PricingOffer[];
@@ -21,7 +25,7 @@ export function OffersTable({ offers, onEdit, onDelete, deletingOfferId, getCons
         <table className="dashboard-table text-left">
           <thead className="dashboard-module-table-head sticky top-0 z-10">
             <tr>
-              {["Offer Name", "Console", "Pricing", "Validity", "Actions"].map((h) => (
+              {["Offer", "Device", "Price per slot", "When", ""].map((h) => (
                 <th key={h} className="table-cell dashboard-module-table-header text-xs font-semibold uppercase tracking-wider sm:text-xs">
                   {h}
                 </th>
@@ -36,17 +40,12 @@ export function OffersTable({ offers, onEdit, onDelete, deletingOfferId, getCons
                 <tr key={offer.id} className="table-row border-b border-border last:border-0">
                   <td className="table-cell">
                     <p className="body-text font-semibold">{offer.offer_name}</p>
-                    {offer.is_currently_active && (
-                      <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-emerald-300">
-                        <span className="h-1 w-1 rounded-full animate-pulse bg-emerald-400" />
-                        LIVE NOW
-                      </span>
-                    )}
+                    <div className="mt-0.5"><OfferStatusPill offer={offer} /></div>
                   </td>
                   <td className="table-cell">
                     <div className="flex items-center gap-2 body-text-muted">
                       <Icon className="icon-md text-primary" />
-                      <span>{offer.console_type}</span>
+                      <span>{getConsoleDisplayName(normalizeConsoleSlug(offer.console_type), undefined)}</span>
                     </div>
                   </td>
                   <td className="table-cell">
@@ -62,11 +61,11 @@ export function OffersTable({ offers, onEdit, onDelete, deletingOfferId, getCons
                     <div className="space-y-0.5 body-text-muted">
                       <div className="flex items-center gap-1.5">
                         <Calendar className="icon-md shrink-0" />
-                        <span>Valid From: {offer.start_date} {showClock(offer.start_time)}</span>
+                        <span>From {shortDate(offer.start_date)} {showClock(offer.start_time)}</span>
                       </div>
                       <div className="flex items-center gap-1.5">
                         <Clock className="icon-md shrink-0" />
-                        <span>Valid To: {offer.end_date} {showClock(offer.end_time)}</span>
+                        <span>Until {shortDate(offer.end_date)} {showClock(offer.end_time)}</span>
                       </div>
                     </div>
                   </td>
