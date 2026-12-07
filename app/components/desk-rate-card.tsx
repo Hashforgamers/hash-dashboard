@@ -183,11 +183,23 @@ export default function DeskRateEditor({ vendor, games, baseRate, title, slotPri
     {mode === "slot" && baseRate}
     {(mode === "variants" || gameCards.length > 0) && <>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><span className="text-sm font-medium">Rate cards</span><span className="block text-xs text-muted-foreground">A <b>standard</b> card is used for every game. A <b>game</b> card (e.g. GTA 6) is used only when staff pick that game.{mode === "slot" ? " Not in use while one price per slot is on." : ""}</span></div>
+        <div><span className="text-sm font-medium">Rate cards</span>{mode === "slot" && <span className="block text-xs text-muted-foreground">Not in use while one price per slot is on.</span>}</div>
         <div className="flex gap-2"><button className={button} disabled={busy} onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Hide archived" : "Show archived"}</button><button className={buttonVariants({ size: "sm" })} disabled={busy || !game} onClick={startNew}>+ New rate card</button></div>
       </div>
-      <RateCardsOverview cards={gameCards.filter(card => showArchived || !card.archived)} actions={card => <>{!card.archived && <><button className={button} disabled={busy} onClick={() => edit(card)}>Edit</button><button className={button} disabled={busy} onClick={() => edit(card, true)}>Copy</button><button className={button} disabled={busy} onClick={() => maintain(card, { is_active: !card.is_active })}>{card.is_active ? "Turn off" : "Turn on"}</button></>}
+      {(() => {
+        const shown = gameCards.filter(card => showArchived || !card.archived)
+        const standard = shown.filter(card => !card.definition.game_variant)
+        const gameRates = shown.filter(card => !!card.definition.game_variant)
+        const group = (heading: string, hint: string, list: DeskCard[]) => list.length > 0 && <div className="space-y-2 rounded-lg border border-border p-3">
+          <div><span className="text-sm font-semibold">{heading}</span><span className="ml-2 text-xs text-muted-foreground">{list.length} card{list.length === 1 ? "" : "s"}</span><span className="block text-xs text-muted-foreground">{hint}</span></div>
+          <RateCardsOverview cards={list} actions={card => <>{!card.archived && <><button className={button} disabled={busy} onClick={() => edit(card)}>Edit</button><button className={button} disabled={busy} onClick={() => edit(card, true)}>Copy</button><button className={button} disabled={busy} onClick={() => maintain(card, { is_active: !card.is_active })}>{card.is_active ? "Turn off" : "Turn on"}</button></>}
           <button className={button} disabled={busy} onClick={() => maintain(card, { archived: !card.archived })}>{card.archived ? "Restore" : "Archive"}</button></>} />
+        </div>
+        return <>
+          {group("Standard rates", "Used for every game. Make one per TV size or room (e.g. 55″ TV, 65″ TV, Private room) and link the stations it covers.", standard)}
+          {group("Game rates", "Used only when staff pick that game for a booking (e.g. GTA 6). Desk only: the app and kiosk keep the price per slot.", gameRates)}
+        </>
+      })()}
       {!gameCards.length && !draft && <p className="text-sm text-muted-foreground">No rate cards yet. Press “New rate card” to make one.</p>}
       {mode === "variants" && differentFromApp.length > 0 && appHour !== null && <p role="note" className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-200">The app and kiosk charge ₹{Math.round(appHour * 100) / 100} for 1 hour. {differentFromApp.map(card => `${rateLabel(card)} (₹${deskSubtotal(card, 60, 1)})`).join(", ")} {differentFromApp.length > 1 ? "charge" : "charges"} a different amount at the desk only. Edit a standard card and tick “Same price in the app and kiosk” to match them.</p>}
     </>}
