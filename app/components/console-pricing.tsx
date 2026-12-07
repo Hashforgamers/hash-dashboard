@@ -1300,23 +1300,20 @@ export default function ConsolePricing() {
           ) : consoleTypes.length === 0 ? (
             <p className="px-3 py-4 text-sm text-muted-foreground">No consoles configured.</p>
           ) : (<>
-          <ol className="mb-3 grid gap-2 text-xs text-muted-foreground sm:grid-cols-3" aria-label="How pricing works">
-            <li className="rounded-lg border border-border bg-card px-3 py-2"><b className="text-foreground">1 · Price per slot.</b> What gamers pay in the app, per slot. Set it for each device below.</li>
-            <li className="rounded-lg border border-border bg-card px-3 py-2"><b className="text-foreground">2 · Desk pricing.</b> Staff charge the same slot price, or use rate cards for different times, TV sizes or private rooms.</li>
-            <li className="rounded-lg border border-border bg-card px-3 py-2"><b className="text-foreground">3 · Extras.</b> Offers, group discounts and extra controllers come off or on top, from the tabs above.</li>
-          </ol>
+          <p className="mb-3 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
+            This is the price gamers see in the <b className="text-foreground">app</b> and <b className="text-foreground">kiosk</b>, and staff charge it at the <b className="text-foreground">desk</b> too. Need different desk prices for a bigger TV, a private room or one game? Use <b className="text-foreground">Desk rate cards</b>.
+          </p>
           <div className="mb-3 overflow-x-auto rounded-lg border border-border">
             <table className="w-full min-w-[560px] text-sm" aria-label="Prices for every device">
               <thead className="bg-muted/30 text-left text-xs text-muted-foreground">
-                <tr><th className="px-3 py-2 font-medium">Device</th><th className="px-3 py-2 font-medium">Price per slot</th><th className="px-3 py-2 font-medium">Desk pricing</th><th className="px-3 py-2" /></tr>
+                <tr><th className="px-3 py-2 font-medium">Device</th><th className="px-3 py-2 font-medium">Price per slot</th><th className="px-3 py-2 font-medium">At the desk</th><th className="px-3 py-2" /></tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {consoleTypes.map((console) => {
                   const Icon = console.icon;
-                  const isSelected = (pricingDevice || consoleTypes[0]?.type) === console.type;
                   const desk = deskSummary(console.type);
                   return (
-                    <tr key={console.type} className={isSelected ? "bg-primary/5" : undefined}>
+                    <tr key={console.type}>
                       <td className="px-3 py-2"><span className="flex items-center gap-2 font-medium text-foreground"><Icon className="h-4 w-4 text-primary" />{console.name}</span></td>
                       <td className="px-3 py-2">
                         <label className="flex items-center gap-1.5">
@@ -1328,7 +1325,7 @@ export default function ConsolePricing() {
                       </td>
                       <td className="px-3 py-2 text-xs">{desk}</td>
                       <td className="px-3 py-2 text-right">
-                        <button type="button" aria-pressed={isSelected} onClick={() => setPricingDevice(console.type)} className={buttonVariants({ variant: isSelected ? "secondary" : "outline", size: "sm" })}>{isSelected ? "Editing below" : "Desk pricing"}</button>
+                        <button type="button" onClick={() => { setPricingDevice(console.type); setActiveTab("desk"); }} className={buttonVariants({ variant: "outline", size: "sm" })}>Desk rate cards</button>
                       </td>
                     </tr>
                   );
@@ -1336,17 +1333,6 @@ export default function ConsolePricing() {
               </tbody>
             </table>
           </div>
-          <div className="mb-3 grid gap-3">
-            {consoleTypes.filter(console=>console.type === (pricingDevice || consoleTypes[0]?.type)).map((console) => (
-              <DeskRateEditor key={`${contextVendorId}-${console.type}`} vendor={contextVendorId} title={console.name}
-                slotPrice={Number(prices[console.type]?.value ?? 0)}
-                slotMinutes={slotMinutes}
-                onSyncAppPrice={(price) => saveSlotPrice(console.type, price)}
-                onChanged={() => setDeskRevision((n) => n + 1)}
-                games={availableGames.filter(game=>normalizeConsoleSlug(game.platform_type || game.game_name) === normalizeConsoleSlug(console.type))} />
-            ))}
-          </div>
-
           <div className="sticky bottom-2 z-10">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2 border-border bg-card">
               <p className="text-xs text-muted-foreground">
@@ -1382,6 +1368,47 @@ export default function ConsolePricing() {
               </div>
             </div>
           </div>
+          </>)}
+        </motion.div>
+      )}
+
+      {activeTab === "desk" && (
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2 }}
+          className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1"
+        >
+          {consoleTypes.length === 0 ? (
+            <p className="px-3 py-4 text-sm text-muted-foreground">No consoles configured.</p>
+          ) : (<>
+          <div className="space-y-1">
+            <p className="px-1 text-xs font-medium text-muted-foreground">Choose a device</p>
+            <div role="tablist" aria-label="Device" className="dashboard-module-tab-group inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-card p-1">
+              {consoleTypes.map((console) => {
+                const Icon = console.icon;
+                const isSelected = (pricingDevice || consoleTypes[0]?.type) === console.type;
+                return (
+                  <button key={console.type} type="button" role="tab" aria-selected={isSelected} onClick={() => setPricingDevice(console.type)}
+                    className={`${tabButtonBaseClass} ${isSelected ? activeTabButtonClass : inactiveTabButtonClass}`}>
+                    <Icon className="icon-md" />{console.name}
+                    <span className="ml-1 text-[11px] font-normal text-muted-foreground">{deskSummary(console.type)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="grid gap-3">
+            {consoleTypes.filter(console=>console.type === (pricingDevice || consoleTypes[0]?.type)).map((console) => (
+              <DeskRateEditor key={`${contextVendorId}-${console.type}`} vendor={contextVendorId} title={console.name}
+                slotPrice={Number(prices[console.type]?.value ?? 0)}
+                slotMinutes={slotMinutes}
+                onSyncAppPrice={(price) => saveSlotPrice(console.type, price)}
+                onChanged={() => setDeskRevision((n) => n + 1)}
+                games={availableGames.filter(game=>normalizeConsoleSlug(game.platform_type || game.game_name) === normalizeConsoleSlug(console.type))} />
+            ))}
+          </div>
+
           </>)}
         </motion.div>
       )}

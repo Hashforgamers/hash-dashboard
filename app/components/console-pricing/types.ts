@@ -102,7 +102,7 @@ export interface MonthlyCreditLedgerEntry {
 
 export type ControllerPricingState = Record<string, ControllerPricingRule>;
 
-export type PricingTab = "default" | "offers" | "controllers" | "squad" | "gst" | "credit";
+export type PricingTab = "default" | "desk" | "offers" | "controllers" | "squad" | "gst" | "credit";
 
 export interface OfferFormState {
   available_game_id: string;
