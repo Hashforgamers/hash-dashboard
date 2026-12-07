@@ -7,7 +7,7 @@ import {useShift} from '@/app/context/ShiftContext';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import SessionExtensionSettings from './session-extension-settings';
-import {DeskGamerSearch, ManagedGamerBar, DeskGamer} from './cafe-managed-accounts';
+import {DeskGamerSearch, ManagedGamerBar, DeskGamer, ManagedAccount, asDeskGamer} from './cafe-managed-accounts';
 import {activityLabel, activityDetails, downloadActivityCsv} from '@/lib/cafe-activity';
 
 export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedded?: boolean; view?: "wallet"|"settings"|"activity"}) {
@@ -77,6 +77,18 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
     if(selectedCafeId && activeStaff) void refresh().catch(e=>{
       if(contextRef.current===currentContext) setMessage(e instanceof Error?e.message:'Unable to load cafe data');
     });
+  },[selectedCafeId,activeStaff?.id,view]);
+  // "Top up" on the Kid Accounts page opens this tab with ?kid=<id>: select that kid straight away.
+  useEffect(()=>{
+    if(view!=='wallet'||!selectedCafeId||!activeStaff) return;
+    const url=new URL(window.location.href);
+    const kid=url.searchParams.get('kid');
+    if(!kid||!/^\d+$/.test(kid)) return;
+    url.searchParams.delete('kid');
+    window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash);
+    void cafeCall<{account:ManagedAccount}>(`${prefix}/managed-accounts/${kid}`)
+      .then(result=>{if(contextRef.current===currentContext) selectGamer(asDeskGamer(result.account));})
+      .catch(e=>setMessage(e instanceof Error?e.message:'Could not open that kid account'));
   },[selectedCafeId,activeStaff?.id,view]);
   function selectGamer(gamer:DeskGamer) {
     void action(async()=>{await loadWallet(String(gamer.id));if(contextRef.current===currentContext){setSelectedGamer(gamer);setAmount('');setPaymentReceived(false);setReason('');setAdjustment('');}});

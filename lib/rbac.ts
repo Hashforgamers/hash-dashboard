@@ -90,6 +90,7 @@ export const NAV_PERMISSION_MAP: NavItemPermission[] = [
   { href: "/know-your-gamers", permission: "gamers.view" },
   { href: "/console-pricing", permission: "pricing.manage" },
   { href: "/gamers-credit", permission: "credit.manage" },
+  { href: "/kid-accounts", permission: "wallet.topup" },
   { href: "/pass", permission: "passes.manage" },
   { href: "/store", permission: "store.manage" },
   { href: "/games", permission: "games.manage" },

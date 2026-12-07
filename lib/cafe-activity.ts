@@ -7,7 +7,7 @@ export const activityLabel = (action:string) => ({
   topup:'Wallet top-up', capture:'Gaming payment', refund:'Payment reversed', adjustment:'Balance correction',
   'managed_account.created':'Managed account created', 'managed_account.updated':'Managed account edited',
   'managed_account.password_reset':'Managed account password reset', 'managed_account.password_changed':'Player changed password at PC',
-  'managed_account.locked':'Managed account locked (wrong passwords)',
+  'managed_account.locked':'Managed account locked (wrong passwords)', 'managed_account.deleted':'Kid account deleted',
   reserve:'Amount held for gaming', release:'Hold released', food_collection:'Food payment',
 }[action] || action.replaceAll('_',' ').replaceAll('.',' '));
 export function activityDetails(value:unknown):string {

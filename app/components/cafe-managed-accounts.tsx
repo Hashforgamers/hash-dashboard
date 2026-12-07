@@ -1,6 +1,7 @@
 'use client';
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {Search, Plus, KeyRound, Pencil, Copy, Check, RefreshCw, Lock, UserRound, Baby, X, ChevronDown} from 'lucide-react';
+import Link from 'next/link';
+import {Search, Plus, KeyRound, Pencil, Copy, Check, RefreshCw, Lock, UserRound, Baby, X, ChevronDown, List} from 'lucide-react';
 import {cafeCall, rupees} from '@/lib/cafe-api';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
@@ -21,9 +22,9 @@ export type DeskGamer = CafeGamer & {managed?:ManagedAccount; credentials?:{pass
 const PLACEHOLDER_DOMAIN = '@managed.hashforgamers.invalid';
 const searchable = (q:string) => q.length >= 2 || /^\d+$/.test(q);
 const initials = (name:string) => name.trim().split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase() ?? '').join('') || '?';
-const when = (value:string|null) => value ? new Date(value).toLocaleString('en-IN', {dateStyle:'medium', timeStyle:'short'}) : 'never';
+export const when = (value:string|null) => value ? new Date(value).toLocaleString('en-IN', {dateStyle:'medium', timeStyle:'short'}) : 'never';
 
-function asDeskGamer(account:ManagedAccount, credentials?:DeskGamer['credentials']):DeskGamer {
+export function asDeskGamer(account:ManagedAccount, credentials?:DeskGamer['credentials']):DeskGamer {
   return {id:account.user_id, name:account.display_name, game_username:account.username, phone:null, email:null,
     is_cafe_customer:true, contact_masked:false, managed:account, credentials};
 }
@@ -44,11 +45,11 @@ export function generatePassword() {
   return Array.from(values, value => alphabet[value % alphabet.length]).join('');
 }
 
-function Avatar({name, kid}:{name:string; kid?:boolean}) {
+export function Avatar({name, kid}:{name:string; kid?:boolean}) {
   return <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${kid ? 'bg-violet-500/15 text-violet-300 ring-1 ring-violet-500/30' : 'bg-muted text-foreground/80'}`}>{initials(name)}</span>;
 }
 
-function KidBadge({children = 'Kid · PC login'}:{children?:React.ReactNode}) {
+export function KidBadge({children = 'Kid · PC login'}:{children?:React.ReactNode}) {
   return <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-medium text-violet-300 ring-1 ring-violet-500/30"><Baby className="h-3 w-3" aria-hidden />{children}</span>;
 }
 
@@ -104,7 +105,8 @@ export function DeskGamerSearch({cafeId, disabled, canManage, onSelect}:{cafeId:
       {canManage && <Button type="button" variant="outline" className="h-11 gap-1.5 whitespace-nowrap" disabled={disabled} onClick={() => setCreating(searchable(q) && !/^\d+$/.test(q) ? q : '')}>
         <Plus className="h-4 w-4" aria-hidden />Kid account</Button>}
     </div>
-    {!searchable(q) && <p className="text-xs text-muted-foreground">Type at least 2 letters. No phone or email? Use <span className="font-medium text-foreground/80">Kid account</span> to give them a PC login.</p>}
+    {!searchable(q) && <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"><span>Type at least 2 letters. No phone or email? Use <span className="font-medium text-foreground/80">Kid account</span> to give them a PC login.</span>
+      {canManage && <Link href="/kid-accounts" className="inline-flex items-center gap-1 font-medium text-violet-300 hover:text-violet-200 hover:underline"><List className="h-3.5 w-3.5" aria-hidden />All kid accounts</Link>}</p>}
     {loading && <div className="space-y-2" role="status" aria-label="Searching">{[0, 1].map(i => <div key={i} className="h-14 animate-pulse rounded-lg bg-muted/40" />)}</div>}
     {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
     {!loading && !error && searchable(q) && rows.length === 0 && <div className="rounded-lg border border-dashed p-4 text-center">
@@ -167,7 +169,7 @@ function PasswordInput({value, onChange}:{value:string; onChange:(v:string)=>voi
   </div>;
 }
 
-function KidAccountForm({cafeId, initialName, onCreated}:{cafeId:string|number; initialName:string; onCreated:(a:ManagedAccount, password:string, mustChange:boolean)=>void}) {
+export function KidAccountForm({cafeId, initialName, onCreated, submitLabel = 'Create and top up'}:{cafeId:string|number; initialName:string; onCreated:(a:ManagedAccount, password:string, mustChange:boolean)=>void; submitLabel?:string}) {
   const {busy, error, submit} = useSubmit();
   const [name,setName] = useState(initialName);
   const [username,setUsername] = useState(suggestUsername(initialName));
@@ -208,20 +210,20 @@ function KidAccountForm({cafeId, initialName, onCreated}:{cafeId:string|number; 
         <span>Ask them to set their own password at first PC sign-in<span className="block text-[11px] text-muted-foreground">Needs the kiosk update with password change.</span></span></label>
     </div>}
     {error && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p>}
-    <Button type="submit" disabled={busy || !name.trim() || username.length < 3 || password.length < 6} className="h-10 w-full">{busy ? 'Creating…' : 'Create and top up'}</Button>
+    <Button type="submit" disabled={busy || !name.trim() || username.length < 3 || password.length < 6} className="h-10 w-full">{busy ? 'Creating…' : submitLabel}</Button>
   </form>;
 }
 
 // ------------------------------------------------------------------ selected kid
 
-function CopyButton({text}:{text:string}) {
+export function CopyButton({text}:{text:string}) {
   const [done,setDone] = useState(false);
   return <Button type="button" size="sm" variant="ghost" className="h-6 gap-1 px-1.5 text-[10px] normal-case tracking-normal" onClick={() => {
     void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); });
   }}>{done ? <Check className="h-3 w-3" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />}{done ? 'Copied' : 'Copy'}</Button>;
 }
 
-function CredentialCard({username, password, mustChange, reason, onClose}:{username:string; password:string; mustChange:boolean; reason:'created'|'reset'; onClose:()=>void}) {
+export function CredentialCard({username, password, mustChange, reason, onClose}:{username:string; password:string; mustChange:boolean; reason:'created'|'reset'; onClose:()=>void}) {
   return <div className="relative rounded-lg border border-emerald-500/30 bg-emerald-500/[0.07] p-3">
     <button type="button" aria-label="Hide password" onClick={onClose} className="absolute right-2 top-2 rounded p-1 text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></button>
     <p className="pr-6 text-xs font-semibold text-emerald-300">{reason === 'created' ? 'Account ready. Tell the player their PC login:' : 'New password set. Tell the player:'}</p>
@@ -264,7 +266,7 @@ export function ManagedGamerBar({cafeId, gamer, disabled, onChange}:{cafeId:stri
   </div>;
 }
 
-function ResetForm({cafeId, account, onDone}:{cafeId:string|number; account:ManagedAccount; onDone:(a:ManagedAccount, password:string, mustChange:boolean)=>void}) {
+export function ResetForm({cafeId, account, onDone}:{cafeId:string|number; account:ManagedAccount; onDone:(a:ManagedAccount, password:string, mustChange:boolean)=>void}) {
   const {busy, error, submit} = useSubmit();
   const [password,setPassword] = useState(generatePassword);
   const [mustChange,setMustChange] = useState(false);
@@ -283,7 +285,7 @@ function ResetForm({cafeId, account, onDone}:{cafeId:string|number; account:Mana
   </form>;
 }
 
-function EditForm({cafeId, account, onDone}:{cafeId:string|number; account:ManagedAccount; onDone:(a:ManagedAccount)=>void}) {
+export function EditForm({cafeId, account, onDone}:{cafeId:string|number; account:ManagedAccount; onDone:(a:ManagedAccount)=>void}) {
   const {busy, error, submit} = useSubmit();
   const [name,setName] = useState(account.display_name);
   const [guardian,setGuardian] = useState(account.guardian_name ?? '');
