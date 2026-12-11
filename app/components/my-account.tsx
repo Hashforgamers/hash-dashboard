@@ -33,7 +33,7 @@ import {
 } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge, badgeVariants } from "@/components/ui/badge";
-import { User, MapPin, Calendar, Clock, Mail, Phone, Lock,  FileCheck, FileText, Camera, Building2, Sparkles, Shield, BellRing, Wallet, Settings, Globe, Coffee, ImageIcon, Save , Edit,  Ghost, X, Loader2, CreditCard , DollarSign, Download, Keyboard, Activity, Receipt, LifeBuoy, QrCode } from 'lucide-react';
+import { User, MapPin, Calendar, Clock, Mail, Phone, Lock,  FileCheck, FileText, Camera, Building2, Sparkles, Shield, BellRing, Wallet, Settings, Globe, Coffee, ImageIcon, Save , Edit,  Ghost, X, Loader2, CreditCard , DollarSign, Download, Keyboard, Activity, Receipt, LifeBuoy, QrCode, Monitor } from 'lucide-react';
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { jwtDecode } from "jwt-decode";
@@ -51,6 +51,7 @@ import { CafeKeyboardShortcuts } from "@/app/components/cafe-keyboard-shortcuts"
 import { CafeLocationEditor } from "@/app/components/cafe-location-editor";
 import { FlexBookingSettings } from "@/app/components/flex-booking-settings";
 import { UnusedTimeSettings } from "@/app/components/unused-time-settings";
+import { KioskPcSettings } from "@/app/components/kiosk-pc-settings";
 
 const ACCOUNT_NAV_GROUPS = [
   { title: "Cafe", items: [
@@ -58,6 +59,7 @@ const ACCOUNT_NAV_GROUPS = [
     { icon: Building2, label: "Business Details" },
     { icon: Clock, label: "Operating Hours" },
     { icon: Clock, label: "Session Timing" },
+    { icon: Monitor, label: "PC Kiosk" },
     { icon: FileCheck, label: "Verified Documents" },
   ] },
   { title: "Payments", items: [
@@ -1830,7 +1832,8 @@ const ToggleSwitch = ({
                       (item.label !== "Owner Security" || activeStaff?.role === "owner") &&
                       (item.label !== "Staff Activity" || can("transactions.view")) &&
                       (item.label !== "Self QR & Wallet" || can("account.manage")) &&
-                      (item.label !== "Session Timing" || can("booking.manage") || can("account.manage")));
+                      (item.label !== "Session Timing" || can("booking.manage") || can("account.manage")) &&
+                      (item.label !== "PC Kiosk" || can("gaming.manage") || can("account.manage")));
                     if (!items.length) return null;
                     return (
                       <div key={group.title} className="space-y-1">
@@ -1871,6 +1874,7 @@ const ToggleSwitch = ({
 
 {page === "Keyboard Shortcuts" && <CafeKeyboardShortcuts />}
 {page === "Time Format" && <TimeFormatSettings />}
+{page === "PC Kiosk" && <KioskPcSettings vendorId={vendorId ? Number(vendorId) : null} />}
 {page === "Session Timing" && <><FlexBookingSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /><UnusedTimeSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /></>}
 
  {page === "Cafe Gallery" && (
