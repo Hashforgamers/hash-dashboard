@@ -28,6 +28,7 @@ import {
   IndianRupee,
 } from "lucide-react";
 import { PageHeader } from "./page-header";
+import { SmartInsights } from "@/app/components/smart-insights"
 import { EmptyState, FieldLabel, GhostIconButton, Pill, Segmented, StatChip, formatInr } from "./catalog/catalog-ui";
 import { DASHBOARD_URL } from "@/src/config/env";
 import { useModuleCache } from "@/app/hooks/useModuleCache";
@@ -298,6 +299,7 @@ export default function ManagePassesPage() {
           </div>
         ) : undefined}
       />
+      <SmartInsights page="pass" className="mb-3" />
 
       <div className="feature-page-content feature-page-content-scroll">
         <div className="dashboard-module dashboard-typography flex flex-col gap-5 pb-2">
