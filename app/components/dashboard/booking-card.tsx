@@ -13,6 +13,7 @@ import { istDayOf, paymentLabel, upcomingActions, type WindowBooking } from "@/l
 import { durationLabel, formatRupees } from "@/lib/desk-bill"
 import UpcomingSlotManager from "../upcoming-slot-manager"
 import { ActionButton, CancelBookingDialog, NoShowDialog, useCheckIn } from "./booking-actions"
+import { InlineSkeleton } from "@/components/ui/section-skeleton"
 
 export type BookingRef = { booking: WindowBooking; code: string; name: string }
 
@@ -163,7 +164,7 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
               </button>
             )}
             {payStatus && <span className="text-xs"><PayChip label={payStatus} /></span>}
-            {state === "loading" && <span className="text-xs text-muted-foreground">Loading details…</span>}
+            {state === "loading" && <InlineSkeleton className="w-32" label="Loading details" />}
           </DialogDescription>
         </DialogHeader>
         <dl className="divide-y divide-border rounded-lg border border-border text-sm">

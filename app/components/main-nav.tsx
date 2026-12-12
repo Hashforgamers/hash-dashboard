@@ -22,6 +22,7 @@ import {
   Star,
   Baby,
   Instagram,
+  BarChart3,
 } from "lucide-react";
 import { useAccess } from "@/app/context/AccessContext";
 import { Permission } from "@/lib/rbac";
@@ -39,12 +40,15 @@ interface NavItem {
   label: string;
   permission: Permission;
   section: string;
+  /** Shown only to the cafe owner (role "owner"), whatever the permission matrix says. */
+  ownerOnly?: boolean;
 }
 
 export const navItems: NavItem[] = [
   // Today: what the front desk works from all day.
   {href:"/dashboard",icon:MonitorPlay,label:"Front Desk",permission:"dashboard.view",section:"Today"},
   {href:"/transaction",icon:Receipt,label:"Transactions",permission:"transactions.view",section:"Today"},
+  {href:"/analytics",icon:BarChart3,label:"Analytics",permission:"dashboard.view",section:"Today",ownerOnly:true},
   // Café floor: stations, PCs, prices and what the cafe sells.
   {href:"/gaming",icon:Laptop,label:"Gaming Stations",permission:"gaming.manage",section:"Café floor"},
   {href:"/pc-kiosk",icon:Monitor,label:"PC Kiosk",permission:"gaming.manage",section:"Café floor"},
@@ -132,7 +136,7 @@ export function MainNav({ className, onItemClick, collapsed = false, ...props }:
     >
       <div ref={scrollRef} className="shell-nav-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
         {navItems
-          .filter((item) => canShowItem(item.permission))
+          .filter((item) => canShowItem(item.permission) && !(item.ownerOnly && (activeStaff?.role || "owner") !== "owner"))
           .map(({ href, icon, label, section }, index, items) => (
             <Fragment key={href}>
               {(index === 0 || items[index - 1].section !== section) && (

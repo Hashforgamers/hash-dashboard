@@ -10,6 +10,7 @@ import { creditAuthHeaders } from "@/lib/credit-auth"
 import { useTimeFormat } from "@/app/hooks/useTimeFormat"
 import HistoryImport from "./history-import"
 import styles from "./schedule-workspace.module.css"
+import { SectionSkeleton, InlineSkeleton } from "@/components/ui/section-skeleton"
 
 interface BookingRecord {
   booking_id: number | string
@@ -101,7 +102,7 @@ export default function BookingRecords({ vendorId, refreshKey = 0 }: { vendorId:
         <span>{applied.date_from || "Any date"} – {applied.date_to || "Any date"} · {applied.time_from || "00:00"}–{applied.time_to || "23:59"} IST</span>
       </div>}
       <div className={styles.recordsBody} aria-busy={loading}>
-        {loading ? <div role="status" className="flex items-center justify-center gap-2 p-10 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading records…</div>
+        {loading ? <SectionSkeleton variant="table" rows={8} className="p-3" label="Loading records" />
           : error ? <div role="alert" className="p-8 text-center text-sm"><p>{error}</p><Button variant="outline" className="mt-3" onClick={() => setRevision(value => value + 1)}>Retry</Button></div>
           : rows.length === 0 ? <div className="p-10 text-center"><p className="text-sm font-medium">{vendorId ? "No booking records found" : "Select a cafe to view booking records"}</p><p className="text-xs leading-4 text-muted-foreground">{vendorId ? "Try a wider date or time range, or reset the filters to see all records." : "Booking history will appear here once a cafe is selected."}</p></div>
           : <table className={styles.recordsTable}>
@@ -117,7 +118,7 @@ export default function BookingRecords({ vendorId, refreshKey = 0 }: { vendorId:
           </table>}
       </div>
       <footer className={styles.recordsFooter}>
-        <span aria-live="polite">{loading ? "Loading…" : error ? "Records unavailable" : `${total ? (page - 1) * 25 + 1 : 0}–${Math.min(page * 25, total)} of ${total} records`}</span>
+        <span aria-live="polite">{loading ? <InlineSkeleton className="w-28" label="Loading records" /> : error ? "Records unavailable" : `${total ? (page - 1) * 25 + 1 : 0}–${Math.min(page * 25, total)} of ${total} records`}</span>
         <div className="flex items-center gap-2"><Button size="sm" variant="outline" disabled={page <= 1 || loading} onClick={() => setPage(value => value - 1)}>Previous</Button><span>{page} / {pages}</span><Button size="sm" variant="outline" disabled={page >= pages || loading} onClick={() => setPage(value => value + 1)}>Next</Button></div>
       </footer>
     </section>

@@ -11,6 +11,7 @@ import { EditConsoleForm } from "./edit-console-form";
 import { motion, AnimatePresence } from "framer-motion";
 import { jwtDecode } from "jwt-decode";
 import { DASHBOARD_URL } from "@/src/config/env";
+import { SmartInsights } from "@/app/components/smart-insights";
 import {
   normalizeConsoleSlug,
   resolveConsoleColor,
@@ -230,6 +231,7 @@ export function ManageGamingConsole() {
           </button>
         </div>
       </div>
+      <SmartInsights page="gaming" className="mb-3" />
       {selectedConsoleType && (
         <div>
           <button type="button" onClick={handleBack} className="ui-action-secondary inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs">

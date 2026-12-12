@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { DASHBOARD_URL } from "@/src/config/env";
 import { useApiClient } from "@/app/hooks/useApiClient";
 import type { SettlementSummary } from "@/lib/settlement-rules";
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 const inr = (n: unknown) => `₹${Number(n || 0).toFixed(2)}`;
 
@@ -112,9 +113,7 @@ export function SettlementSummaryPanel({ vendorId, from, to }: Props) {
         </div>
       )}
       {loading ? (
-        <div className="flex items-center gap-2 text-sm text-zinc-300">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading settlement report...
-        </div>
+        <SectionSkeleton variant="table" rows={5} label="Loading settlement report" />
       ) : (
         <div className="dashboard-table-shell">
           <div className="dashboard-table-wrap">

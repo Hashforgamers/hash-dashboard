@@ -13,6 +13,7 @@ export type KioskSessionSnapshot = {
   started_at?: string | null
   ends_at?: string | null
   payment_due?: number | null // paise
+  billing?: string // "metered_extension" when the PC runtime meters it
 }
 
 export const KIOSK_METHOD_LABEL: Record<KioskCollectMethod, string> = { cash: "Cash", cafe_upi: "UPI" }
@@ -33,7 +34,7 @@ export function afterEnd(shownPaise: number, finalPaise: number, method: KioskCo
   return finalPaise === shownPaise ? "settle" : "confirm"
 }
 
-export const settleKey = (sessionId: string, method: KioskCollectMethod, paise: number) =>
+export const settleKey = (sessionId: string, method: KioskCollectMethod | "waiver", paise: number) =>
   `floor-kiosk-settle-${sessionId}-${method}-${paise}`
 
 export const sessionKindLabel = (kind: unknown): string =>

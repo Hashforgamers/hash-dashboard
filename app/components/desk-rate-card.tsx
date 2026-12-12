@@ -7,6 +7,7 @@ import { BOOKING_URL } from "@/src/config/env"
 import { creditAuthHeaders } from "@/lib/credit-auth"
 import { overlappingRules, ruleTemplate, ruleUnitChoice } from "@/lib/pricing-setup"
 import { durationRange, playersLabel, rulePrice } from "@/lib/rate-card-view"
+import { InlineSkeleton } from "@/components/ui/section-skeleton"
 
 export type PriceRule = { min_minutes: number; max_minutes: number | null; min_players: number; max_players: number; amount: string; unit_minutes: number; per_player: boolean }
 export type RateDefinition = { console_ids?: number[]; name: string; model_name: string; screen_size_inches: number | null; game_variant: string; controllers_included: boolean; rules: PriceRule[] }
@@ -191,7 +192,7 @@ export default function DeskRateEditor({ vendor, games, baseRate, title, slotPri
     </button>
   )
   return <section className="space-y-4 rounded-lg border bg-card p-4">
-    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">{deviceName} · desk pricing</h2><span className="text-xs text-muted-foreground">{error ? "Pricing unavailable" : loading ? "Loading…" : savedMode === "variants" ? "Using rate cards" : "Using one price per slot"}</span></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">{deviceName} · desk pricing</h2><span className="text-xs text-muted-foreground">{error ? "Pricing unavailable" : loading ? <InlineSkeleton className="w-24" label="Loading pricing" /> : savedMode === "variants" ? "Using rate cards" : "Using one price per slot"}</span></div>
     {games.length > 1 && <label className="block text-sm">Device<select className={input} value={game} onChange={e => { setGame(e.target.value); setDraft(null); setEditing(null); setModeDraft(null) }}>{games.map(item => <option key={item.id} value={item.id}>{item.game_name}</option>)}</select></label>}
     <div className="space-y-2">
       <p className="text-sm font-medium">How do staff charge for {deviceName} at the desk?</p>

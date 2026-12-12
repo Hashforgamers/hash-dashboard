@@ -14,6 +14,7 @@ import {
 } from "@/lib/pc-manage"
 import { usePcFleet } from "./pcs-panel"
 import { Empty, Stat, StatusChip, Tone, sendAction } from "./shared"
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 const STATE: Record<string, { tone: "ok" | "warn" | "bad" | "busy" | "off"; label: string }> = {
   up_to_date: { tone: "ok", label: "Up to date" }, update_available: { tone: "warn", label: "Update available" },
@@ -56,7 +57,7 @@ export function GamesPanel({ vendorId }: { vendorId: number }) {
   const stores = useMemo(() => [...new Set((data?.items || []).map(g => g.store))], [data])
 
   if (error && !data) return <Empty icon={Gamepad2} title="Couldn't load games">{error}</Empty>
-  if (!data) return <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading games…</div>
+  if (!data) return <SectionSkeleton variant="list" className="p-6" label="Loading games" />
 
   return (
     <div className="space-y-4">

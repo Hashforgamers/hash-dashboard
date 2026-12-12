@@ -1,6 +1,7 @@
 "use client";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { PageHeader } from "@/app/components/page-header";
+import { SmartInsights } from "@/app/components/smart-insights";
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -18,6 +19,8 @@ import { useModuleCache } from "@/app/hooks/useModuleCache";
 import { useDashboardData } from "@/app/context/DashboardDataContext";
 import { MobileCompactCard } from "@/components/ui/mobile-compact-card";
 import { readEnumParam, readStringParam, updateSearchParams } from "@/lib/deeplink";
+import { SectionSkeleton, InlineSkeleton } from "@/components/ui/section-skeleton"
+import { HashLoader } from "@/components/ui/hash-loader"
 
 function formatDate(value?: string | null) {
   if (!value) return "--";
@@ -222,6 +225,7 @@ function ReviewsPageContent() {
     <DashboardLayout contentScroll="contained">
       <div className="dashboard-module dashboard-page-shell h-full">
         <PageHeader title="Reviews" />
+        <SmartInsights page="reviews" className="mb-3" />
 
         <div className="reviews-summary grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <div className="gaming-panel rounded-lg border border-border bg-muted/45 p-3">
@@ -233,7 +237,7 @@ function ReviewsPageContent() {
               <RatingStars rating={summary?.average || 0} />
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              {loadingSummary ? "Loading…" : `Based on ${summary?.total || 0} reviews`}
+              {loadingSummary ? <InlineSkeleton className="w-28" label="Loading summary" /> : `Based on ${summary?.total || 0} reviews`}
             </p>
           </div>
 
@@ -308,7 +312,7 @@ function ReviewsPageContent() {
           </div>
           <div className="reviews-list-content">
             {loading ? (
-              <div className="dashboard-loader text-sm">Loading reviews…</div>
+              <SectionSkeleton variant="list" rows={4} label="Loading reviews" />
             ) : reviews.length === 0 ? (
               <div className="dashboard-empty-state text-sm">No reviews yet.</div>
             ) : (
@@ -402,7 +406,7 @@ function ReviewsPageContent() {
 
 export default function ReviewsPage() {
   return (
-    <Suspense fallback={<DashboardLayout contentScroll="contained"><div className="flex h-full min-h-0 flex-1 flex-col gap-3 sm:gap-4" /></DashboardLayout>}>
+    <Suspense fallback={<DashboardLayout contentScroll="contained"><HashLoader label="Loading reviews…" /></DashboardLayout>}>
       <ReviewsPageContent />
     </Suspense>
   );

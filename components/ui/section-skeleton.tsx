@@ -11,14 +11,25 @@ export function SectionSkeleton({
   className,
   label = "Loading…",
 }: {
-  variant?: "list" | "table" | "cards"
+  variant?: "list" | "table" | "cards" | "slots" | "panel" | "lines"
   rows?: number
   className?: string
   label?: string
 }) {
   return (
     <div role="status" aria-live="polite" aria-label={label} className={cn("w-full space-y-3 p-1", className)}>
-      {variant === "cards" ? (
+      {variant === "slots" ? (
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+          {Array.from({ length: Math.max(rows, 6) }, (_, i) => <Skeleton key={i} className="h-9 rounded-lg" />)}
+        </div>
+      ) : variant === "panel" ? (
+        <div className="space-y-3 rounded-xl border border-border p-4">
+          <Skeleton className="h-4 w-1/3" />
+          {Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-10 w-full" />)}
+        </div>
+      ) : variant === "lines" ? (
+        Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-3.5" style={{ width: `${[72, 56, 64, 48, 60][i % 5]}%` }} />)
+      ) : variant === "cards" ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {Array.from({ length: Math.max(rows, 4) }, (_, i) => (
             <div key={i} className="space-y-3 rounded-xl border border-border p-4">
@@ -80,5 +91,12 @@ export function DashboardSkeleton() {
       </div>
       <span className="sr-only">Loading overview</span>
     </div>
+  )
+}
+
+/** A short shade bar in place of an inline "Loading…" word (titles, counts, captions). */
+export function InlineSkeleton({ className, label = "Loading" }: { className?: string; label?: string }) {
+  return (
+    <span role="status" aria-label={label} className={cn("inline-block h-3.5 w-24 animate-pulse rounded bg-muted align-middle", className)} />
   )
 }

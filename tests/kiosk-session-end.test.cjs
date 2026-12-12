@@ -30,3 +30,12 @@ test('floor and schedule popovers open the kiosk end dialog for PC-started sessi
   const dialog=read('app/components/kiosk-session-end.tsx')
   assert.match(dialog,/sessions\/\$\{target\.sessionId\}\/end/);assert.match(dialog,/sessions\/\$\{target\.sessionId\}\/settle/)
 })
+
+test('End dialog shows the amount once and short Cash / UPI buttons (no overflow)',()=>{
+  const dialog=fs.readFileSync(path.join(__dirname,'../app/components/kiosk-session-end.tsx'),'utf8')
+  assert.doesNotMatch(dialog,/collect \{rupees\(due\)\} \{KIOSK_METHOD_LABEL/)
+  assert.match(dialog,/grid-cols-1 gap-2 min-\[360px\]:grid-cols-2/)
+  // Waiving PC-metered extra time is the owner's call and needs a reason.
+  assert.match(dialog,/role === "owner" && snap\?\.billing === "metered_extension"/)
+  assert.match(dialog,/method === "waiver" \? \{ reason: reason\.trim\(\) \}/)
+})

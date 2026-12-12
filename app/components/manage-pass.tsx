@@ -28,6 +28,7 @@ import {
   IndianRupee,
 } from "lucide-react";
 import { PageHeader } from "./page-header";
+import { SmartInsights } from "@/app/components/smart-insights"
 import { EmptyState, FieldLabel, GhostIconButton, Pill, Segmented, StatChip, formatInr } from "./catalog/catalog-ui";
 import { DASHBOARD_URL } from "@/src/config/env";
 import { useModuleCache } from "@/app/hooks/useModuleCache";
@@ -35,6 +36,8 @@ import { useIsMobile } from "@/components/ui/use-mobile";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { readEnumParam, updateSearchParams } from "@/lib/deeplink";
 import { jwtDecode } from "jwt-decode";
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
+import { HashLoader } from "@/components/ui/hash-loader"
 
 /* ------------------------------------------------------------------ */
 /*                          TYPE DEFINITIONS                           */
@@ -272,9 +275,7 @@ export default function ManagePassesPage() {
 
   if (!hasMounted) {
     return (
-      <div className="feature-page-content flex items-center justify-center py-12">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
+      <HashLoader label="Loading passes…" />
     );
   }
 
@@ -301,14 +302,12 @@ export default function ManagePassesPage() {
           </div>
         ) : undefined}
       />
+      <SmartInsights page="pass" className="mb-3" />
 
       <div className="feature-page-content feature-page-content-scroll">
         <div className="dashboard-module dashboard-typography flex flex-col gap-5 pb-2">
           {loading ? (
-            <div className="flex items-center justify-center gap-3 py-12 text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin" />
-              <p className="text-sm">Loading passes…</p>
-            </div>
+            <SectionSkeleton variant="cards" rows={4} label="Loading passes" />
           ) : passes.length === 0 ? (
             <section className="gaming-panel rounded-xl border border-dashed border-border">
               <EmptyState icon={BadgeCheck} title="No passes yet"

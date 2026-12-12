@@ -17,6 +17,7 @@ import {
 import { PinCode } from "../auth/pin-code"
 import { logoutStaff } from "../log-out"
 import { useShift, SWITCH_USER_EVENT, SWITCH_USER_STATE_EVENT } from "@/app/context/ShiftContext"
+import { InlineSkeleton } from "@/components/ui/section-skeleton"
 
 const roleLabel = (role?: string) => role === "owner" ? "Owner" : role === "manager" ? "Manager" : role ? "Staff" : ""
 
@@ -67,7 +68,7 @@ export function ProfileMenu() {
           >
             <span className="shell-avatar" aria-hidden="true">{activeStaff ? initials : ""}</span>
             <span className="hidden min-w-0 flex-col items-start leading-tight lg:flex">
-              <span className="max-w-[120px] truncate text-[13px] font-medium text-foreground">{activeStaff ? name : "Loading…"}</span>
+              <span className="max-w-[120px] truncate text-[13px] font-medium text-foreground">{activeStaff ? name : <InlineSkeleton className="w-16" label="Loading user" />}</span>
               {roleLabel(activeStaff?.role) !== name && <span className="text-[11px] text-muted-foreground">{roleLabel(activeStaff?.role)}</span>}
             </span>
           </button>
@@ -76,7 +77,7 @@ export function ProfileMenu() {
           <DropdownMenuLabel className="flex items-center gap-2.5 py-2">
             <span className="shell-avatar" aria-hidden="true">{initials}</span>
             <span className="min-w-0">
-              <span className="block truncate text-[13px] font-medium">{activeStaff ? name : "Loading user…"}</span>
+              <span className="block truncate text-[13px] font-medium">{activeStaff ? name : <InlineSkeleton className="w-20" label="Loading user" />}</span>
               <span className="block text-[12px] font-normal text-muted-foreground">{roleLabel(activeStaff?.role) || "—"}</span>
             </span>
           </DropdownMenuLabel>
