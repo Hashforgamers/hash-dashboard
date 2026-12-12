@@ -21,6 +21,7 @@ import {
   Star,
   QrCode,
   Baby,
+  Instagram,
 } from "lucide-react";
 import { useAccess } from "@/app/context/AccessContext";
 import { Permission } from "@/lib/rbac";
@@ -52,6 +53,7 @@ export const navItems: NavItem[] = [
   {href:"/kid-accounts",icon:Baby,label:"Kid Accounts",permission:"wallet.topup",section:"Gamers"},
   {href:"/pass",icon:Ticket,label:"Passes & Memberships",permission:"passes.manage",section:"Gamers"},
   {href:"/reviews",icon:Star,label:"Reviews",permission:"reviews.manage",section:"Gamers"},
+  {href:"/instagram",icon:Instagram,label:"Instagram",permission:"account.manage",section:"Gamers"},
   {href:"/console-pricing",icon:DollarSign,label:"Pricing & Offers",permission:"pricing.manage",section:"Management"},
   {href:"/store",icon:ShoppingBag,label:"Shop",permission:"store.manage",section:"Management"},
   {href:"/games",icon:Gamepad2,label:"Game Library",permission:"games.manage",section:"Management"},
