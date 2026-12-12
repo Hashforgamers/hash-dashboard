@@ -36,3 +36,10 @@ test('only open end decisions alert, with stable keys',()=>{
  assert.equal(k.actionKey('staff-extend',item(),15),'end-decision-staff-extend-r1-4-15')
  assert.notEqual(k.decisionKey(item()),k.decisionKey(item({end_decision:{status:'hold',ends_at:'2026-12-10T10:00:00Z'}})))
 })
+test('change count and health counts',()=>{
+ assert.equal(k.changeCount({screensaver:{enabled:true,idle_minutes:3},games:{cache_enabled:false}}),3)
+ assert.equal(k.changeCount({}),0)
+ const pc=o=>({console_id:1,console_name:'PC 1',linked:true,app_version:'1',reported_at:'x',summary:{launchers:[],problems:[],settings_version:1},...o})
+ assert.deepEqual(k.healthCounts([pc(),pc({linked:false}),pc({reported_at:null,summary:null})],1),{ok:1,warn:1,bad:1,attention:2})
+ assert.equal(k.launcherMonogram('steam').text,'S')
+})

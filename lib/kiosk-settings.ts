@@ -38,9 +38,9 @@ export const DEFAULT_KIOSK_SETTINGS: KioskSettings = {
 }
 
 export const SCREENSAVER_STYLE_LABELS: Record<ScreensaverStyle, string> = {
-  cafe_brand: "Cafe logo and name",
-  slideshow: "Slideshow of your images",
-  clock: "Big clock",
+  cafe_brand: "Cafe brand",
+  slideshow: "Slideshow",
+  clock: "Clock",
 }
 
 /** Only the sections and fields that differ from what was loaded, so two people editing different
@@ -72,6 +72,27 @@ export function pcHealthLine(pc: PcHealth, settingsVersion: number): { tone: "ok
   if (problems.length) return { tone: "warn", text: problems[0].message || problems[0].code || "Needs attention" }
   if (pc.summary.settings_version != null && pc.summary.settings_version < settingsVersion) return { tone: "warn", text: "Settings not applied yet" }
   return { tone: "ok", text: "Healthy" }
+}
+
+/** Number of individual fields that differ (for the "N unsaved changes" bar). */
+export function changeCount(patch: ReturnType<typeof settingsPatch>): number {
+  return Object.values(patch).reduce((n, fields) => n + Object.keys(fields || {}).length, 0)
+}
+
+export function healthCounts(items: PcHealth[], settingsVersion: number) {
+  const counts = { ok: 0, warn: 0, bad: 0, attention: 0 }
+  for (const pc of items) counts[pcHealthLine(pc, settingsVersion).tone]++
+  counts.attention = counts.warn + counts.bad
+  return counts
+}
+
+const MONOGRAMS: Record<LauncherKey, { text: string; color: string }> = {
+  steam: { text: "S", color: "#1b2838" }, epic: { text: "E", color: "#2a2a2a" }, riot: { text: "R", color: "#d13639" },
+  battlenet: { text: "B", color: "#148eff" }, ea_app: { text: "EA", color: "#ff4747" }, ubisoft: { text: "U", color: "#0070ff" },
+  xbox: { text: "X", color: "#107c10" }, gog: { text: "G", color: "#86328a" }, rockstar: { text: "R*", color: "#fcaf17" },
+}
+export function launcherMonogram(key: LauncherKey) {
+  return MONOGRAMS[key] ?? { text: key.slice(0, 1).toUpperCase(), color: "#444" }
 }
 
 // ---- end-of-session alerts (existing staff decision engine)
