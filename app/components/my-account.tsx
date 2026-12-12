@@ -2316,9 +2316,7 @@ const ToggleSwitch = ({
       )}
 
       {loadingGst ? (
-        <div className="flex items-center justify-center py-8">
-          <Loader2 className="h-6 w-6 animate-spin text-primary" />
-        </div>
+        <SectionSkeleton variant="panel" rows={3} label="Loading GST details" />
       ) : (
         <>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -2636,10 +2634,7 @@ const ToggleSwitch = ({
       </CardHeader>
       <CardContent className="content-card-padding">
         {loadingBank ? (
-          <div className="flex items-center justify-center py-8">
-            <Loader2 className="icon-xl animate-spin text-primary" />
-            <span className="body-text-muted ml-2">Loading payment details…</span>
-          </div>
+          <SectionSkeleton variant="panel" rows={3} label="Loading payment details" />
         ) : editingBank ? (
           // EDIT FORM
           <div className="space-y-4">
@@ -2856,10 +2851,7 @@ const ToggleSwitch = ({
       </CardHeader>
       <CardContent className="content-card-padding">
         {loadingBankHistory ? (
-          <div className="flex items-center justify-center py-8">
-            <Loader2 className="icon-xl animate-spin text-primary" />
-            <span className="body-text-muted ml-2">Loading history…</span>
-          </div>
+          <SectionSkeleton variant="list" rows={3} label="Loading history" />
         ) : bankDetailsHistory.length ? (
           <div className="dashboard-table-shell">
             <div className="dashboard-table-wrap">
@@ -2969,10 +2961,9 @@ const ToggleSwitch = ({
 
         {/* Loading State */}
         {loadingPaymentMethods ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="flex flex-col items-center gap-3">
-              <Loader2 className="icon-xl animate-spin text-primary" />
-              <span className="body-text-small">Loading payment methods…</span>
+          <div>
+            <div>
+              <SectionSkeleton variant="list" rows={3} label="Loading payment methods" />
             </div>
           </div>
         ) : (
@@ -3213,10 +3204,7 @@ const ToggleSwitch = ({
     </CardHeader>
     <CardContent className="content-card-padding">
       {loadingPayouts ? (
-        <div className="flex items-center justify-center py-8">
-          <Loader2 className="icon-xl animate-spin text-primary" />
-          <span className="body-text-muted ml-2">Loading payout history…</span>
-        </div>
+        <SectionSkeleton variant="list" rows={3} label="Loading payout history" />
       ) : Array.isArray(payouts) && payouts.length > 0 ? (
         <div className="space-y-4">
           <div className="dashboard-table-shell">
@@ -3344,9 +3332,7 @@ const ToggleSwitch = ({
     </CardHeader>
     <CardContent className="space-y-4">
       {loadingNotificationPrefs ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading notification settings…
-        </div>
+        <SectionSkeleton variant="lines" rows={4} label="Loading notification settings" />
       ) : (
         <>
           {[
@@ -3385,9 +3371,7 @@ const ToggleSwitch = ({
               </p>
             </div>
             {loadingPayAtCafeAutomation ? (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" /> Loading auto settings…
-              </div>
+              <SectionSkeleton variant="lines" rows={3} label="Loading auto settings" />
             ) : (
               <>
                 <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">

@@ -6,6 +6,7 @@ import { useSocket } from "@/app/context/SocketContext"
 import { cafeCall } from "@/lib/cafe-api"
 import { ago, describeCommand, isOpen, type Command } from "@/lib/pc-manage"
 import { Empty, StatusChip } from "./shared"
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 /** Every remote action: who asked, on which PC, what the PC answered. This is the audit log. */
 export function ActivityPanel({ vendorId }: { vendorId: number }) {
@@ -43,7 +44,7 @@ export function ActivityPanel({ vendorId }: { vendorId: number }) {
   }
 
   if (error && !items) return <Empty icon={History} title="Couldn't load activity">{error}</Empty>
-  if (!items) return <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading…</div>
+  if (!items) return <SectionSkeleton variant="list" className="p-6" label="Loading activity" />
   if (!items.length) return <Empty icon={History} title="No actions yet">Actions sent to PCs from this page show up here with who sent them and what the PC answered.</Empty>
 
   return (

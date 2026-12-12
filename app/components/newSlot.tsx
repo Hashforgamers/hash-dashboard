@@ -183,6 +183,7 @@ import {
   resolveConsoleIcon as resolveCatalogIcon,
   type ConsoleCatalogItem,
 } from "./console-catalog"
+import { InlineSkeleton, SectionSkeleton } from "@/components/ui/section-skeleton"
 
 interface SelectedMeal {
   menu_item_id: number
@@ -1924,7 +1925,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
               )}
             </div>
             {creditAccountLoading ? (
-              <p className="mt-2 text-xs text-muted-foreground">Loading credit account…</p>
+              <InlineSkeleton className="mt-2 w-40" label="Loading credit account" />
             ) : creditAccount?.is_active ? (
               <div className="mt-2 grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 xl:grid-cols-3">
                 <div className="min-w-0 rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-3 py-2">
@@ -3711,12 +3712,7 @@ function ScheduleGrid({
   if (isLoading) {
     return (
       <Card className="booking-schedule-card overflow-hidden rounded-lg border">
-        <div className="flex items-center justify-center py-12">
-          <div className="text-center">
-            <Loader2 className="w-8 h-8 animate-spin text-primary mx-auto mb-3" />
-            <p className="text-muted-foreground">Loading available slots…</p>
-          </div>
-        </div>
+        <SectionSkeleton variant="slots" rows={12} className="p-4" label="Loading available slots" />
       </Card>
     )
   }
@@ -3964,10 +3960,7 @@ function RecentBookings({
   if (isLoading) {
     return (
       <Card className={cn("booking-detail-card mt-2 p-3", fixedCard && "h-full min-h-0")}>
-        <div className="flex items-center justify-center py-8">
-          <Loader2 className="w-6 h-6 animate-spin text-emerald-500" />
-          <span className="booking-contrast-muted ml-2">Loading bookings…</span>
-        </div>
+        <SectionSkeleton variant="list" rows={3} label="Loading bookings" />
       </Card>
     )
   }

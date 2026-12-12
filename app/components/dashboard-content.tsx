@@ -18,10 +18,11 @@ import { useSocket } from "../context/SocketContext"
 import { useSubscription } from "@/hooks/useSubscription"
 import { useRouter, useSearchParams } from "next/navigation"
 import { ProfileCompletion } from "./profile-completion"
+import { HashLoader } from "@/components/ui/hash-loader"
 
 const DashboardWallet = dynamic(
   () => import('./cafe-wallet-workspace').then(module => module.CafeWalletWorkspace),
-  { loading: () => <p role="status" className="p-3 text-xs text-muted-foreground">Loading wallet…</p> }
+  { loading: () => <HashLoader label="Loading wallet…" /> }
 )
 
 const TERMINAL_BOOKING_STATUSES = ["cancelled", "canceled", "rejected", "completed", "discarded", "no_show"];

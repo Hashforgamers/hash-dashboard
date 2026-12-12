@@ -1815,9 +1815,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
           ) : (
             <div className="dashboard-table-shell flex-1 min-h-0">
               {historyLoading ? (
-                <div className="dashboard-module-empty flex h-full flex-col items-center justify-center">
-                  <p className="text-sm font-medium">Loading history…</p>
-                </div>
+                <SectionSkeleton variant="table" rows={6} label="Loading history" />
               ) : filteredHistoryBookings.length === 0 ? (
                 <div className="dashboard-module-empty flex h-full flex-col items-center justify-center">
                   <p className="text-sm font-medium">No past sessions found</p>

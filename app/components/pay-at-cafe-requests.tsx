@@ -12,6 +12,7 @@ import {BOOKING_URL} from '@/src/config/env';
 import {creditAuthHeaders} from '@/lib/credit-auth';
 import {newestFirst, requestDisplayName, waitingLabel, whenLabel} from '@/lib/pay-at-cafe';
 import {FRESH_ROW, useFreshKeys} from '@/app/components/dashboard/rail-card';
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 export type PayAtCafeRequest = {
   bookingId:number; vendorId?:number; batch_id?:string; username?:string; game_username?:string|null; emitted_at?:string;
@@ -115,7 +116,7 @@ export default function PayAtCafeRequests({vendorId,onCount,onDetails}:{vendorId
       </span>
     </header>
     {error&&<p role="alert" className="mx-1 mb-1 text-xs text-red-300">{error} <button type="button" className="font-semibold underline" onClick={()=>void refresh()}>Retry</button></p>}
-    {loading?<p className="m-auto flex items-center gap-2 px-2 py-3 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin"/>Loading requests…</p>
+    {loading?<SectionSkeleton variant="list" rows={3} label="Loading requests"/>
     :requests.length===0?(!error&&<p className="m-auto px-2 py-3 text-center text-xs text-muted-foreground">No pending requests</p>)
     :<div className="relative flex min-h-0 flex-1 flex-col">
       <ul ref={list} onScroll={measure} className="min-h-0 flex-1 divide-y divide-white/[0.07] overflow-y-auto overscroll-contain" aria-label="Pending requests">

@@ -10,6 +10,7 @@ import {
   MoreHorizontal, Power, Trash2, Tv,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatRupees } from "@/lib/desk-bill";
 import { creditAuthHeaders } from "@/lib/credit-auth";
 import { DASHBOARD_URL } from "@/src/config/env";
 import { Button } from "@/components/ui/button";
@@ -202,7 +203,7 @@ export function OccupiedDetails({ console: c }: { console: ConsoleItem }) {
     <>
       <p>Gamer: {c.currentUsername || (c.currentBookingId || c.currentQrSessionId ? "Walk-in gamer" : "No active session. Release to free this PC.")}</p>
       <p>Session: {c.currentStartTime || "--"} - {c.currentEndTime || "--"}</p>
-      <p>Collectible: Rs {c.collectibleAmount.toFixed(2)}</p>
+      <p>Collectible: {formatRupees(Number(c.collectibleAmount || 0))}</p>
     </>
   );
 }

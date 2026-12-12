@@ -12,6 +12,7 @@ import {
   Loader2
 } from "lucide-react";
 import { DASHBOARD_URL } from "../../src/config/env";
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 interface MealImage {
   id: number;
@@ -100,9 +101,7 @@ const CachedImage: React.FC<{
   return (
     <div className={`relative ${className}`}>
       {!loaded && (
-        <div className="slot-booking-modal-soft absolute inset-0 flex items-center justify-center">
-          <Loader2 className="animate-spin text-emerald-500" size={24} />
-        </div>
+        <div className="absolute inset-0 animate-pulse rounded-[inherit] bg-muted" aria-hidden="true" />
       )}
       <img
         className={`h-full w-full object-cover transition-opacity duration-300 ${
@@ -289,10 +288,7 @@ const MealSelector: React.FC<MealSelectorProps> = ({
           {/* ✅ Compact Main content */}
           <section className="meal-selector-content min-w-0 flex-1 overflow-auto p-3">
             {loading && (
-              <div className="flex flex-col items-center justify-center space-y-3 h-32"> {/* h-32 for fixed height */}
-                <Loader2 size={36} className="animate-spin text-emerald-600" /> {/* size 36 instead of 48 */}
-                <p className="text-emerald-400 text-sm">Loading meals…</p> {/* text-sm */}
-              </div>
+              <SectionSkeleton variant="cards" rows={4} label="Loading meals" />
             )}
             {error && !loading && (
               <div className="flex flex-col items-center justify-center gap-4 text-red-600 h-32">

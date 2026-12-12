@@ -18,6 +18,7 @@ import { LegacyOrdersTable, type MarketplaceOrder } from "./legacy-orders"
 import { OrderSheet } from "./order-sheet"
 import { ProductSheet } from "./product-sheet"
 import { orderStatusLabel, orderStatusVariant, percentOff, rupees, swatchFor } from "./shop-utils"
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 const VIEWS = ["products", "cart", "orders"] as const
 type ShopView = typeof VIEWS[number]
@@ -132,7 +133,7 @@ export default function ShopPage() {
             <>
               <div className="relative min-w-[180px] max-w-xs flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search gear or sellers" aria-label="Search products" className="dashboard-module-input h-8 pl-8 text-sm" />
+                <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search gear or sellers" aria-label="Search products" className="dashboard-module-input h-8 !pl-8 text-sm" />
               </div>
               {usedCategories.length > 1 && (
                 <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category"
@@ -174,7 +175,7 @@ export default function ShopPage() {
           <div className="dashboard-empty-state"><Store className="h-5 w-5" />Select your cafe to shop.</div>
         ) : view === "products" ? (
           catalog.data === undefined && !loadError ? (
-            <div className="dashboard-empty-state"><Loader2 className="h-5 w-5 animate-spin" />Loading products…</div>
+            <SectionSkeleton variant="cards" rows={8} label="Loading products" />
           ) : shown.length === 0 ? (
             !loadError && <div className="dashboard-empty-state"><Package className="h-5 w-5" />{products.length ? "No products match." : "No products listed right now."}</div>
           ) : (
@@ -245,7 +246,7 @@ function ProductCard({ product, onOpen }: { product: ShopProduct; onOpen: () => 
 }
 
 function MarketplaceOrders({ orders, loading, onOpen, onBrowse }: { orders: ShopOrderSummary[]; loading: boolean; onOpen: (id: string) => void; onBrowse: () => void }) {
-  if (loading) return <div className="dashboard-empty-state"><Loader2 className="h-5 w-5 animate-spin" />Loading orders…</div>
+  if (loading) return <SectionSkeleton variant="table" rows={6} label="Loading orders" />
   if (orders.length === 0) {
     return (
       <div className="dashboard-empty-state">

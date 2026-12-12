@@ -19,6 +19,8 @@ import { useModuleCache } from "@/app/hooks/useModuleCache";
 import { useDashboardData } from "@/app/context/DashboardDataContext";
 import { MobileCompactCard } from "@/components/ui/mobile-compact-card";
 import { readEnumParam, readStringParam, updateSearchParams } from "@/lib/deeplink";
+import { SectionSkeleton, InlineSkeleton } from "@/components/ui/section-skeleton"
+import { HashLoader } from "@/components/ui/hash-loader"
 
 function formatDate(value?: string | null) {
   if (!value) return "--";
@@ -230,12 +232,12 @@ function ReviewsPageContent() {
             <p className="text-xs uppercase tracking-wide text-muted-foreground">Average Rating</p>
             <div className="mt-2 flex items-center gap-3">
               <span className="text-2xl font-semibold text-foreground sm:text-3xl">
-                {summary ? summary.average.toFixed(2) : "--"}
+                {Number.isFinite(Number(summary?.average)) && summary?.total ? Number(summary.average).toFixed(2) : "--"}
               </span>
               <RatingStars rating={summary?.average || 0} />
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              {loadingSummary ? "Loading…" : `Based on ${summary?.total || 0} reviews`}
+              {loadingSummary ? <InlineSkeleton className="w-28" label="Loading summary" /> : `Based on ${summary?.total || 0} reviews`}
             </p>
           </div>
 
@@ -310,7 +312,7 @@ function ReviewsPageContent() {
           </div>
           <div className="reviews-list-content">
             {loading ? (
-              <div className="dashboard-loader text-sm">Loading reviews…</div>
+              <SectionSkeleton variant="list" rows={4} label="Loading reviews" />
             ) : reviews.length === 0 ? (
               <div className="dashboard-empty-state text-sm">No reviews yet.</div>
             ) : (
@@ -404,7 +406,7 @@ function ReviewsPageContent() {
 
 export default function ReviewsPage() {
   return (
-    <Suspense fallback={<DashboardLayout contentScroll="contained"><div className="flex h-full min-h-0 flex-1 flex-col gap-3 sm:gap-4" /></DashboardLayout>}>
+    <Suspense fallback={<DashboardLayout contentScroll="contained"><HashLoader label="Loading reviews…" /></DashboardLayout>}>
       <ReviewsPageContent />
     </Suspense>
   );

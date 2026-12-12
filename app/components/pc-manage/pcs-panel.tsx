@@ -17,6 +17,7 @@ import {
 } from "@/lib/pc-manage"
 import { ActionDialog } from "./action-dialog"
 import { Empty, Stat, StatusChip, Tone, sendAction } from "./shared"
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 type Filter = "all" | "session" | "idle" | "offline" | "attention"
 const FILTERS: { id: Filter; label: string }[] = [
@@ -68,7 +69,7 @@ export function PcsPanel({ vendorId, onOpenScreens }: { vendorId: number; onOpen
   const toggle = (id: number) => setSelected(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
 
   if (error && !data) return <Empty icon={MonitorOff} title="Couldn't load your PCs">{error}</Empty>
-  if (!data) return <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading PCs…</div>
+  if (!data) return <SectionSkeleton variant="table" className="p-6" label="Loading PCs" />
   if (!items.length) return <Empty icon={Monitor} title="No PCs yet">Add your PCs under Gaming Stations, then install and link the Hash kiosk app on each PC.</Empty>
 
   return (

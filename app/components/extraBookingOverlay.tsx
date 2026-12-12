@@ -13,6 +13,7 @@ import { TimeField } from "./time-field";
 import { useStationLabels } from "@/app/hooks/useStationLabels";
 import { istClockOf } from "@/lib/station-map";
 import { durationLabel, endChoices, istIso } from "@/lib/desk-bill";
+import { InlineSkeleton } from "@/components/ui/section-skeleton"
 
 interface ExtraBookingOverlayProps {
   showOverlay: boolean;
@@ -1104,7 +1105,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
 
                   {paymentMode === "credit" && payableAmount > 0 && (
                     <div className="mt-2 rounded-md border border-border bg-card px-3 py-2 text-xs">
-                      {creditAccountLoading ? <span className="text-muted-foreground">Loading credit account…</span>
+                      {creditAccountLoading ? <InlineSkeleton className="w-40" label="Loading credit account" />
                         : creditAccount?.is_active ? <span className="text-muted-foreground">Credit available {fmt(availableCreditAmount)}{availableCreditAmount < bookingPayable ? " · not enough" : ""}</span>
                         : <span className="flex items-center justify-between gap-2 text-red-300">{creditAccountError || "No credit account for this gamer."}<button type="button" onClick={() => setShowCreditAccountModal(true)} className={buttonVariants({ variant: "soft-info", size: "sm" })}>Create</button></span>}
                     </div>

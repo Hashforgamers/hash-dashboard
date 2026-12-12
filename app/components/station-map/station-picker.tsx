@@ -7,6 +7,7 @@ import { creditAuthHeaders } from "@/lib/credit-auth"
 import { STATION_STATE_LABEL, layoutStations, mergeZones, normaliseLayout, type Station, type StationState, type Zone } from "@/lib/station-map"
 import { clearLocalLayout, readLocalLayout, zoomKey, type LocalLayout } from "@/lib/station-map-storage"
 import { LABEL_ROW_TRIM, MAP_CELL_H, MAP_CELL_W, MAP_COLUMNS, MAP_GAP, StateDot, StationTile, mapCellPos, readableFit } from "./station-tile"
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 export type PickerStation = {
   id: number
@@ -163,8 +164,8 @@ export function FloorCanvas<T extends FloorEntry>({
       <div ref={viewportRef} role="group" aria-label="Stations" style={minHeight ? { minHeight } : undefined}
         className={cn("relative min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-[radial-gradient(hsl(var(--foreground)/0.06)_1px,transparent_1px)] [background-size:18px_18px]", loading && "opacity-70")}>
         {entries.length === 0 ? (
-          <div className="grid h-full place-items-center p-8 text-center">
-            <div><LayoutGrid className="mx-auto mb-2 h-8 w-8 text-muted-foreground" /><p className="text-sm text-muted-foreground">{loading ? "Loading stations…" : emptyText}</p></div>
+          loading ? <SectionSkeleton variant="slots" rows={9} className="p-4" label="Loading stations" /> : <div className="grid h-full place-items-center p-8 text-center">
+            <div><LayoutGrid className="mx-auto mb-2 h-8 w-8 text-muted-foreground" /><p className="text-sm text-muted-foreground">{emptyText}</p></div>
           </div>
         ) : (
           <div className="mx-auto p-5" style={{ width: canvasW * zoom + 40, height: canvasH * zoom + 40 }}>

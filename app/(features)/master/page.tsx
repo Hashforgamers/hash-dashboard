@@ -24,6 +24,7 @@ import {
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { DASHBOARD_URL } from '@/src/config/env';
+import { HashLoader } from "@/components/ui/hash-loader"
 
 const COLORS = ["#10b981", "#f59e0b", "#3b82f6"];
 const allCafeOptions = ["Master Analytics", "Cafe A", "Cafe B", "Cafe C"];
@@ -59,9 +60,7 @@ export default function MasterAnalyticsPage() {
 
   if (loading || !analyticsData) {
     return (
-      <div className="flex items-center justify-center h-screen text-white">
-        <p>Loading analytics…</p>
-      </div>
+      <HashLoader fullScreen label="Loading analytics…" />
     );
   }
 
