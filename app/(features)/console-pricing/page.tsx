@@ -6,7 +6,7 @@ export default function ManageConsolePricing() {
   return (
     <DashboardLayout contentScroll="contained">
       <div className="feature-page-shell">
-        <PageHeader title="Console Pricing" />
+        <PageHeader title="Pricing & Offers" />
 
         <div className="feature-page-content feature-page-content-scroll gaming-panel">
           <ConsolePricing />

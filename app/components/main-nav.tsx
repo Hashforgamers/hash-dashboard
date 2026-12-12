@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -95,6 +95,21 @@ export function MainNav({ className, onItemClick, collapsed = false, ...props }:
   const pathname = usePathname();
   const activeHref = pathname;
   const { can, activeStaff } = useAccess();
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // On short screens the lower sections sit below the fold: keep the current page's link in view.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const box = scrollRef.current;
+      const link = box?.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!box || !link) return;
+      const top = link.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+      if (top < box.scrollTop || top + link.offsetHeight > box.scrollTop + box.clientHeight) {
+        box.scrollTop = Math.max(0, top - box.clientHeight / 2);
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pathname, activeStaff]);
 
   const canShowItem = (permission: Permission) => {
     const onSelectCafeRoute = pathname === "/select-cafe" || pathname?.startsWith("/select-cafe/");
@@ -115,7 +130,7 @@ export function MainNav({ className, onItemClick, collapsed = false, ...props }:
       className={cn("dashboard-nav flex min-h-0 flex-col", className)}
       {...props}
     >
-      <div className="shell-nav-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+      <div ref={scrollRef} className="shell-nav-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
         {navItems
           .filter((item) => canShowItem(item.permission))
           .map(({ href, icon, label, section }, index, items) => (

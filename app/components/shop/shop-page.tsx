@@ -132,7 +132,7 @@ export default function ShopPage() {
             <>
               <div className="relative min-w-[180px] max-w-xs flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search gear or sellers" aria-label="Search products" className="dashboard-module-input h-8 pl-8 text-sm" />
+                <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search gear or sellers" aria-label="Search products" className="dashboard-module-input h-8 !pl-8 text-sm" />
               </div>
               {usedCategories.length > 1 && (
                 <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category"

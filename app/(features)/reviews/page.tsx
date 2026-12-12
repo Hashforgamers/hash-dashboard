@@ -228,7 +228,7 @@ function ReviewsPageContent() {
             <p className="text-xs uppercase tracking-wide text-muted-foreground">Average Rating</p>
             <div className="mt-2 flex items-center gap-3">
               <span className="text-2xl font-semibold text-foreground sm:text-3xl">
-                {summary ? summary.average.toFixed(2) : "--"}
+                {Number.isFinite(Number(summary?.average)) && summary?.total ? Number(summary.average).toFixed(2) : "--"}
               </span>
               <RatingStars rating={summary?.average || 0} />
             </div>

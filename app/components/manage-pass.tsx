@@ -61,6 +61,9 @@ type CafePass = {
 /* ------------------------------------------------------------------ */
 /*                          MAIN COMPONENT                             */
 /* ------------------------------------------------------------------ */
+/** An unexpected response shape must not crash the page (passes.filter). */
+const listOf = (data: any): CafePass[] => Array.isArray(data?.passes) ? data.passes : Array.isArray(data) ? data : [];
+
 export default function ManagePassesPage() {
   const { reportError, confirmAction, feedback } = useActionFeedback();
   const [passes, setPasses] = useState<CafePass[]>([]);
@@ -127,7 +130,7 @@ export default function ManagePassesPage() {
     passTypesKey,
     async () => {
       const res = await axios.get(`${DASHBOARD_URL}/api/pass_types`);
-      return res.data || [];
+      return Array.isArray(res.data) ? res.data : [];
     },
     600000,
     passesKey, Boolean(activeVendorId)
@@ -138,12 +141,12 @@ export default function ManagePassesPage() {
     async () => {
       try {
         const res = await axios.get(passBasePath);
-        return res.data?.passes || res.data || [];
+        return listOf(res.data);
       } catch (error: any) {
         if (error?.response?.status === 404) {
           try {
             const fallback = await axios.get(`${passBasePath}/`);
-            return fallback.data?.passes || fallback.data || [];
+            return listOf(fallback.data);
           } catch (fallbackErr: any) {
             if (fallbackErr?.response?.status === 404) return [];
             throw fallbackErr;

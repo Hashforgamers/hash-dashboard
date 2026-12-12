@@ -32,7 +32,7 @@ import {
   applyLocalPositions, clearLocalLayout, readLocalLayout, saveFailureMessage, writeLocalLayout,
 } from "@/lib/station-map-storage"
 import { putStationMap, useStationLayout, zonesForCells } from "./station-picker"
-import { ConsoleActionRow, ConsoleSpecs, KioskLinkedBadge, OccupiedDetails, toConsoleItem, useConsoleActions, type ConsoleActions, type ConsoleItem } from "../console-actions"
+import { ConsoleActionRow, ConsoleSpecs, KioskLinkedBadge, toConsoleItem, useConsoleActions, type ConsoleActions, type ConsoleItem } from "../console-actions"
 import { ConsoleLockBadge, useConsoleTvStations, type ConsoleTvStation } from "../console-lock-panel"
 import {
   LABEL_ROW_TRIM, MAP_CELL_H as CELL_H, MAP_CELL_W as CELL_W, MAP_COLUMNS, MAP_GAP as GAP, STATE_STYLE, StateDot, StationTile, mapCellPos, readableFit,
@@ -769,8 +769,6 @@ function ConsoleManageSection({ console: c, code, actions, tv, tvAvailable, onTv
   onEdit?: (console: ConsoleItem) => void
   onBeforeAction: () => void
 }) {
-  const occupied = c.occupancyState === "occupied"
-  const maintenance = c.occupancyState !== "free" && !occupied
   return (
     <div className="space-y-2.5 border-t border-border bg-muted/20 px-4 py-3 text-xs">
       <div className="flex items-center justify-between gap-2">
@@ -785,11 +783,7 @@ function ConsoleManageSection({ console: c, code, actions, tv, tvAvailable, onTv
       {c.type === "pc" && c.kioskLinked && c.kioskId && (
         <p className="truncate text-muted-foreground" title={String(c.kioskId)}>Kiosk ID: <span className="text-foreground">{c.kioskId}</span></p>
       )}
-      {(occupied || maintenance) && (
-        <div className={cn("rounded-md border px-2.5 py-2 leading-relaxed", occupied ? "border-amber-400/30 bg-amber-500/[0.06] text-amber-100" : "border-red-500/30 bg-red-500/[0.06] text-red-200")}>
-          {occupied ? <OccupiedDetails console={c} /> : <p>Under maintenance</p>}
-        </div>
-      )}
+      {/* Gamer, time and amount (or "Under maintenance") already show above in this popover. */}
       <details className="group rounded-md border border-border bg-card/60">
         <summary className="flex cursor-pointer list-none items-center justify-between px-2.5 py-2 font-medium text-foreground [&::-webkit-details-marker]:hidden">
           Hardware details<span aria-hidden className="text-muted-foreground transition-transform group-open:rotate-90">›</span>

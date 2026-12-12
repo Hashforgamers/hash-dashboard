@@ -42,7 +42,7 @@ const SERVICE_PERMISSION_MAP: Array<{
   { label: "Know Your Gamers", permission: "gamers.view", section: "Analytics" },
   { label: "Reviews", permission: "reviews.manage", section: "Analytics" },
   { label: "Transaction Report", permission: "transactions.view", section: "Analytics" },
-  { label: "Console Pricing", permission: "pricing.manage", section: "Admin" },
+  { label: "Pricing & Offers", permission: "pricing.manage", section: "Admin" },
   { label: "Cafe Wallet Top-ups & Shifts", permission: "wallet.topup", section: "Operations" },
   { label: "Cafe Wallet Reversals", permission: "wallet.refund", section: "Admin" },
   { label: "Cafe Wallet Adjustments", permission: "wallet.adjust", section: "Admin" },

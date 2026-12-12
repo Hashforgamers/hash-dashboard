@@ -58,7 +58,7 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
     if(contextRef.current !== currentContext) return;
     if(p.status==='rejected') throw p.reason;
     setPolicy(p.value ? {...p.value, food_collection: p.value.food_collection || 'cafe'} : p.value);
-    if(p.value) {const methods=p.value.desk_methods;setMethod(current=>methods.includes(current)?current:(methods[0]||''));}
+    if(p.value) {const methods=Array.isArray(p.value.desk_methods)?p.value.desk_methods:[];setMethod(current=>methods.includes(current)?current:(methods[0]||''));}
     if(o.status==='fulfilled') setOrders(o.value);
     if(view==='activity') await loadActivity();
     if([o,a].some(result=>result.status==='rejected')) throw new Error('Wallet loaded; some activity is unavailable.');
