@@ -9,6 +9,7 @@ import {Input} from '@/components/ui/input';
 import SessionExtensionSettings from './session-extension-settings';
 import {DeskGamerSearch, ManagedGamerBar, DeskGamer, ManagedAccount, asDeskGamer} from './cafe-managed-accounts';
 import {activityLabel, activityDetails, downloadActivityCsv} from '@/lib/cafe-activity';
+import { SectionSkeleton, InlineSkeleton } from "@/components/ui/section-skeleton"
 
 export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedded?: boolean; view?: "wallet"|"settings"|"activity"}) {
   const {selectedCafeId, activeStaff, can} = useAccess();
@@ -158,7 +159,7 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
       {selectedGamer?.managed && <ManagedGamerBar key={selectedGamer.id} cafeId={selectedCafeId!} gamer={selectedGamer} disabled={busy} onChange={gamer=>setSelectedGamer(gamer)} />}
       {wallet && <div className="rounded-md border bg-muted/20 p-3 text-sm"><div className="flex justify-between"><span>Cafe account balance</span><span className="font-semibold tabular-nums">{rupees(wallet.net_balance_paise??wallet.balance)}</span></div><div className="mt-1 flex justify-between text-xs text-muted-foreground"><span>Available wallet funds</span><span>{rupees(wallet.balance-wallet.reserved)}</span></div>{!!wallet.credit_due_paise&&<p className="mt-2 text-xs text-amber-500">Credit due {rupees(wallet.credit_due_paise)}. Top-ups repay this first.</p>}</div>}
       {!selectedGamer && <p className="text-xs text-muted-foreground">Select a search result to view the gamer’s balance.</p>}
-      {busy&&!selectedGamer&&<p role="status" className="text-xs text-muted-foreground">Loading wallet…</p>}
+      {busy&&!selectedGamer&&<SectionSkeleton variant="list" rows={2} label="Loading wallet"/>}
       </div><fieldset disabled={!wallet || !selectedGamer || busy} className="min-w-0 space-y-3 rounded-lg border bg-muted/20 p-3">
         <h3 className="text-xs font-semibold">Payment details</h3>
         {!selectedGamer&&<p className="text-xs text-muted-foreground">Select a gamer to continue.</p>}
@@ -214,7 +215,7 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
         <label className="text-xs text-muted-foreground">To (IST)<Input className="mt-1" type="date" value={activityTo} min={activityFrom||undefined} onChange={e=>setActivityTo(e.target.value)}/></label>
       </div>
       {(activitySearch||activityStaff||activityType||activityFrom||activityTo)&&<Button size="sm" variant="ghost" onClick={()=>{setActivitySearch('');setActivityStaff('');setActivityType('');setActivityFrom('');setActivityTo('');}}>Clear filters</Button>}
-      <div aria-live="polite" className="text-xs text-muted-foreground">{activityLoading?'Loading activity…':`${activityMeta.total} matching records`}</div>
+      <div aria-live="polite" className="text-xs text-muted-foreground">{activityLoading?<InlineSkeleton className="w-28" label="Loading activity"/>:`${activityMeta.total} matching records`}</div>
       <div className="overflow-auto"><table className="w-full text-left text-xs [&_th]:bg-muted/40 [&_td]:px-2 [&_td]:py-2 [&_td]:align-top"><thead><tr>{['Date & time (IST)','Staff member','Activity','Gamer ID','Details'].map(label=><th className="p-2 whitespace-nowrap" key={label}>{label}</th>)}</tr></thead><tbody>{filteredAudit.map(row=><tr className="border-t" key={row.id}><td className="whitespace-nowrap">{new Date(row.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td><td>{row.actor_name}</td><td>{activityLabel(row.action)}</td><td>{String((row.details as any)?.user_id||'—')}</td><td className="min-w-48">{activityDetails(row.details)}</td></tr>)}</tbody></table></div>
       {!activityLoading&&!filteredAudit.length&&<div className="rounded-lg border border-dashed py-10 text-center"><p className="text-sm font-medium">No activity found</p><p className="mt-1 text-xs text-muted-foreground">Try changing your filters or date range.</p></div>}
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t pt-3"><span className="text-xs text-muted-foreground">{activityMeta.total?`${(activityPage-1)*activitySize+1}–${Math.min(activityPage*activitySize,activityMeta.total)} of ${activityMeta.total}`:'0 records'}</span><div className="flex flex-wrap items-center gap-2"><label className="flex items-center gap-2 text-xs">Rows<select aria-label="Rows per page" value={activitySize} onChange={e=>setActivitySize(Number(e.target.value))}>{[10,25,50].map(size=><option key={size}>{size}</option>)}</select></label><Button size="sm" variant="outline" disabled={activityLoading||activityPage<=1} onClick={()=>setActivityPage(p=>p-1)}>Previous</Button><span className="text-xs">Page {activityPage} of {activityPages}</span><Button size="sm" variant="outline" disabled={activityLoading||activityPage>=activityPages} onClick={()=>setActivityPage(p=>p+1)}>Next</Button></div></footer>

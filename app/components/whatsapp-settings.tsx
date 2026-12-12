@@ -15,6 +15,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 type Kind = 'confirmation' | 'reminder' | 'booking_link' | 'update' | 'promotion';
 type PrefKey = 'confirmations' | 'reminders' | 'booking_link' | 'updates' | 'promotions';
@@ -280,7 +281,7 @@ export default function WhatsAppSettings() {
       </div>
 
       {!data && !loadError && (
-        <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading WhatsApp…</div>
+        <SectionSkeleton variant="panel" rows={3} className="p-6" label="Loading WhatsApp" />
       )}
       {loadError && (
         <div className="flex flex-wrap items-center justify-between gap-3 p-6 text-sm">

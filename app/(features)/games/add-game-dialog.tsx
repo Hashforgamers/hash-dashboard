@@ -11,6 +11,7 @@ import { platformIcon } from "./platform-icon"
 import { GameCover } from "./game-cover"
 import type { PlatformType } from "./use-game-library"
 import styles from "./games.module.css"
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 /**
  * Two steps: pick a catalog game, then a console group and its stations.
@@ -204,7 +205,7 @@ export function AddGameDialog({
               </div>
 
               {resolving ? (
-                <p role="status" className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading stations…</p>
+                <SectionSkeleton variant="slots" className="py-4" label="Loading stations" />
               ) : eligible.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-border py-10 text-center">
                   <Monitor className="mx-auto mb-2 h-8 w-8 text-muted-foreground/60" />

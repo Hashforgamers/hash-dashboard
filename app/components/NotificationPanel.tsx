@@ -15,6 +15,8 @@ import { BOOKING_URL } from '@/src/config/env'
 import { useTimeFormat } from '@/app/hooks/useTimeFormat'
 
 
+import { InlineSkeleton } from "@/components/ui/section-skeleton"
+
 interface PayAtCafeNotification {
   kind?: "pay_at_cafe"
   notification_id?: string
@@ -626,7 +628,7 @@ export function NotificationPanel({
                   <p className="mt-1 text-xs text-red-300">{queueError}</p>
                 )}
                 {(isQueueSummaryLoading || isQueueListLoading) && (
-                  <p className="mt-1 text-xs text-primary">Loading…</p>
+                  <InlineSkeleton className="mt-1 w-20" label="Loading queue" />
                 )}
               </div>
 

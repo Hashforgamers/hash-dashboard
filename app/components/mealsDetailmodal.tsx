@@ -11,6 +11,7 @@ import {
   CheckCircle2, Users, User, Phone
 } from 'lucide-react';
 import { BOOKING_URL, DASHBOARD_URL } from '@/src/config/env';
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 /** Account settings section that renders the cafe payment settings (Self QR & Wallet). */
 const PAYMENT_SETTINGS_HREF = '/account?section=self-qr-wallet';
@@ -666,10 +667,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                 )}
 
                 {loading && (
-                  <div className="flex flex-col items-center justify-center gap-3 py-12 text-muted-foreground">
-                    <Loader2 className="h-5 w-5 animate-spin" />
-                    <p className="text-sm">Loading meal details…</p>
-                  </div>
+                  <SectionSkeleton variant="list" rows={3} label="Loading meal details" />
                 )}
 
                 {error && (
@@ -719,7 +717,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                 {/* Category rail (desktop) */}
                 <aside className="hidden w-52 shrink-0 flex-col overflow-y-auto border-r border-border p-3 sm:flex" aria-label="Categories">
                   <p className="t-label mb-2 px-2">Categories</p>
-                  {isLoadingMenu && <div className="flex justify-center py-4"><Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /></div>}
+                  {isLoadingMenu && <SectionSkeleton variant="lines" rows={4} label="Loading categories" />}
                   {categories.length === 0 && !isLoadingMenu && <p className="px-2 text-xs text-muted-foreground">No categories</p>}
                   <ul className="space-y-0.5">
                     {categories.map((category) => {
@@ -765,10 +763,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
 
                   <div className="min-h-0 flex-1 overflow-y-auto p-4">
                     {isLoadingMenu && (
-                      <div className="flex flex-col items-center justify-center gap-3 py-12 text-muted-foreground">
-                        <Loader2 className="h-5 w-5 animate-spin" />
-                        <p className="text-sm">Loading menu…</p>
-                      </div>
+                      <SectionSkeleton variant="cards" rows={6} label="Loading menu" />
                     )}
 
                     {foodVendorBlocked && (

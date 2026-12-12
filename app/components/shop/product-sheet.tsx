@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils"
 import { shopCall } from "@/lib/shop/client"
 import type { ShopOption, ShopProductDetail, ShopVariant } from "@/lib/shop/shape"
 import { isColourOption, percentOff, rupees, swatchFor } from "./shop-utils"
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 type Props = {
   productId: string
@@ -97,7 +98,7 @@ export function ProductSheet({ productId, onClose, onAdd }: Props) {
           {error ? (
             <div role="alert" className="dashboard-error-banner flex items-center gap-2 text-sm"><AlertCircle className="h-4 w-4 shrink-0" />{error}</div>
           ) : !product ? (
-            <div className="dashboard-empty-state"><Loader2 className="h-5 w-5 animate-spin" />Loading product…</div>
+            <SectionSkeleton variant="panel" rows={4} label="Loading product" />
           ) : (
             <div className="space-y-4">
               <div className="space-y-2">
