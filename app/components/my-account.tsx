@@ -33,7 +33,7 @@ import {
 } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge, badgeVariants } from "@/components/ui/badge";
-import { User, MapPin, Calendar, Clock, Mail, Phone, Lock,  FileCheck, FileText, Camera, Building2, Sparkles, Shield, BellRing, Wallet, Settings, Globe, Coffee, ImageIcon, Save , Edit,  Ghost, X, Loader2, CreditCard , DollarSign, Download, Keyboard, Activity, Receipt, LifeBuoy, QrCode, Monitor } from 'lucide-react';
+import { User, MapPin, Calendar, Clock, Mail, Phone, Lock,  FileCheck, FileText, Camera, Building2, Sparkles, Shield, BellRing, Wallet, Settings, Globe, Coffee, ImageIcon, Save , Edit,  Ghost, X, Loader2, CreditCard , DollarSign, Download, Keyboard, Activity, Receipt, LifeBuoy, QrCode } from 'lucide-react';
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { jwtDecode } from "jwt-decode";
@@ -51,29 +51,35 @@ import { CafeKeyboardShortcuts } from "@/app/components/cafe-keyboard-shortcuts"
 import { CafeLocationEditor } from "@/app/components/cafe-location-editor";
 import { FlexBookingSettings } from "@/app/components/flex-booking-settings";
 import { UnusedTimeSettings } from "@/app/components/unused-time-settings";
-import { KioskPcSettings } from "@/app/components/kiosk-pc-settings";
 
+// Grouped the way a cafe owner thinks about them. Labels double as ?section= slugs,
+// so keep them stable; PC Kiosk moved to its own page in the main nav.
 const ACCOUNT_NAV_GROUPS = [
-  { title: "Cafe", items: [
-    { icon: ImageIcon, label: "Cafe Gallery" },
+  { title: "Café profile", items: [
     { icon: Building2, label: "Business Details" },
+    { icon: ImageIcon, label: "Cafe Gallery" },
     { icon: Clock, label: "Operating Hours" },
-    { icon: Clock, label: "Session Timing" },
-    { icon: Monitor, label: "PC Kiosk" },
     { icon: FileCheck, label: "Verified Documents" },
+  ] },
+  { title: "Bookings & sessions", items: [
+    { icon: Clock, label: "Session Timing" },
+    { icon: QrCode, label: "Self QR & Wallet" },
   ] },
   { title: "Payments", items: [
     { icon: Settings, label: "Payment Methods" },
-    { icon: QrCode, label: "Self QR & Wallet" },
     { icon: DollarSign, label: "GST Setup" },
     { icon: CreditCard, label: "Bank Details" },
+  ] },
+  { title: "Payouts & billing", items: [
     { icon: Wallet, label: "Payout History" },
     { icon: Receipt, label: "Settlement Report" },
     { icon: Calendar, label: "Subscription Details" },
   ] },
-  { title: "Team & alerts", items: [
+  { title: "Team & security", items: [
     { icon: Shield, label: "Owner Security" },
     { icon: Activity, label: "Staff Activity" },
+  ] },
+  { title: "Preferences & help", items: [
     { icon: BellRing, label: "Notification Preferences" },
     { icon: Keyboard, label: "Keyboard Shortcuts" },
     { icon: Clock, label: "Time Format" },
@@ -95,12 +101,13 @@ export function MyAccount() {
   const { activeStaff, can } = useAccess();
   const isOwnerSession = (activeStaff?.role || "owner") === "owner";
   const [cafeImages, setCafeImages] = useState<string[]>([]);
-  const [page, setPage] = useState<string | null>("Cafe Gallery");
+  const [page, setPage] = useState<string | null>("Business Details");
   const [notificationTab, setNotificationTab] = useState("whatsapp");
   const linkedSectionRef = useRef<string | null>(null);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const linked = params.get("section");
+    if (linked === "pc-kiosk") { window.location.replace("/pc-kiosk?tab=settings"); return; }
     const match = linked ? ACCOUNT_SECTIONS.find(label => sectionSlug(label) === linked) : null;
     if (match) linkedSectionRef.current = match;
     else if (window.location.hash === "#subscription") linkedSectionRef.current = "Subscription Details";
@@ -1832,8 +1839,7 @@ const ToggleSwitch = ({
                       (item.label !== "Owner Security" || activeStaff?.role === "owner") &&
                       (item.label !== "Staff Activity" || can("transactions.view")) &&
                       (item.label !== "Self QR & Wallet" || can("account.manage")) &&
-                      (item.label !== "Session Timing" || can("booking.manage") || can("account.manage")) &&
-                      (item.label !== "PC Kiosk" || can("gaming.manage") || can("account.manage")));
+                      (item.label !== "Session Timing" || can("booking.manage") || can("account.manage")));
                     if (!items.length) return null;
                     return (
                       <div key={group.title} className="space-y-1">
@@ -1874,7 +1880,6 @@ const ToggleSwitch = ({
 
 {page === "Keyboard Shortcuts" && <CafeKeyboardShortcuts />}
 {page === "Time Format" && <TimeFormatSettings />}
-{page === "PC Kiosk" && <KioskPcSettings vendorId={vendorId ? Number(vendorId) : null} />}
 {page === "Session Timing" && <><FlexBookingSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /><UnusedTimeSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /></>}
 
  {page === "Cafe Gallery" && (

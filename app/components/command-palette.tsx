@@ -67,7 +67,7 @@ export function CommandPalette({ onRefresh }: { onRefresh: () => void }) {
               ))}
             </CommandGroup>
           ))}
-          <CommandGroup heading="Administration">
+          <CommandGroup heading="Admin">
             {can("staff.manage") && <CommandItem onSelect={go("/employee-access")}><Shield className="mr-2" />Team Access</CommandItem>}
             {can("account.manage") && <CommandItem onSelect={go("/account")}><Settings className="mr-2" />Settings</CommandItem>}
             {can("account.manage") && [["Payment methods", "payment-methods"], ["Self QR, wallet & auto-extend", "self-qr-wallet"], ["Notification preferences", "notification-preferences"], ["Operating hours", "operating-hours"], ["Subscription", "subscription-details"]].map(([label, slug]) => (
@@ -76,7 +76,7 @@ export function CommandPalette({ onRefresh }: { onRefresh: () => void }) {
             <CommandItem onSelect={go("/select-cafe")}><Store className="mr-2" />Switch café</CommandItem>
           </CommandGroup>
           <CommandGroup heading="Actions">
-            {(!activeStaff || can("booking.manage")) && <CommandItem value="new booking bookings sessions" onSelect={go("/dashboard?tab=booking")}><Gamepad2 className="mr-2" />Open bookings &amp; sessions</CommandItem>}
+            {(!activeStaff || can("booking.manage")) && <CommandItem value="new booking bookings sessions schedule front desk" onSelect={go("/dashboard?tab=booking")}><Gamepad2 className="mr-2" />Open the booking schedule</CommandItem>}
             {(!activeStaff || can("booking.manage")) && consoleTypes.map(({ type, name }) => (
               <CommandItem key={`book-${type}`} value={`book new booking ${name} ${type}`} onSelect={run(() => requestConsoleBooking(type, router.push))}>
                 <Gamepad2 className="mr-2" />Book {name}
