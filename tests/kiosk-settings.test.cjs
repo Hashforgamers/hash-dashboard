@@ -43,3 +43,11 @@ test('change count and health counts',()=>{
  assert.deepEqual(k.healthCounts([pc(),pc({linked:false}),pc({reported_at:null,summary:null})],1),{ok:1,warn:1,bad:1,attention:2})
  assert.equal(k.launcherMonogram('steam').text,'S')
 })
+test('a refresh is answered only by a report made after asking',()=>{
+ const asked=Date.parse('2026-12-12T10:00:00Z')
+ assert.equal(k.reportArrived('2026-12-12T10:00:05Z',asked),true)
+ assert.equal(k.reportArrived('2026-12-12T10:00:05',asked),true)
+ assert.equal(k.reportArrived('2026-12-12T09:50:00Z',asked),false)
+ assert.equal(k.reportArrived(null,asked),false)
+ assert.equal(k.seconds(2100),'2.1 s');assert.equal(k.seconds(null),'–')
+})

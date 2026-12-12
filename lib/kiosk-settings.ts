@@ -26,6 +26,33 @@ export type PcHealth = {
     last_launch_ms?: number | null; launchers: { key: string; installed?: boolean; running?: boolean; signed_in?: boolean }[]
     problems: { code?: string; message?: string; severity?: string }[]
   }
+  /** Full last report from the PC (shape: kiosk handoff spec section 6.3). */
+  report?: PcReport | null
+}
+
+export type PcReport = {
+  request_id?: string; app_version?: string; kiosk_state?: string; settings_version?: number; os?: string
+  games?: { cached_count?: number; cache_built_at?: string; last_scan_ms?: number; last_launch_ms?: number }
+  launchers?: { key?: string; installed?: boolean; running?: boolean; signed_in?: boolean; version?: string }[]
+  display?: { mode?: string; monitors?: number }
+  network?: { socket_connected?: boolean; last_heartbeat_at?: string }
+  problems?: { code?: string; message?: string; severity?: string }[]
+  [key: string]: unknown
+}
+
+export const KIOSK_STATE_LABELS: Record<string, string> = {
+  idle: "Idle, waiting for a gamer", session: "Session running", screensaver: "Screensaver on", launching: "Opening a game",
+}
+
+/** A refresh we asked for is answered once the PC's report time moves past the moment we asked. */
+export function reportArrived(reportedAt: string | null | undefined, askedAt: number): boolean {
+  if (!reportedAt) return false
+  const t = Date.parse(reportedAt.endsWith("Z") || reportedAt.includes("+") ? reportedAt : reportedAt + "Z")
+  return Number.isFinite(t) && t >= askedAt - 2000
+}
+
+export function seconds(ms?: number | null): string {
+  return ms == null ? "–" : `${(ms / 1000).toFixed(1)} s`
 }
 
 export const DEFAULT_KIOSK_SETTINGS: KioskSettings = {
@@ -90,6 +117,10 @@ const MONOGRAMS: Record<LauncherKey, { text: string; color: string }> = {
   steam: { text: "S", color: "#1b2838" }, epic: { text: "E", color: "#2a2a2a" }, riot: { text: "R", color: "#d13639" },
   battlenet: { text: "B", color: "#148eff" }, ea_app: { text: "EA", color: "#ff4747" }, ubisoft: { text: "U", color: "#0070ff" },
   xbox: { text: "X", color: "#107c10" }, gog: { text: "G", color: "#86328a" }, rockstar: { text: "R*", color: "#fcaf17" },
+}
+export const LAUNCHER_LABELS: Record<string, string> = {
+  steam: "Steam", epic: "Epic Games", riot: "Riot Client", battlenet: "Battle.net", ea_app: "EA app", ubisoft: "Ubisoft Connect",
+  xbox: "Xbox app", gog: "GOG Galaxy", rockstar: "Rockstar Games",
 }
 export function launcherMonogram(key: LauncherKey) {
   return MONOGRAMS[key] ?? { text: key.slice(0, 1).toUpperCase(), color: "#444" }

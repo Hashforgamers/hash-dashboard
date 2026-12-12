@@ -16,8 +16,8 @@ import { cafeCall } from "@/lib/cafe-api"
 import { cn } from "@/lib/utils"
 import {
   DEFAULT_KIOSK_SETTINGS, SCREENSAVER_STYLE_LABELS, changeCount, healthCounts, launcherMonogram, parseImageUrls,
-  pcHealthLine, settingsPatch,
-  type KioskSettings, type KioskSettingsResponse, type LauncherKey, type PcHealth, type ScreensaverStyle,
+  pcHealthLine, settingsPatch, reportArrived, seconds, KIOSK_STATE_LABELS, LAUNCHER_LABELS,
+  type KioskSettings, type PcReport, type KioskSettingsResponse, type LauncherKey, type PcHealth, type ScreensaverStyle,
 } from "@/lib/kiosk-settings"
 
 export type KioskTab = "session" | "screensaver" | "launchers" | "games" | "troubleshoot" | "health"
@@ -440,23 +440,58 @@ function ScreensaverPreview({ style, message, qr }: { style: ScreensaverStyle; m
 
 type HealthResponse = { items: PcHealth[]; settings_version: number }
 
-/** Per-PC health from the kiosk's reports, with remote troubleshoot actions. */
+/** Per-PC health from the kiosk's reports, shown here; refresh asks the PC for a new report and waits for it. */
 export function KioskPcHealth({ vendorId, health, onReload }: { vendorId: number; health: HealthResponse | null; onReload: () => Promise<void> }) {
   const { can } = useAccess()
   const { format } = useTimeFormat()
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState("")
+  const [open, setOpen] = useState<number | null>(null)
+  // console_id -> when we asked it for a fresh report (ms). Cleared when the report lands or after 30 s.
+  const [waiting, setWaiting] = useState<Record<number, number>>({})
+  const [noAnswer, setNoAnswer] = useState<Record<number, true>>({})
 
   useEffect(() => {
     const poll = window.setInterval(() => { void onReload().catch(() => {}) }, 60000)
     return () => window.clearInterval(poll)
   }, [onReload])
 
-  async function act(action: string, consoleId?: number) {
+  // While waiting, poll quickly too (in case the socket event is missed).
+  const waitingIds = Object.keys(waiting)
+  useEffect(() => {
+    if (!waitingIds.length) return
+    const fast = window.setInterval(() => { void onReload().catch(() => {}) }, 4000)
+    return () => window.clearInterval(fast)
+  }, [waitingIds.length, onReload])
+
+  useEffect(() => {
+    if (!health || !waitingIds.length) return
+    const now = Date.now()
+    const next = { ...waiting }; const late: Record<number, true> = {}; let changed = false
+    for (const [id, askedAt] of Object.entries(waiting)) {
+      const pc = health.items.find(p => p.console_id === Number(id))
+      if (pc && reportArrived(pc.reported_at, askedAt)) { delete next[Number(id)]; changed = true; toast.success(`${pc.console_name} status updated.`) }
+      else if (now - askedAt > 30000) { delete next[Number(id)]; late[Number(id)] = true; changed = true }
+    }
+    if (changed) { setWaiting(next); setNoAnswer(current => ({ ...current, ...late })) }
+  }, [health]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!waitingIds.length) return
+    const timer = window.setTimeout(() => { void onReload().catch(() => {}) }, 31000)
+    return () => window.clearTimeout(timer)
+  }, [waitingIds.length, onReload])
+
+  async function act(action: "send_report" | "rescan_games" | "close_launchers", consoleId?: number) {
     setBusy(`${action}:${consoleId ?? "all"}`); setError("")
+    const askedAt = Date.now()
     try {
-      const result = await cafeCall<{ sent_to: number }>(`/${vendorId}/kiosk-pcs/troubleshoot`, consoleId == null ? { action } : { action, console_id: consoleId })
-      toast.success(`Sent to ${result.sent_to} PC${result.sent_to === 1 ? "" : "s"}.`)
+      await cafeCall<{ sent_to: number }>(`/${vendorId}/kiosk-pcs/troubleshoot`, consoleId == null ? { action } : { action, console_id: consoleId })
+      const targets = (health?.items ?? []).filter(pc => pc.linked && (consoleId == null || pc.console_id === consoleId)).map(pc => pc.console_id)
+      setWaiting(current => ({ ...current, ...Object.fromEntries(targets.map(id => [id, askedAt])) }))
+      setNoAnswer(current => { const next = { ...current }; targets.forEach(id => delete next[id]); return next })
+      if (action === "rescan_games") toast.message("Rescanning games. The new count shows here when the PC is done.")
+      if (action === "close_launchers") toast.message("Closing launchers on idle PCs. PCs with a running session are skipped.")
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not reach the PC.")
     } finally {
@@ -467,17 +502,18 @@ export function KioskPcHealth({ vendorId, health, onReload }: { vendorId: number
   const canAct = can("gaming.manage")
   const items = health?.items ?? []
   const counts = healthCounts(items, health?.settings_version ?? 0)
+  const when = (v?: string | null) => (v ? formatClock(new Date(v), format, { fallback: "" }) : "never")
   return (
-    <Panel icon={HeartPulse} title="PC health" description="What each PC last reported: kiosk version, cached games and launchers. Ask a PC for a fresh report or to rescan its games.">
+    <Panel icon={HeartPulse} title="PC health" description="Each PC's latest status: kiosk version, games, launchers, connection and problems. Refresh to get it live from the PC.">
       <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
         <div className="flex flex-wrap gap-2 text-xs">
           <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 text-emerald-400">{counts.ok} healthy</span>
           <span className="rounded-full bg-amber-500/15 px-2.5 py-1 text-amber-300">{counts.warn} need attention</span>
           <span className="rounded-full bg-red-500/15 px-2.5 py-1 text-red-400">{counts.bad} not linked</span>
         </div>
-        {canAct && items.length > 0 && (
+        {canAct && items.some(pc => pc.linked) && (
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" disabled={!!busy} onClick={() => act("send_report")}><RefreshCw className="mr-2 h-3.5 w-3.5" />Get reports</Button>
+            <Button size="sm" variant="outline" disabled={!!busy} onClick={() => act("send_report")}><RefreshCw className="mr-2 h-3.5 w-3.5" />Refresh all</Button>
             <Button size="sm" variant="outline" disabled={!!busy} onClick={() => act("rescan_games")}>Rescan all games</Button>
           </div>
         )}
@@ -491,36 +527,121 @@ export function KioskPcHealth({ vendorId, health, onReload }: { vendorId: number
           const Icon = line.tone === "ok" ? CheckCircle2 : line.tone === "warn" ? AlertTriangle : XCircle
           const tone = line.tone === "ok" ? "text-emerald-400" : line.tone === "warn" ? "text-amber-300" : "text-red-400"
           const launchers = (pc.summary?.launchers ?? []).filter(l => l.installed)
+          const isOpen = open === pc.console_id
+          const pending = waiting[pc.console_id] != null
           return (
-            <li key={pc.console_id} className="rounded-xl border p-3">
+            <li key={pc.console_id} className={cn("rounded-xl border p-3", isOpen && "md:col-span-2 border-primary/50")}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-medium">{pc.console_name}</p>
                   <p className={cn("mt-0.5 flex items-center gap-1 text-xs", tone)}><Icon className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{line.text}</span></p>
                 </div>
-                <span className="shrink-0 text-[11px] text-muted-foreground">{pc.reported_at ? formatClock(new Date(pc.reported_at), format, { fallback: "" }) : "never"}</span>
+                <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
+                  {pending ? <><Loader2 className="h-3 w-3 animate-spin" />Asking the PC…</> : `Updated ${when(pc.reported_at)}`}
+                </span>
               </div>
+              {noAnswer[pc.console_id] && <p className="mt-2 rounded-md bg-red-500/10 px-2 py-1 text-xs text-red-300">No answer from {pc.console_name} in 30 s. Check the kiosk app is open and online, or update it to the latest version.</p>}
               <dl className="mt-3 grid grid-cols-3 gap-2 text-xs">
                 <div><dt className="text-muted-foreground">Kiosk</dt><dd className="truncate font-medium">{pc.app_version ?? "–"}</dd></div>
                 <div><dt className="text-muted-foreground">Games</dt><dd className="font-medium">{pc.summary?.games_cached ?? "–"}</dd></div>
-                <div><dt className="text-muted-foreground">Last open</dt><dd className="font-medium">{pc.summary?.last_launch_ms != null ? `${(pc.summary.last_launch_ms / 1000).toFixed(1)} s` : "–"}</dd></div>
+                <div><dt className="text-muted-foreground">Last game opened in</dt><dd className="font-medium">{seconds(pc.summary?.last_launch_ms)}</dd></div>
               </dl>
               {launchers.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1">
-                  {launchers.map(l => <span key={l.key} className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{l.key}{l.running ? " ●" : ""}</span>)}
+                  {launchers.map(l => <span key={l.key} className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{LAUNCHER_LABELS[l.key] ?? l.key}{l.running ? " · running" : ""}</span>)}
                 </div>
               )}
-              {canAct && pc.linked && (
-                <div className="mt-3 flex flex-wrap gap-1.5 border-t pt-3">
-                  <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={!!busy} onClick={() => act("send_report", pc.console_id)}>Get report</Button>
-                  <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={!!busy} onClick={() => act("rescan_games", pc.console_id)}>Rescan games</Button>
-                  <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={!!busy} onClick={() => act("close_launchers", pc.console_id)}>Close launchers</Button>
-                </div>
-              )}
+              {isOpen && pc.report && <PcReportDetails report={pc.report} settingsVersion={health?.settings_version ?? 0} when={when} />}
+              {isOpen && !pc.report && <p className="mt-3 rounded-md border border-dashed p-3 text-xs text-muted-foreground">This PC hasn't sent a report yet. Press Refresh; if nothing arrives, its kiosk app needs the latest update.</p>}
+              <div className="mt-3 flex flex-wrap gap-1.5 border-t pt-3">
+                <Button size="sm" variant={isOpen ? "outline" : "ghost"} className="h-7 px-2 text-xs" onClick={() => setOpen(isOpen ? null : pc.console_id)}>{isOpen ? "Hide details" : "View details"}</Button>
+                {canAct && pc.linked && <>
+                  <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={!!busy || pending} onClick={() => act("send_report", pc.console_id)}><RefreshCw className={cn("mr-1 h-3 w-3", pending && "animate-spin")} />Refresh</Button>
+                  <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={!!busy || pending} onClick={() => act("rescan_games", pc.console_id)}>Rescan games</Button>
+                  <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={!!busy || pending} onClick={() => act("close_launchers", pc.console_id)}>Close launchers</Button>
+                </>}
+              </div>
             </li>
           )
         })}
       </ul>
     </Panel>
+  )
+}
+
+function Fact({ label, value, tone }: { label: string; value: ReactNode; tone?: "ok" | "bad" }) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-1.5 text-xs">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className={cn("text-right font-medium", tone === "ok" && "text-emerald-400", tone === "bad" && "text-red-400")}>{value}</dd>
+    </div>
+  )
+}
+
+/** The PC's full last report, read in the dashboard. */
+function PcReportDetails({ report, settingsVersion, when }: { report: PcReport; settingsVersion: number; when: (v?: string | null) => string }) {
+  const [raw, setRaw] = useState(false)
+  const problems = report.problems ?? []
+  const launchers = report.launchers ?? []
+  const behind = report.settings_version != null && report.settings_version < settingsVersion
+  return (
+    <div className="mt-3 space-y-3 rounded-lg border bg-muted/20 p-3">
+      <div>
+        <p className="pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Problems</p>
+        {problems.length ? (
+          <ul className="space-y-1">
+            {problems.map((p, i) => (
+              <li key={i} className={cn("flex items-start gap-2 rounded-md px-2 py-1.5 text-xs", p.severity === "error" ? "bg-red-500/10 text-red-300" : "bg-amber-500/10 text-amber-200")}>
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span>{p.message || p.code}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="flex items-center gap-1.5 text-xs text-emerald-400"><CheckCircle2 className="h-3.5 w-3.5" />No problems reported</p>}
+      </div>
+      <div className="grid gap-x-6 md:grid-cols-3">
+        <dl className="divide-y divide-border/60">
+          <p className="pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Kiosk</p>
+          <Fact label="State" value={KIOSK_STATE_LABELS[report.kiosk_state ?? ""] ?? report.kiosk_state ?? "–"} />
+          <Fact label="Version" value={report.app_version ?? "–"} />
+          <Fact label="Settings" value={report.settings_version == null ? "–" : behind ? `Old (v${report.settings_version} of v${settingsVersion})` : "Up to date"} tone={behind ? "bad" : "ok"} />
+          <Fact label="Windows" value={report.os ?? "–"} />
+          <Fact label="Screen" value={report.display?.mode ? `${report.display.mode}${report.display.monitors ? ` · ${report.display.monitors} monitor${report.display.monitors === 1 ? "" : "s"}` : ""}` : "–"} />
+        </dl>
+        <dl className="divide-y divide-border/60">
+          <p className="pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Games</p>
+          <Fact label="Games found" value={report.games?.cached_count ?? "–"} />
+          <Fact label="List saved" value={when(report.games?.cache_built_at)} />
+          <Fact label="Last scan took" value={seconds(report.games?.last_scan_ms)} />
+          <Fact label="Last game opened in" value={seconds(report.games?.last_launch_ms)} />
+        </dl>
+        <dl className="divide-y divide-border/60">
+          <p className="pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Connection</p>
+          <Fact label="Live connection" value={report.network?.socket_connected == null ? "–" : report.network.socket_connected ? "Connected" : "Disconnected"} tone={report.network?.socket_connected === false ? "bad" : report.network?.socket_connected ? "ok" : undefined} />
+          <Fact label="Last check-in" value={when(report.network?.last_heartbeat_at)} />
+        </dl>
+      </div>
+      {launchers.length > 0 && (
+        <div>
+          <p className="pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Launchers</p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="text-muted-foreground"><tr className="text-left"><th className="py-1 font-normal">Launcher</th><th className="font-normal">Installed</th><th className="font-normal">Running</th><th className="font-normal">Signed in</th></tr></thead>
+              <tbody className="divide-y divide-border/60 text-foreground">
+                {launchers.map((l, i) => (
+                  <tr key={l.key ?? i}>
+                    <td className="py-1.5 font-medium">{LAUNCHER_LABELS[l.key ?? ""] ?? l.key}{l.version ? <span className="ml-1 text-muted-foreground">{l.version}</span> : null}</td>
+                    <td>{l.installed ? "Yes" : <span className="text-amber-300">No</span>}</td>
+                    <td>{l.installed ? (l.running ? "Yes" : "No") : "–"}</td>
+                    <td>{l.signed_in == null ? "–" : l.signed_in ? "Yes" : "No"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+      <button type="button" className="text-[11px] text-muted-foreground underline-offset-2 hover:underline" onClick={() => setRaw(!raw)}>{raw ? "Hide technical data" : "Show technical data"}</button>
+      {raw && <pre className="max-h-64 overflow-auto rounded-md bg-black/40 p-2 text-[11px] leading-relaxed">{JSON.stringify(report, null, 2)}</pre>}
+    </div>
   )
 }
