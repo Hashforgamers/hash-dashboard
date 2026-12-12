@@ -23,7 +23,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { motion } from "framer-motion"
 import {
   Plus, Trash2, Loader2, UtensilsCrossed, Coffee, CupSoda, Cookie,
-  LayoutGrid, List, IndianRupee, FolderPlus, MoreHorizontal, Package, Layers, AlertTriangle, ImageOff,
+  LayoutGrid, List, IndianRupee, FolderPlus, MoreHorizontal, Package, Layers, AlertTriangle, ImageOff, Pencil,
 } from 'lucide-react'
 import Image from "next/image"
 import { jwtDecode } from "jwt-decode"
@@ -246,6 +246,9 @@ export default function ManageExtraServices() {
   })
   const [activeCategoryId, setActiveCategoryId] = useState<number | null>(null)
   const [menuLoading, setMenuLoading] = useState(false)
+  /** The item being edited; null while the menu dialog is creating a new item. */
+  const [editingItem, setEditingItem] = useState<ExtraServiceMenu | null>(null)
+  const [removeImage, setRemoveImage] = useState(false)
   const [showInventoryDlg, setShowInventoryDlg] = useState(false)
   const [inventoryLoading, setInventoryLoading] = useState(false)
   const [inventoryCategoryId, setInventoryCategoryId] = useState<number | null>(null)
@@ -269,6 +272,8 @@ export default function ManageExtraServices() {
 
   const openMenuDialogForCategory = (categoryId: number) => {
     setActiveCategoryId(categoryId)
+    setEditingItem(null)
+    setRemoveImage(false)
     setMenuForm({
       name: "",
       description: "",
@@ -278,6 +283,23 @@ export default function ManageExtraServices() {
       low_stock_threshold: "0",
       imageFile: undefined,
       is_active: true,
+    })
+    setShowMenuDlg(true)
+  }
+
+  const openEditMenuDialog = (categoryId: number, item: ExtraServiceMenu) => {
+    setActiveCategoryId(categoryId)
+    setEditingItem(item)
+    setRemoveImage(false)
+    setMenuForm({
+      name: item.name,
+      description: item.description || "",
+      price: String(item.price ?? ""),
+      stock_quantity: item.stock_quantity == null ? "" : String(item.stock_quantity),
+      stock_unit: item.stock_unit || "units",
+      low_stock_threshold: String(item.low_stock_threshold ?? 0),
+      imageFile: undefined,
+      is_active: item.is_active,
     })
     setShowMenuDlg(true)
   }
@@ -374,6 +396,55 @@ export default function ManageExtraServices() {
     }
   }
 
+  const updateMenuItem = async () => {
+    if (!editingItem || !menuForm.name.trim() || !menuForm.price.trim() || activeCategoryId == null || !vendorId) return
+    const price = Number(menuForm.price)
+    if (!Number.isFinite(price) || price < 0) {
+      reportError("Price must be a non-negative number")
+      return
+    }
+    const stockText = menuForm.stock_quantity.trim()
+    const originalStock = editingItem.stock_quantity == null ? "" : String(editingItem.stock_quantity)
+    if (stockText !== "" && (!Number.isInteger(Number(stockText)) || Number(stockText) < 0)) {
+      reportError("Stock must be a whole number of 0 or more")
+      return
+    }
+    const threshold = Number(menuForm.low_stock_threshold || 0)
+    if (!Number.isInteger(threshold) || threshold < 0) {
+      reportError("Low stock alert must be a whole number of 0 or more")
+      return
+    }
+    try {
+      setMenuLoading(true)
+      const form = new FormData()
+      form.append("name", menuForm.name.trim())
+      form.append("price", menuForm.price.trim())
+      form.append("description", menuForm.description.trim())
+      form.append("stock_unit", menuForm.stock_unit.trim() || "units")
+      form.append("low_stock_threshold", String(threshold))
+      // Send stock only when it was changed here, so sales made while the dialog was open are not overwritten.
+      if (stockText !== "" && stockText !== originalStock) form.append("stock_quantity", stockText)
+      if (menuForm.imageFile) form.append("image", menuForm.imageFile)
+      else if (removeImage) form.append("remove_image", "true")
+      const res = await fetch(
+        `${API_BASE}/vendor/${vendorId}/extra-services/category/${activeCategoryId}/menu/${editingItem.id}`,
+        { method: "PUT", body: form }
+      )
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data?.success === false) {
+        throw new Error(data?.error || data?.message || `HTTP ${res.status}`)
+      }
+      setShowMenuDlg(false)
+      setEditingItem(null)
+      setRemoveImage(false)
+      await fetchCategories(true)
+    } catch (err) {
+      reportError(err instanceof Error ? err.message : "Failed to update menu item")
+    } finally {
+      setMenuLoading(false)
+    }
+  }
+
   const deleteMenuItem = async (categoryId: number, menuId: number) => {
     if (!vendorId || !(await confirmAction({ title: `Delete "${categories.find(c => c.id === categoryId)?.items.find(i => i.id === menuId)?.name || "menu item"}"?`, description: "This removes the item from the cafe menu. This action cannot be undone.", action: "Delete item" }))) return
     setDeletingItemId(menuId)
@@ -418,6 +489,7 @@ export default function ManageExtraServices() {
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     setMenuForm(prev => ({ ...prev, imageFile: file }))
+    if (file) setRemoveImage(false)
   }
 
   const openInventoryDialog = (categoryId: number, item: ExtraServiceMenu) => {
@@ -689,6 +761,11 @@ export default function ManageExtraServices() {
                               <article key={item.id} className={cn("flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-muted/20 transition-colors hover:border-white/10", !item.is_active && "opacity-70")}>
                                 <div className="relative aspect-[4/3] w-full bg-muted/40">
                                   <ItemImage src={item.image} name={item.name} sizes="(max-width: 640px) 50vw, 240px" />
+                                  <GhostIconButton label={`Edit ${item.name}`}
+                                    onClick={() => openEditMenuDialog(cat.id, item)}
+                                    className="absolute right-11 top-2 h-7 w-7 bg-black/50 text-white/80 backdrop-blur hover:bg-black/70 hover:text-white">
+                                    <Pencil />
+                                  </GhostIconButton>
                                   <GhostIconButton danger label={`Delete ${item.name}`} disabled={isDeleting}
                                     onClick={() => deleteMenuItem(cat.id, item.id)}
                                     className="absolute right-2 top-2 h-7 w-7 bg-black/50 text-white/80 backdrop-blur hover:bg-red-500/80 hover:text-white">
@@ -727,7 +804,7 @@ export default function ManageExtraServices() {
                                 <th className="w-[110px] px-4 py-2.5 text-right text-xs font-medium text-muted-foreground">Price</th>
                                 <th className="w-[200px] px-4 py-2.5 text-xs font-medium text-muted-foreground">Inventory</th>
                                 <th className="w-[120px] px-4 py-2.5 text-xs font-medium text-muted-foreground">Status</th>
-                                <th className="w-[56px] px-4 py-2.5"><span className="sr-only">Actions</span></th>
+                                <th className="w-[96px] px-4 py-2.5"><span className="sr-only">Actions</span></th>
                               </tr>
                             </thead>
                             <tbody>
@@ -750,7 +827,10 @@ export default function ManageExtraServices() {
                                     <td className="px-4 py-2.5 text-right text-sm font-semibold tabular-nums text-foreground">{formatInr(item.price)}</td>
                                     <td className="px-4 py-2.5"><StockControl item={item} onAdjust={() => openInventoryDialog(cat.id, item)} /></td>
                                     <td className="px-4 py-2.5"><StatusToggle item={item} busy={togglingItemId === item.id} onToggle={() => toggleMenuItemStatus(cat.id, item)} /></td>
-                                    <td className="px-4 py-2.5 text-right">
+                                    <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                                      <GhostIconButton label={`Edit ${item.name}`} onClick={() => openEditMenuDialog(cat.id, item)}>
+                                        <Pencil />
+                                      </GhostIconButton>
                                       <GhostIconButton danger label={`Delete ${item.name}`} disabled={isDeleting} onClick={() => deleteMenuItem(cat.id, item.id)}>
                                         {isDeleting ? <Loader2 className="animate-spin" /> : <Trash2 />}
                                       </GhostIconButton>
@@ -824,18 +904,18 @@ export default function ManageExtraServices() {
       </Dialog>
 
       {/* ✅ Menu Item Dialog */}
-      <Dialog open={showMenuDlg} onOpenChange={setShowMenuDlg}>
+      <Dialog open={showMenuDlg} onOpenChange={open => { setShowMenuDlg(open); if (!open) { setEditingItem(null); setRemoveImage(false) } }}>
         <DialogContent className="ui-dialog-surface w-[95vw] rounded-lg shadow-xl sm:max-w-[500px]">
           {actionError && <p role="alert" className="text-sm text-red-300">{actionError}</p>}
           <DialogHeader>
             <DialogTitle className="ui-dialog-title flex items-center gap-2 font-semibold">
               <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-muted/60">
-                <UtensilsCrossed className="h-4 w-4 text-muted-foreground" />
+                {editingItem ? <Pencil className="h-4 w-4 text-muted-foreground" /> : <UtensilsCrossed className="h-4 w-4 text-muted-foreground" />}
               </span>
-              New menu item
+              {editingItem ? "Edit menu item" : "New menu item"}
             </DialogTitle>
             <DialogDescription className="ui-dialog-subtle text-sm">
-              Add a new item to your category.
+              {editingItem ? "Change the name, price, description, stock settings or image." : "Add a new item to your category."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2 max-h-[60vh] overflow-y-auto pr-1">
@@ -878,7 +958,7 @@ export default function ManageExtraServices() {
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">Opening Stock</label>
+                <label className="text-xs font-medium text-foreground">{editingItem ? "Stock on hand" : "Opening Stock"}</label>
                 <Input
                   type="number"
                   value={menuForm.stock_quantity}
@@ -916,7 +996,22 @@ export default function ManageExtraServices() {
               </div>
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground">Image (optional)</label>
+              <label className="text-xs font-medium text-foreground">{editingItem?.image ? "Replace image (optional)" : "Image (optional)"}</label>
+              {editingItem?.image && !menuForm.imageFile && (
+                <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 p-2">
+                  <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-md bg-muted/40">
+                    {removeImage
+                      ? <div className="grid h-full w-full place-items-center text-muted-foreground"><ImageOff className="h-4 w-4" /></div>
+                      : <Image src={editingItem.image} alt={editingItem.name} fill sizes="48px" className="object-cover" />}
+                  </div>
+                  <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+                    {removeImage ? "The image will be removed when you save." : "Current image"}
+                  </p>
+                  <Button type="button" variant="ghost" className="h-8 px-2 text-xs" disabled={menuLoading} onClick={() => setRemoveImage(v => !v)}>
+                    {removeImage ? "Keep image" : "Remove image"}
+                  </Button>
+                </div>
+              )}
               <Input
                 type="file"
                 accept="image/*"
@@ -936,11 +1031,13 @@ export default function ManageExtraServices() {
               Cancel
             </button>
             <button
-              onClick={createMenuItem}
+              onClick={editingItem ? updateMenuItem : createMenuItem}
               disabled={menuLoading || !menuForm.name.trim() || !menuForm.price.trim()}
               className={`${primaryButtonClass} flex-1`}
             >
-              {menuLoading ? <><Loader2 className="icon-md animate-spin" /> Creating…</> : 'Create item'}
+              {menuLoading
+                ? <><Loader2 className="icon-md animate-spin" /> {editingItem ? "Saving…" : "Creating…"}</>
+                : (editingItem ? "Save changes" : "Create item")}
             </button>
           </DialogFooter>
         </DialogContent>
