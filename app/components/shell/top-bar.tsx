@@ -37,10 +37,11 @@ export function TopBar({ vendorId, dateText, timeText, isConnected, isRefreshing
         )}
         <CafePicker />
         {timeText && (
-          <div className="hidden items-center gap-2 text-[13px] text-muted-foreground lg:flex" aria-label="Current date and time (IST)">
+          <div className="hidden shrink-0 items-center gap-2 whitespace-nowrap text-[13px] text-muted-foreground lg:flex" aria-label="Current date and time (IST)">
             <span className="shell-topbar-divider" aria-hidden="true" />
-            <span>{dateText}</span>
-            <span aria-hidden="true" className="text-white/20">·</span>
+            {/* The date drops first on narrow screens so the café name keeps its room. */}
+            <span className="hidden xl:inline">{dateText}</span>
+            <span aria-hidden="true" className="hidden text-white/20 xl:inline">·</span>
             <span className="font-medium tabular-nums text-foreground">{timeText}</span>
           </div>
         )}

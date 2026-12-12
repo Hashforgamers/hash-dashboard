@@ -339,8 +339,8 @@ export default function EmployeeAccessPage() {
           >
             <div className="gaming-panel rounded-lg p-4">
               <h2 className="dash-title !text-sm">Add Employee</h2>
-              <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-12">
-                <div className="space-y-1 md:col-span-3">
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-12">
+                <div className="space-y-1 xl:col-span-3">
                   <Label htmlFor="staff-name">Employee Name</Label>
                   <Input
                     id="staff-name"
@@ -351,7 +351,7 @@ export default function EmployeeAccessPage() {
                     className="border-border bg-card"
                   />
                 </div>
-                <div className="space-y-1 md:col-span-3">
+                <div className="space-y-1 xl:col-span-3">
                   <Label htmlFor="staff-phone">Phone Number</Label>
                   <Input
                     id="staff-phone"
@@ -365,7 +365,7 @@ export default function EmployeeAccessPage() {
                     className="border-border bg-card"
                   />
                 </div>
-                <div className="space-y-1 md:col-span-3">
+                <div className="space-y-1 xl:col-span-3">
                   <Label htmlFor="staff-email">Email</Label>
                   <Input
                     id="staff-email"
@@ -378,7 +378,7 @@ export default function EmployeeAccessPage() {
                     className="border-border bg-card"
                   />
                 </div>
-                <div className="space-y-1 md:col-span-2">
+                <div className="space-y-1 xl:col-span-2">
                   <Label>Role</Label>
                   <Select value={role} onValueChange={(value: StaffRole) => setRoleState(value)} disabled={isCreating}>
                     <SelectTrigger className="border-border bg-card">
@@ -390,7 +390,7 @@ export default function EmployeeAccessPage() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="flex items-end md:col-span-1">
+                <div className="flex items-end xl:col-span-1">
                   <Button className="w-full" onClick={() => handleCreate()} disabled={!name.trim() || !hasContact || isCreating}>
                     {isCreating ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> : <UserCog className="mr-2 h-4 w-4" />}
                     {isCreating ? "Adding…" : "Add"}
@@ -423,12 +423,12 @@ export default function EmployeeAccessPage() {
             </div>
 
             <div className="dashboard-table-shell min-h-0 flex-1 overflow-hidden rounded-lg">
-              <div className="hidden grid-cols-12 border-b border-white/10 px-3 py-2 text-xs font-semibold text-muted-foreground md:grid">
-                <div className="col-span-4">Employee</div>
+              <div className="hidden grid-cols-12 border-b border-white/10 px-3 py-2 text-xs font-semibold text-muted-foreground xl:grid">
+                <div className="col-span-3">Employee</div>
                 <div className="col-span-2">Role</div>
-                <div className="col-span-2">Status</div>
+                <div className="col-span-1">Status</div>
                 <div className="col-span-2">PIN</div>
-                <div className="col-span-2 text-right">Actions</div>
+                <div className="col-span-4 text-right">Actions</div>
               </div>
 
               <div className="h-full overflow-y-auto">
@@ -436,8 +436,8 @@ export default function EmployeeAccessPage() {
                   <div className="px-3 py-6 text-sm text-muted-foreground">No employees added for this cafe yet.</div>
                 ) : (
                   staffProfiles.map((staff) => (
-                    <div key={staff.id} className="border-b border-border p-3 text-sm text-foreground md:px-3 md:py-2">
-                      <div className="flex items-start gap-2 font-medium md:hidden">
+                    <div key={staff.id} className="border-b border-border p-3 text-sm text-foreground xl:px-3 xl:py-2">
+                      <div className="flex items-start gap-2 font-medium xl:hidden">
                         <Users className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                         <div className="min-w-0">
                           <div className="truncate">{staff.name}</div>
@@ -445,8 +445,8 @@ export default function EmployeeAccessPage() {
                         </div>
                       </div>
 
-                      <div className="mt-3 grid grid-cols-1 gap-3 md:mt-0 md:grid-cols-12 md:items-center">
-                        <div className="hidden md:col-span-4 md:flex md:items-start md:gap-2 md:font-medium">
+                      <div className="mt-3 grid grid-cols-1 gap-3 xl:mt-0 xl:grid-cols-12 xl:items-center">
+                        <div className="hidden min-w-0 xl:col-span-3 xl:flex xl:items-start xl:gap-2 xl:font-medium">
                           <Users className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                           <div className="min-w-0">
                             <div className="truncate">{staff.name}</div>
@@ -454,8 +454,8 @@ export default function EmployeeAccessPage() {
                           </div>
                         </div>
 
-                        <div className="md:col-span-2">
-                          <p className="mb-1 text-xs uppercase tracking-wide text-muted-foreground md:hidden">Role</p>
+                        <div className="xl:col-span-2">
+                          <p className="mb-1 text-xs uppercase tracking-wide text-muted-foreground xl:hidden">Role</p>
                           <Select
                             value={staff.role}
                             onValueChange={(value: StaffRole) => void handleSetRole(staff.id, value)}
@@ -471,8 +471,8 @@ export default function EmployeeAccessPage() {
                           </Select>
                         </div>
 
-                        <div className="md:col-span-2">
-                          <p className="mb-1 text-xs uppercase tracking-wide text-muted-foreground md:hidden">Status</p>
+                        <div className="min-w-0 xl:col-span-1">
+                          <p className="mb-1 text-xs uppercase tracking-wide text-muted-foreground xl:hidden">Status</p>
                           <Badge
                             className={staff.isActive ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-200" : "border-red-400/30 bg-red-500/10 text-red-200"}
                           >
@@ -480,14 +480,14 @@ export default function EmployeeAccessPage() {
                           </Badge>
                         </div>
 
-                        <div className="md:col-span-2">
-                          <p className="mb-1 text-xs uppercase tracking-wide text-muted-foreground md:hidden">PIN</p>
-                          <div className="flex items-center gap-2 tracking-wider text-foreground">
+                        <div className="xl:col-span-2">
+                          <p className="mb-1 text-xs uppercase tracking-wide text-muted-foreground xl:hidden">PIN</p>
+                          <div className="flex min-w-0 items-center gap-1 tracking-wider text-foreground">
                             {staff.pinCode ? <PrivatePin key={`${staff.id}:${staff.pinCode}`} value={staff.pinCode}/> : "Not set"}
                             {staff.pinCode && (
                               <button
                                 type="button"
-                                className="text-muted-foreground transition-colors hover:text-primary"
+                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/5 hover:text-primary"
                                 aria-label={`Copy PIN for ${staff.name}`}
                                 onClick={() => copyPin(staff.pinCode as string)}
                                 disabled={Boolean(pendingStaffAction[staff.id])}
@@ -498,11 +498,11 @@ export default function EmployeeAccessPage() {
                           </div>
                         </div>
 
-                        <div className="md:col-span-2">
+                        <div className="min-w-0 xl:col-span-4">
                           {pendingStaffAction[staff.id] && (
                             <span className="mb-2 inline-block text-xs text-primary">{STAFF_ACTION_LABELS[pendingStaffAction[staff.id]]}</span>
                           )}
-                          <div className="grid grid-cols-2 gap-2 md:flex md:items-center md:justify-end">
+                          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center xl:justify-end">
                             <Button
                               variant="outline"
                               size="sm"
