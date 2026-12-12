@@ -96,6 +96,7 @@ export const NAV_PERMISSION_MAP: NavItemPermission[] = [
   { href: "/games", permission: "games.manage" },
   { href: "/tournaments", permission: "tournaments.manage" },
   { href: "/reviews", permission: "reviews.manage" },
+  { href: "/instagram", permission: "account.manage" },
   { href: "/select-cafe", permission: "cafe.switch" },
   { href: "/account", permission: "account.manage" },
   { href: "/subscription", permission: "subscription.manage" },
