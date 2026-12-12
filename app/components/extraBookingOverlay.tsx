@@ -776,7 +776,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     if (!selectedSlot) return;
     const value = e.target.value;
     // Allow only numbers and decimals (e.g., "123.45" or "")
-    if (value === "" || /^[0-9]*\.?[0-9]*$/.test(value)) {
+    if (value === "" || /^[0-9]{0,6}(\.[0-9]{0,2})?$/.test(value)) {
       setWaiveOffAmount(value);
       const parsedValue = parseFloat(value) || 0;
       const localPendingMeals = (paymentSummary?.line_items || [])

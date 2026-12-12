@@ -38,6 +38,8 @@ import { useModuleCache } from "@/app/hooks/useModuleCache"
 import { useIsMobile } from "@/components/ui/use-mobile"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { readEnumParam, updateSearchParams } from "@/lib/deeplink"
+import { FieldError } from "@/components/ui/field-error"
+import { amountError, intError, lengthError, nameError } from "@/lib/validation"
 
 /* ------------------------------------------------------------------ */
 /*                         TYPE DEFINITIONS                            */
@@ -326,13 +328,13 @@ export default function ManageExtraServices() {
      CRUD
   --------------------------------------------------------------- */
   const createCategory = async () => {
-    if (!categoryForm.name.trim() || !vendorId) return
+    if (categoryInvalid || !vendorId) return
     try {
       setCategoryLoading(true)
       const res = await fetch(`${API_BASE}/vendor/${vendorId}/extra-services/category`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: categoryForm.name.trim(), description: categoryForm.description.trim() }),
+        body: JSON.stringify({ name: categoryForm.name.trim().replace(/\s+/g, " "), description: categoryForm.description.trim() }),
       })
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`)
       setShowCategoryDlg(false)
@@ -359,8 +361,24 @@ export default function ManageExtraServices() {
     }
   }
 
+  // Inline checks for the category and menu item dialogs; Save stays disabled while any fails.
+  const categoryErrors = {
+    name: categoryForm.name.trim() ? nameError(categoryForm.name, { label: "Name", max: 50 }) : null,
+    description: lengthError(categoryForm.description, { label: "Description", max: 200 }),
+  }
+  const menuErrors = {
+    name: menuForm.name.trim() ? nameError(menuForm.name, { label: "Name", max: 80 }) : null,
+    description: lengthError(menuForm.description, { label: "Description", max: 500 }),
+    price: menuForm.price.trim() ? amountError(menuForm.price, { label: "Price", max: 100000 }) : null,
+    stock_quantity: intError(menuForm.stock_quantity, { label: "Stock", min: 0, max: 100000, required: false }),
+    stock_unit: lengthError(menuForm.stock_unit, { label: "Unit", max: 32 }),
+    low_stock_threshold: intError(menuForm.low_stock_threshold, { label: "Low stock alert", min: 0, max: 100000, required: false }),
+  }
+  const categoryInvalid = !categoryForm.name.trim() || Object.values(categoryErrors).some(Boolean)
+  const menuInvalid = !menuForm.name.trim() || !menuForm.price.trim() || Object.values(menuErrors).some(Boolean)
+
   const createMenuItem = async () => {
-    if (!menuForm.name.trim() || !menuForm.price.trim() || activeCategoryId == null || !vendorId) return
+    if (menuInvalid || activeCategoryId == null || !vendorId) return
     try {
       setMenuLoading(true)
       const form = new FormData()
@@ -398,7 +416,7 @@ export default function ManageExtraServices() {
   }
 
   const updateMenuItem = async () => {
-    if (!editingItem || !menuForm.name.trim() || !menuForm.price.trim() || activeCategoryId == null || !vendorId) return
+    if (!editingItem || menuInvalid || activeCategoryId == null || !vendorId) return
     const price = Number(menuForm.price)
     if (!Number.isFinite(price) || price < 0) {
       reportError("Price must be a non-negative number")
@@ -875,9 +893,12 @@ export default function ManageExtraServices() {
                 value={categoryForm.name}
                 onChange={e => setCategoryForm({ ...categoryForm, name: e.target.value })}
                 placeholder="e.g. Food, Drinks, Snacks"
+                maxLength={50}
                 disabled={categoryLoading}
+                aria-invalid={Boolean(categoryErrors.name) || undefined}
                 className="ui-input-surface focus-visible:ring-primary/60"
               />
+              <FieldError message={categoryErrors.name} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-foreground">Description</label>
@@ -885,9 +906,11 @@ export default function ManageExtraServices() {
                 value={categoryForm.description}
                 onChange={e => setCategoryForm({ ...categoryForm, description: e.target.value })}
                 placeholder="Optional description"
+                maxLength={200}
                 disabled={categoryLoading}
                 className="ui-input-surface focus-visible:ring-primary/60"
               />
+              <FieldError message={categoryErrors.description} />
             </div>
           </div>
           <DialogFooter className="gap-2">
@@ -896,7 +919,7 @@ export default function ManageExtraServices() {
             </button>
             <button
               onClick={createCategory}
-              disabled={categoryLoading || !categoryForm.name.trim()}
+              disabled={categoryLoading || categoryInvalid}
               className={`${primaryButtonClass} flex-1`}
             >
               {categoryLoading ? <><Loader2 className="icon-md animate-spin" /> Creating…</> : 'Create category'}
@@ -927,9 +950,12 @@ export default function ManageExtraServices() {
                 value={menuForm.name}
                 onChange={e => setMenuForm({ ...menuForm, name: e.target.value })}
                 placeholder="e.g. Burger, Coffee"
+                maxLength={80}
                 disabled={menuLoading}
+                aria-invalid={Boolean(menuErrors.name) || undefined}
                 className="ui-input-surface focus-visible:ring-primary/60"
               />
+              <FieldError message={menuErrors.name} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-foreground">Description</label>
@@ -939,8 +965,10 @@ export default function ManageExtraServices() {
                 placeholder="Optional description"
                 disabled={menuLoading}
                 rows={3}
+                maxLength={500}
                 className="ui-input-surface resize-none focus-visible:ring-primary/60"
               />
+              <FieldError message={menuErrors.description} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-foreground">Price (₹) *</label>
@@ -952,11 +980,14 @@ export default function ManageExtraServices() {
                   onChange={e => setMenuForm({ ...menuForm, price: e.target.value })}
                   placeholder="0"
                   min="0"
+                  max="100000"
                   step="0.01"
                   disabled={menuLoading}
+                  aria-invalid={Boolean(menuErrors.price) || undefined}
                   className="ui-input-surface pl-9 focus-visible:ring-primary/60"
                 />
               </div>
+              <FieldError message={menuErrors.price} />
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="space-y-1.5">
@@ -969,8 +1000,10 @@ export default function ManageExtraServices() {
                   min="0"
                   step="1"
                   disabled={menuLoading}
+                  aria-invalid={Boolean(menuErrors.stock_quantity) || undefined}
                   className="ui-input-surface focus-visible:ring-primary/60"
                 />
+                <FieldError message={menuErrors.stock_quantity} />
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-foreground">Unit</label>
@@ -993,8 +1026,10 @@ export default function ManageExtraServices() {
                   min="0"
                   step="1"
                   disabled={menuLoading}
+                  aria-invalid={Boolean(menuErrors.low_stock_threshold) || undefined}
                   className="ui-input-surface focus-visible:ring-primary/60"
                 />
+                <FieldError message={menuErrors.low_stock_threshold} />
               </div>
             </div>
             <div className="space-y-1.5">
@@ -1034,7 +1069,7 @@ export default function ManageExtraServices() {
             </button>
             <button
               onClick={editingItem ? updateMenuItem : createMenuItem}
-              disabled={menuLoading || !menuForm.name.trim() || !menuForm.price.trim()}
+              disabled={menuLoading || menuInvalid}
               className={`${primaryButtonClass} flex-1`}
             >
               {menuLoading

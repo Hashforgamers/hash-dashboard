@@ -46,6 +46,8 @@ import { buildHardwarePayloadByProfile, fillMissingFormData } from "./add-consol
 import { DynamicHardwareFields } from "./add-console/hardware-fields";
 import { applyAttributesToAdditionalDetails } from "./add-console/payload";
 import type { ConsoleDynamicAttributes } from "./add-console/types";
+import { FieldError } from "@/components/ui/field-error";
+import { amountError, lengthError, rangeError } from "@/lib/validation";
 
 
 export function AddConsoleForm({ consoleType }: AddConsoleFormProps) {
@@ -367,8 +369,21 @@ export function AddConsoleForm({ consoleType }: AddConsoleFormProps) {
   };
 
 
+  // Inline checks; Add Console stays disabled while any is set.
+  const consoleErrors = {
+    name: formdata.consoleDetails.ModelNumber?.trim()
+      ? (/^[\p{L}\p{N}][\p{L}\p{N} _.#-]{0,39}$/u.test(formdata.consoleDetails.ModelNumber.trim()) ? null : "Use up to 40 letters, digits, spaces, _ . # or -")
+      : null,
+    description: lengthError(formdata.consoleDetails.Description, { label: "Description", max: 500 }),
+    price: String(formdata.priceAndCost.price ?? "").trim() ? amountError(formdata.priceAndCost.price, { label: "Purchase price", max: 10000000 }) : null,
+    rental: String(formdata.priceAndCost.Rentalprice ?? "").trim() ? amountError(formdata.priceAndCost.Rentalprice, { label: "Rental price", max: 100000 }) : null,
+    nextMaintenance: rangeError(formdata.maintenanceStatus.LastMaintenance, formdata.maintenanceStatus.NextScheduledMaintenance, { label: "Next maintenance", allowEqual: true }),
+  };
+  const firstConsoleError = Object.values(consoleErrors).find(Boolean) || null;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (firstConsoleError) { toast.error(firstConsoleError); return; }
     handelfetch();
   };
 
@@ -468,6 +483,8 @@ export function AddConsoleForm({ consoleType }: AddConsoleFormProps) {
                 <Input
                   id="modelNumber"
                   placeholder="Enter console name (e.g. HASH_1, PS5_2)"
+                  maxLength={40}
+                  aria-invalid={Boolean(consoleErrors.name) || undefined}
                   value={formdata.consoleDetails.ModelNumber}
                   onChange={(e) => {
                     setformdata((prev) => ({
@@ -480,6 +497,7 @@ export function AddConsoleForm({ consoleType }: AddConsoleFormProps) {
                   }}
                   required
                 />
+                <FieldError message={consoleErrors.name} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="serialNumber">
@@ -668,6 +686,7 @@ export function AddConsoleForm({ consoleType }: AddConsoleFormProps) {
                 <Input
                   id="nextMaintenance"
                   type="date"
+                  aria-invalid={Boolean(consoleErrors.nextMaintenance) || undefined}
                   value={formdata.maintenanceStatus.NextScheduledMaintenance}
                   onChange={(e) =>
                     setformdata((prev) => ({
@@ -680,6 +699,7 @@ export function AddConsoleForm({ consoleType }: AddConsoleFormProps) {
                   }
                   required
                 />
+                <FieldError message={consoleErrors.nextMaintenance} />
               </div>
             </div>
           </CardContent>
@@ -704,6 +724,9 @@ export function AddConsoleForm({ consoleType }: AddConsoleFormProps) {
                   id="price"
                   type="number"
                   placeholder="Enter purchase price"
+                  min={0}
+                  step="0.01"
+                  aria-invalid={Boolean(consoleErrors.price) || undefined}
                   value={formdata.priceAndCost.price}
                   onChange={(e) =>
                     setformdata((prev) => ({
@@ -716,6 +739,7 @@ export function AddConsoleForm({ consoleType }: AddConsoleFormProps) {
                   }
                   required
                 />
+                <FieldError message={consoleErrors.price} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="rentalPrice">
@@ -725,6 +749,9 @@ export function AddConsoleForm({ consoleType }: AddConsoleFormProps) {
                   id="rentalPrice"
                   type="number"
                   placeholder="Enter rental price"
+                  min={0}
+                  step="0.01"
+                  aria-invalid={Boolean(consoleErrors.rental) || undefined}
                   value={formdata.priceAndCost.Rentalprice}
                   onChange={(e) =>
                     setformdata((prev) => ({
@@ -737,6 +764,7 @@ export function AddConsoleForm({ consoleType }: AddConsoleFormProps) {
                   }
                   required
                 />
+                <FieldError message={consoleErrors.rental} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="warrantyPeriod">
@@ -794,7 +822,7 @@ export function AddConsoleForm({ consoleType }: AddConsoleFormProps) {
             type="submit"
             size="lg"
             className="ui-action-primary px-12 py-4 text-lg font-semibold shadow-lg transition-all duration-200 hover:scale-[1.02] hover:shadow-xl"
-            disabled={loading}
+            disabled={loading || Boolean(firstConsoleError)}
           >
             {loading ? (
               <>

@@ -16,6 +16,8 @@ import { createEvent, uploadEventBanner, deleteEventBanner, EventStatus, Tournam
 import { localDateTime, suggestedSchedule, quickTournamentStart, playerCapacity } from '@/lib/tournament-setup';
 import { DashboardLayout } from '@/app/(layout)/dashboard-layout';
 import { useDashboardData } from '@/app/context/DashboardDataContext';
+import { FieldError } from '@/components/ui/field-error';
+import { amountError, nameError, rangeError } from '@/lib/validation';
 
  // TODO: replace with auth context
 
@@ -355,7 +357,18 @@ export default function CreateTournamentPage() {
   };
 
   // ── Validation + Submit ───────────────────────────
+  // Inline errors under the fields; the Create button stays disabled while any is set.
+  const fieldErrors = {
+    title: form.title.trim() ? nameError(form.title, { label: 'Tournament name', min: 3, max: 100 }) : null,
+    endDate: rangeError(startDate, endDate, { label: 'End' }),
+    deadline: deadline && startDate && deadline >= startDate ? 'Registration must close before the start' : null,
+    registration_fee: String(form.registration_fee ?? '').trim() ? amountError(form.registration_fee, { label: 'Entry fee', max: 100000 }) : null,
+    prize_pool: String(form.prize_pool ?? '').trim() ? amountError(form.prize_pool, { label: 'Prize pool', max: 10000000 }) : null,
+  };
+  const firstFieldError = Object.values(fieldErrors).find(Boolean) || null;
+
   const handleSubmit = async () => {
+    if (firstFieldError)                 return setError(firstFieldError);
     if (!token)                          return setError('Session not ready. Please wait a moment.');
     if (!form.title.trim())              return setError('Tournament name is required.');
     if (!startDate)                      return setError('Start date is required.');
@@ -492,8 +505,11 @@ export default function CreateTournamentPage() {
                   className={inputClass}
                   placeholder="e.g., Hash GTA Cup"
                   value={form.title}
+                  maxLength={100}
+                  aria-invalid={Boolean(fieldErrors.title) || undefined}
                   onChange={(e) => set('title', e.target.value)}
                 />
+                <FieldError message={fieldErrors.title} className="mt-1" />
               </div>
               <div>
                 <label className={labelClass}>Description</label>
@@ -570,11 +586,15 @@ export default function CreateTournamentPage() {
               </label>
               <label className={labelClass}>Ends *
                 <input type="datetime-local" className={`${inputClass} mt-1`} min={localDateTime(startDate)} value={localDateTime(endDate)}
+                  aria-invalid={Boolean(fieldErrors.endDate) || undefined}
                   onChange={(e) => { endEdited.current = true; setEndDate(e.target.value ? new Date(e.target.value) : null); }} />
+                <FieldError message={fieldErrors.endDate} className="mt-1" />
               </label>
               <label className={`${labelClass} sm:col-span-2`}>Registration closes
                 <input type="datetime-local" className={`${inputClass} mt-1`} max={localDateTime(startDate)} value={localDateTime(deadline)}
+                  aria-invalid={Boolean(fieldErrors.deadline) || undefined}
                   onChange={(e) => { deadlineEdited.current = true; setDeadline(e.target.value ? new Date(e.target.value) : null); }} />
+                <FieldError message={fieldErrors.deadline} className="mt-1" />
               </label>
             </div>
             <p className="mt-2 text-xs text-muted-foreground">Auto: 5-hour event, registration closes 1 hour before. Times are editable ({timezone}).</p>
@@ -766,8 +786,10 @@ export default function CreateTournamentPage() {
                   step="0.01"
                   placeholder="e.g., 500"
                   value={form.registration_fee}
+                  aria-invalid={Boolean(fieldErrors.registration_fee) || undefined}
                   onChange={(e) => set('registration_fee', e.target.value)}
                 />
+                <FieldError message={fieldErrors.registration_fee} className="mt-1" />
               </div>
               <div>
                 <label className={labelClass}>
@@ -779,8 +801,10 @@ export default function CreateTournamentPage() {
                   min={0}
                   placeholder="e.g., 5000"
                   value={form.prize_pool}
+                  aria-invalid={Boolean(fieldErrors.prize_pool) || undefined}
                   onChange={(e) => set('prize_pool', e.target.value)}
                 />
+                <FieldError message={fieldErrors.prize_pool} className="mt-1" />
               </div>
               <div className="md:col-span-2">
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -835,7 +859,7 @@ export default function CreateTournamentPage() {
             <button
               className={`${primaryButtonClass} min-w-[10rem] justify-center`}
               onClick={handleSubmit}
-              disabled={isLoading || tokenLoading || !token}
+              disabled={isLoading || tokenLoading || !token || Boolean(firstFieldError)}
             >
               {bannerUploading ? (
                 <>

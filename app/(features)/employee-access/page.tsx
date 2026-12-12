@@ -16,6 +16,8 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Copy, KeyRound, Mail, Phone, RefreshCw, Shield, Sparkles, UserCog, Users } from "lucide-react";
 import { toast } from "sonner";
+import { FieldError, invalidProps } from "@/components/ui/field-error";
+import { emailError, nameError, normalizeIndianMobile, phoneError, pinError, sanitizePhoneInput } from "@/lib/validation";
 
 const ROLE_ORDER: StaffRole[] = ["owner", "manager", "staff"];
 const STAFF_ACTION_LABELS: Record<"role" | "toggle" | "remove" | "pin" | "contact", string> = {
@@ -85,6 +87,15 @@ export default function EmployeeAccessPage() {
   const [pendingPermissionKey, setPendingPermissionKey] = useState<string | null>(null);
   const [pendingStaffAction, setPendingStaffAction] = useState<Record<string, "role" | "toggle" | "remove" | "pin" | "contact">>({});
   const hasContact = Boolean(phone.trim() || email.trim());
+  // Format errors show as soon as something is typed; empty required fields only keep Add disabled.
+  const nameErr = name.trim() ? nameError(name, { label: "Name" }) : null;
+  const phoneErr = phoneError(phone, { required: false });
+  const emailErr = emailError(email, { required: false });
+  const canCreate = Boolean(name.trim()) && hasContact && !nameErr && !phoneErr && !emailErr;
+  const contactPhoneErr = phoneError(contactPhone, { required: false });
+  const contactEmailErr = emailError(contactEmail, { required: false });
+  const canSaveContact = Boolean(contactPhone.trim() || contactEmail.trim()) && !contactPhoneErr && !contactEmailErr;
+  const newPinErr = newPin.length === 4 ? pinError(newPin) : null;
 
   const serviceSections = useMemo(() => {
     return {
@@ -97,7 +108,8 @@ export default function EmployeeAccessPage() {
   const handleCreate = async () => {
     setIsCreating(true);
     try {
-      const result = await createStaff({ name, role, phone, email });
+      if (!canCreate) return;
+      const result = await createStaff({ name: name.trim().replace(/\s+/g, " "), role, phone: phone.trim() ? normalizeIndianMobile(phone) || "" : "", email: email.trim().toLowerCase() });
       if (!result.ok) {
         toast.error(result.message);
         return;
@@ -178,8 +190,9 @@ export default function EmployeeAccessPage() {
   const handleChangePin = async (staffId: string, entered: string) => {
     if (!entered) return;
     const pin = entered.trim();
-    if (!/^\d{4}$/.test(pin)) {
-      toast.error("PIN must be 4 digits");
+    const pinProblem = pinError(pin);
+    if (pinProblem) {
+      toast.error(pinProblem);
       return;
     }
     const duplicateStaff = staffProfiles.find(
@@ -234,7 +247,11 @@ export default function EmployeeAccessPage() {
   const handleSaveContact = async (staffId: string) => {
     setPendingStaffAction((prev) => ({ ...prev, [staffId]: "contact" }));
     try {
-      const result = await updateStaffContact(staffId, { phone: contactPhone, email: contactEmail });
+      if (!canSaveContact) return;
+      const result = await updateStaffContact(staffId, {
+        phone: contactPhone.trim() ? normalizeIndianMobile(contactPhone) || "" : "",
+        email: contactEmail.trim().toLowerCase(),
+      });
       if (!result.ok) {
         toast.error(result.message);
         return;
@@ -347,9 +364,12 @@ export default function EmployeeAccessPage() {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. Akash"
+                    maxLength={60}
                     disabled={isCreating}
                     className="border-border bg-card"
+                    {...invalidProps(nameErr, "staff-name-error")}
                   />
+                  <FieldError id="staff-name-error" message={nameErr} />
                 </div>
                 <div className="space-y-1 md:col-span-3">
                   <Label htmlFor="staff-phone">Phone Number</Label>
@@ -359,11 +379,13 @@ export default function EmployeeAccessPage() {
                     inputMode="tel"
                     autoComplete="off"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
                     placeholder="e.g. 98765 43210"
                     disabled={isCreating}
                     className="border-border bg-card"
+                    {...invalidProps(phoneErr, "staff-phone-error")}
                   />
+                  <FieldError id="staff-phone-error" message={phoneErr} />
                 </div>
                 <div className="space-y-1 md:col-span-3">
                   <Label htmlFor="staff-email">Email</Label>
@@ -374,9 +396,12 @@ export default function EmployeeAccessPage() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="e.g. akash@gmail.com"
+                    maxLength={254}
                     disabled={isCreating}
                     className="border-border bg-card"
+                    {...invalidProps(emailErr, "staff-email-error")}
                   />
+                  <FieldError id="staff-email-error" message={emailErr} />
                 </div>
                 <div className="space-y-1 md:col-span-2">
                   <Label>Role</Label>
@@ -391,7 +416,7 @@ export default function EmployeeAccessPage() {
                   </Select>
                 </div>
                 <div className="flex items-end md:col-span-1">
-                  <Button className="w-full" onClick={() => handleCreate()} disabled={!name.trim() || !hasContact || isCreating}>
+                  <Button className="w-full" onClick={() => handleCreate()} disabled={!canCreate || isCreating}>
                     {isCreating ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> : <UserCog className="mr-2 h-4 w-4" />}
                     {isCreating ? "Adding…" : "Add"}
                   </Button>
@@ -620,7 +645,7 @@ export default function EmployeeAccessPage() {
         </Tabs>
       </div>
       <Dialog open={Boolean(editingPin)} onOpenChange={open=>{if(!open){setEditingPin(null);setNewPin('');}}}>
-        <DialogContent className="sm:max-w-sm"><DialogHeader><DialogTitle>Change staff PIN</DialogTitle></DialogHeader><p className="text-sm text-muted-foreground">Choose a unique 4-digit PIN for this staff member.</p><PrivatePin value={newPin} onChange={setNewPin}/><div className="flex justify-end gap-2"><Button variant="outline" onClick={()=>{setEditingPin(null);setNewPin('');}}>Cancel</Button><Button disabled={newPin.length!==4||Boolean(editingPin&&pendingStaffAction[editingPin])} onClick={()=>{if(editingPin)void handleChangePin(editingPin,newPin);}}>Save PIN</Button></div></DialogContent>
+        <DialogContent className="sm:max-w-sm"><DialogHeader><DialogTitle>Change staff PIN</DialogTitle></DialogHeader><p className="text-sm text-muted-foreground">Choose a unique 4-digit PIN for this staff member.</p><PrivatePin value={newPin} onChange={setNewPin}/><FieldError message={newPinErr}/><div className="flex justify-end gap-2"><Button variant="outline" onClick={()=>{setEditingPin(null);setNewPin('');}}>Cancel</Button><Button disabled={newPin.length!==4||Boolean(newPinErr)||Boolean(editingPin&&pendingStaffAction[editingPin])} onClick={()=>{if(editingPin)void handleChangePin(editingPin,newPin);}}>Save PIN</Button></div></DialogContent>
       </Dialog>
       <Dialog open={Boolean(editingContact)} onOpenChange={(open) => { if (!open) closeContactEditor(); }}>
         <DialogContent className="sm:max-w-sm">
@@ -633,17 +658,19 @@ export default function EmployeeAccessPage() {
           <div className="space-y-3">
             <div className="space-y-1">
               <Label htmlFor="contact-phone">Phone Number</Label>
-              <Input id="contact-phone" type="tel" inputMode="tel" value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} placeholder="e.g. 98765 43210" className="border-border bg-card" />
+              <Input id="contact-phone" type="tel" inputMode="tel" value={contactPhone} onChange={(e) => setContactPhone(sanitizePhoneInput(e.target.value))} placeholder="e.g. 98765 43210" className="border-border bg-card" {...invalidProps(contactPhoneErr, "contact-phone-error")} />
+              <FieldError id="contact-phone-error" message={contactPhoneErr} />
             </div>
             <div className="space-y-1">
               <Label htmlFor="contact-email">Email</Label>
-              <Input id="contact-email" type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} placeholder="e.g. akash@gmail.com" className="border-border bg-card" />
+              <Input id="contact-email" type="email" maxLength={254} value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} placeholder="e.g. akash@gmail.com" className="border-border bg-card" {...invalidProps(contactEmailErr, "contact-email-error")} />
+              <FieldError id="contact-email-error" message={contactEmailErr} />
             </div>
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={closeContactEditor}>Cancel</Button>
             <Button
-              disabled={!(contactPhone.trim() || contactEmail.trim()) || Boolean(editingContact && pendingStaffAction[editingContact])}
+              disabled={!canSaveContact || Boolean(editingContact && pendingStaffAction[editingContact])}
               onClick={() => { if (editingContact) void handleSaveContact(editingContact); }}
             >
               Save contact
