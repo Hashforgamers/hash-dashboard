@@ -14,6 +14,7 @@ import { InsightCard } from "@/app/components/smart-insights";
 import { GrowthCoach } from "@/app/components/analytics/growth-coach";
 import { CHART_COLORS, Legend, MeterList, OccupancyHeatmap, SalesChart, SimpleBars } from "@/app/components/analytics/analytics-charts";
 import { ANALYTICS_PERIODS, getOwnerAnalytics, inr, OwnerAnalytics } from "@/lib/analytics-api";
+import { SMART_ACTION_EVENT } from "@/lib/smart-actions";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -151,6 +152,13 @@ function AnalyticsContent() {
     load();
   }, [load]);
 
+  useEffect(() => {
+    // A new offer or pass changes the advice: reload past the 5-minute cache.
+    const onCreated = () => load(true);
+    window.addEventListener(SMART_ACTION_EVENT, onCreated);
+    return () => window.removeEventListener(SMART_ACTION_EVENT, onCreated);
+  }, [load]);
+
   const k = data?.kpis;
   const periodLabel = `last ${days} days`;
   const quietHours = useMemo(() => (data?.by_hour || []).filter((h) => h.open), [data]);
@@ -231,7 +239,7 @@ function AnalyticsContent() {
               </div>
 
               {data.insights.length > 0 && (
-                <Panel title="What stands out" hint="Worked out from your own data. Tap one to act on it.">
+                <Panel title="What stands out" hint="Worked out from your own data. Create the offer or pass right here in one click.">
                   <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
                     {data.insights.slice(0, 6).map((i) => (
                       <InsightCard key={i.title} insight={i} />

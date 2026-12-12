@@ -19,6 +19,7 @@ import {
   Users,
 } from "lucide-react";
 import { BOOKING_URL, DASHBOARD_URL } from "@/src/config/env";
+import { SMART_ACTION_EVENT } from "@/lib/smart-actions";
 import { Card, CardHeader, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useModuleCache } from "@/app/hooks/useModuleCache";
@@ -580,6 +581,16 @@ export default function ConsolePricing() {
       setIsLoadingSquadPricing(false);
     }
   };
+
+  // Offers/passes created from a Smart tip on this page show up straight away.
+  const fetchOffersRef = useRef<() => unknown>(() => undefined);
+  useEffect(() => {
+    const onCreated = (e: Event) => {
+      if ((e as CustomEvent<{ type: string }>).detail?.type === "offer") fetchOffersRef.current();
+    };
+    window.addEventListener(SMART_ACTION_EVENT, onCreated);
+    return () => window.removeEventListener(SMART_ACTION_EVENT, onCreated);
+  }, []);
 
   const fetchOffers = async () => {
     if (!vendorId) return;
@@ -1246,6 +1257,7 @@ export default function ConsolePricing() {
     );
   };
 
+  fetchOffersRef.current = fetchOffers;
   return (
     <div className="console-pricing-page dashboard-module dashboard-typography relative flex h-full min-h-0 flex-col gap-3 overflow-y-auto overflow-x-hidden px-1 pb-2 sm:px-2">
       {feedback}

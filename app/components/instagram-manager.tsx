@@ -7,6 +7,7 @@ import {
   LogOut, MessageCircle, MessagesSquare, MoreHorizontal, Play, RefreshCw, Send, Trash2, Users, X,
 } from "lucide-react";
 import { PageHeader } from "@/app/components/page-header";
+import { SmartInsights } from "@/app/components/smart-insights";
 import { confirmDialog } from "@/app/components/confirm-dialog";
 import { useAccess } from "@/app/context/AccessContext";
 import { Button } from "@/components/ui/button";
@@ -804,6 +805,7 @@ export function InstagramManager() {
   return (
     <>
       <PageHeader title="Instagram" description="Your cafe's Instagram: followers, posts, comments and DMs." actions={actions} tabs={tabs} />
+      <SmartInsights page="instagram" className="mb-3" />
       <div className="feature-page-content feature-page-content-scroll gaming-panel space-y-4 p-4">
         {!allowed ? (
           <Banner tone="warn">Ask the cafe owner for Settings access to manage Instagram.</Banner>

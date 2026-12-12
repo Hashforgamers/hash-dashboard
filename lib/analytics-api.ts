@@ -1,4 +1,5 @@
 import { cafeCall } from "@/lib/cafe-api";
+import type { SmartAction } from "@/lib/smart-actions";
 
 export type InsightTone = "good" | "warn" | "tip" | "info";
 
@@ -10,6 +11,8 @@ export interface Insight {
   href: string | null;
   owner_only: boolean;
   priority: number;
+  /** A ready-to-create offer or pass; null when the hint is advice only. */
+  action?: SmartAction | null;
 }
 
 export interface GrowthPlay {
@@ -21,6 +24,7 @@ export interface GrowthPlay {
   cta: { label: string; href: string };
   impact: string | null;
   score: number;
+  action?: SmartAction | null;
 }
 
 export interface AnalyticsKpis {
@@ -79,11 +83,13 @@ export interface OwnerAnalytics {
     lapsed_total: number;
     repeat_rate: number | null;
     repeat_cohort: number;
+    regular_monthly_spend?: number | null;
   };
   fnb: { revenue: number; attach_rate: number | null; top_items: { name: string; revenue: number; qty: number }[] };
   payment_mix: { method: string; amount: number }[];
   reviews: { total: number; average: number; recent: number } | null;
   setup: { active_passes: number | null; active_offers: number | null };
+  price_list?: { id: number; name: string; price: number }[];
   insights: Insight[];
   plays: GrowthPlay[];
 }
