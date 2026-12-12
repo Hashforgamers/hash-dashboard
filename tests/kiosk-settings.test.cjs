@@ -43,15 +43,11 @@ test('change count and health counts',()=>{
  assert.deepEqual(k.healthCounts([pc(),pc({linked:false}),pc({reported_at:null,summary:null})],1),{ok:1,warn:1,bad:1,attention:2})
  assert.equal(k.launcherMonogram('steam').text,'S')
 })
-test('report view in plain words',()=>{
- const v=k.reportView({app_version:'1.2.22',kiosk_state:'idle',settings_version:3,games:{cached_count:14,last_launch_ms:2100},
-  launchers:[{key:'steam',installed:true,running:true},{key:'epic',installed:false}],network:{socket_connected:true},
-  problems:[{severity:'warn',message:'Epic Games is allowed but not installed'},{code:'x',severity:'error'}]},4)
- assert.equal(v.overview[0].value,'Waiting for a gamer')
- assert.equal(v.overview[2].value,'Old (v3 of v4)')
- assert.equal(v.games[0].value,'14');assert.equal(v.games[2].value,'2.1 s')
- assert.deepEqual(v.launchers.map(l=>l.label),['Steam','Epic Games'])
- assert.deepEqual(v.problems,[{severity:'warn',text:'Epic Games is allowed but not installed'},{severity:'bad',text:'x'}])
- assert.equal(k.reportView(null,1).launchers.length,0)
- assert.equal(k.reportAnswered({request_id:'a'},'a'),true);assert.equal(k.reportAnswered(undefined,'a'),false)
+test('a refresh is answered only by a report made after asking',()=>{
+ const asked=Date.parse('2026-12-12T10:00:00Z')
+ assert.equal(k.reportArrived('2026-12-12T10:00:05Z',asked),true)
+ assert.equal(k.reportArrived('2026-12-12T10:00:05',asked),true)
+ assert.equal(k.reportArrived('2026-12-12T09:50:00Z',asked),false)
+ assert.equal(k.reportArrived(null,asked),false)
+ assert.equal(k.seconds(2100),'2.1 s');assert.equal(k.seconds(null),'–')
 })
