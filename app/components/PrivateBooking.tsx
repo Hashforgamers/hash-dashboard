@@ -2,7 +2,8 @@
 
 'use client';
 
-import { buttonVariants } from "@/components/ui/button";
+import { normalizePhone, phoneError } from "@/lib/phone"
+import { buttonVariants } from "@/components/ui/button-variants";
 import { toast } from "sonner";
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -231,6 +232,7 @@ const PrivateBookingForm: React.FC<PrivateBookingFormProps> = ({ onBack }) => {
     if (!customerInfo.email.trim()) newErrors.email = 'Email is required';
     else if (!/\S+@\S+\.\S+/.test(customerInfo.email)) newErrors.email = 'Email is invalid';
     if (!customerInfo.phone.trim()) newErrors.phone = 'Phone number is required';
+    else if (phoneError(customerInfo.phone)) newErrors.phone = phoneError(customerInfo.phone);
     if (!selectedGame) newErrors.game = 'Please select a game type';
     if (!bookingDate) newErrors.date = 'Booking date is required';
     if (!startTime || !endTime) newErrors.time = 'Start and end time are required';
@@ -257,7 +259,7 @@ const PrivateBookingForm: React.FC<PrivateBookingFormProps> = ({ onBack }) => {
         },
         body: JSON.stringify({
           vendor_id: vendorId,
-          user_info: customerInfo,
+          user_info: { ...customerInfo, phone: normalizePhone(customerInfo.phone) || customerInfo.phone.trim() },
           game_id: selectedGame.id,
           booking_date: bookingDate,
           start_time: startTime,

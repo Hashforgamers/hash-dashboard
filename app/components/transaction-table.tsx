@@ -2,6 +2,8 @@
 import HistoryImport from "./history-import";
 import { GamerName } from "./gamer-profile-host";
 import CafeAuditPanel from "./cafe-audit-panel";
+import ShiftReport from "./shift/shift-report";
+import { cafeCall, type Shift } from "@/lib/cafe-api";
 import {Button} from "@/components/ui/button";
 import { httpJson } from "@/lib/http-client";
 import { useMemo, useState, useEffect } from "react";
@@ -23,11 +25,17 @@ import { Badge } from "@/components/ui/badge";
 import { jwtDecode } from "jwt-decode";
 import React from "react";
 import { DASHBOARD_URL} from "@/src/config/env";
-import HashLoader from "./ui/HashLoader";
+import { SectionSkeleton } from "@/components/ui/section-skeleton";
 import { MobileCompactCard } from "@/components/ui/mobile-compact-card";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { readStringParam, updateSearchParams } from "@/lib/deeplink";
 import { useSocket } from "@/app/context/SocketContext";
+import { useDashboardData } from "@/app/context/DashboardDataContext";
+import { ApiError } from "@/lib/http-client";
+import { useApiClient } from "@/app/hooks/useApiClient";
+import { SettlementSummaryPanel, fetchSettlementSummary } from "./settlement-summary-panel";
+import { buildSettlementWorkbook, settlementReportFileName } from "@/lib/settlement-report";
+import { settlementFields } from "@/lib/settlement-rules";
 
 // Socket events after which the money on this page may have changed.
 const MONEY_EVENTS = ["booking_payment_update", "booking_updated", "booking", "session.updated",
@@ -37,6 +45,12 @@ interface Transaction {
   id: number | string;
   source?: "cafe_wallet";
   label?: string;
+  walletKind?: string;
+  channel?: string;
+  paymentMethod?: string;
+  paymentMethodLabel?: string;
+  collectedBy?: string;
+  hashOwesCafe?: number;
   bookingId?: number | null;
   userName: string;
   userId: number;
@@ -53,6 +67,8 @@ interface Transaction {
   slotTime: string;
   sourceChannel?: string;
   staffName?: string;
+  shiftStaff?: string | null;
+  shiftId?: string | null;
   baseAmount?: number;
   mealsAmount?: number;
   controllerAmount?: number;
@@ -63,6 +79,23 @@ interface Transaction {
   sgstAmount?: number;
   igstAmount?: number;
   totalWithTax?: number;
+}
+
+const MOBILE_PAGE_SIZE = 50;
+const LIVE_RELOAD_GAP_MS = 10_000;
+
+function describeLoadError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return "Your session has expired. Sign in again to see transactions.";
+    if (error.status === 403) return error.message && error.message !== "Forbidden"
+      ? error.message
+      : "Your role or plan does not include transactions.";
+    if (error.status === 400) return error.message;
+  }
+  const message = error instanceof Error ? error.message : "";
+  if (/timeout/i.test(message)) return "The report is taking too long. Try a shorter date range or retry.";
+  if (typeof navigator !== "undefined" && !navigator.onLine) return "You are offline. Transactions will load when you are back online.";
+  return "Could not load transactions. Please retry.";
 }
 
 interface VendorTaxProfile {
@@ -80,12 +113,15 @@ type ColumnKey =
   | "amount"
   | "appFeeAmount"
   | "netAmount"
+  | "collectedBy"
+  | "hashOwesCafe"
   | "modeOfPayment"
   | "paymentUseCase"
   | "bookingType"
   | "settlementStatus"
   | "sourceChannel"
   | "staffName"
+  | "shiftStaff"
   | "breakup"
   | "gst"
   | "totalWithTax";
@@ -98,6 +134,8 @@ const transactionColumns: Array<{ key: ColumnKey; label: string }> = [
   { key: "amount", label: "Amount" },
   { key: "appFeeAmount", label: "App Fee" },
   { key: "netAmount", label: "Net Amount" },
+  { key: "collectedBy", label: "Collected By" },
+  { key: "hashOwesCafe", label: "Hash Owes You" },
   { key: "breakup", label: "Breakup" },
   { key: "gst", label: "GST" },
   { key: "totalWithTax", label: "Total (incl. GST)" },
@@ -107,6 +145,7 @@ const transactionColumns: Array<{ key: ColumnKey; label: string }> = [
   { key: "settlementStatus", label: "Settlement Status" },
   { key: "sourceChannel", label: "Source" },
   { key: "staffName", label: "Staff" },
+  { key: "shiftStaff", label: "Shift" },
 ];
 
 function getToken() {
@@ -155,13 +194,22 @@ export function TransactionTable() {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
   };
 
-  const [reportView,setReportView]=useState<'bookings'|'ledger'>('bookings');
+  const [reportView,setReportView]=useState<'bookings'|'settlement'|'ledger'|'shifts'>('bookings');
+  const api = useApiClient();
+  const [downloading, setDownloading] = useState(false);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [boolTrans, setBoolTrans] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [token, setToken] = useState<string | null>(null);
   const { socket } = useSocket();
-  const [vendorId, setVendorId] = useState<number | null>(null);
+  // The cafe picked in the cafe switcher, like every other page; the token's
+  // own cafe only when nothing is picked.
+  const { vendorId: selectedVendorId } = useDashboardData();
+  const [tokenVendorId, setVendorId] = useState<number | null>(null);
+  const vendorId = selectedVendorId ?? tokenVendorId;
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [mobileLimit, setMobileLimit] = useState(MOBILE_PAGE_SIZE);
   const [fromDate, setFromDate] = useState<string>(getMonthStartISODate());
   const [toDate, setToDate] = useState<string>(getTodayISODate());
   const [appliedFromDate, setAppliedFromDate] = useState<string>(getMonthStartISODate());
@@ -183,12 +231,15 @@ export function TransactionTable() {
     amount: true,
     appFeeAmount: true,
     netAmount: true,
+    collectedBy: true,
+    hashOwesCafe: true,
     modeOfPayment: true,
     paymentUseCase: true,
     bookingType: true,
     settlementStatus: true,
     sourceChannel: true,
     staffName: true,
+    shiftStaff: true,
     breakup: true,
     gst: true,
     totalWithTax: true,
@@ -319,27 +370,35 @@ export function TransactionTable() {
 
     const controller = new AbortController();
     let inFlight = false;
+    let lastLoadAt = 0;
     const loadData = async (initial = false) => {
       if (inFlight || controller.signal.aborted || (!initial && document.hidden)) return;
       inFlight = true;
-      if (initial) setBoolTrans(true);
+      if (initial) {
+        setBoolTrans(true);
+        setTransactions([]);
+        setMobileLimit(MOBILE_PAGE_SIZE);
+        setLoadError(null);
+      }
+      lastLoadAt = Date.now();
 
       try {
         const data = await httpJson<Transaction[]>(apiUrl, {
           headers: { Authorization: `Bearer ${token}` },
           signal: controller.signal,
-          timeoutMs: 12000,
+          // A long range for a busy cafe can take a while on a cold server;
+          // 12s used to give up and leave the page at ₹0 with no message.
+          timeoutMs: 30000,
           retries: 1,
         });
         if (controller.signal.aborted) return;
-        const sorted = [...(data || [])].sort((a, b) => {
-          const aDate = new Date(`${a.slotDate} ${a.slotTime}`).getTime();
-          const bDate = new Date(`${b.slotDate} ${b.slotTime}`).getTime();
-          return bDate - aDate;
-        });
-        setTransactions(sorted);
+        // The server already sends newest first (IST date, then time).
+        setTransactions(Array.isArray(data) ? data : []);
+        setLoadError(null);
       } catch (error) {
+        if (controller.signal.aborted) return;
         console.error("Error fetching transactions:", error);
+        setLoadError(describeLoadError(error));
       } finally {
         inFlight = false;
         if (!controller.signal.aborted) setBoolTrans(false);
@@ -351,9 +410,11 @@ export function TransactionTable() {
     window.addEventListener("desk-transactions-imported", reloadImported);
     // Refresh soon after any payment or session change instead of waiting for the poll.
     let liveTimer: ReturnType<typeof setTimeout> | undefined;
+    // Busy cafes send many of these a minute; reload at most every 10s.
     const reloadLive = () => {
       clearTimeout(liveTimer);
-      liveTimer = setTimeout(() => void loadData(), 800);
+      const wait = Math.max(800, LIVE_RELOAD_GAP_MS - (Date.now() - lastLoadAt));
+      liveTimer = setTimeout(() => void loadData(), wait);
     };
     MONEY_EVENTS.forEach((event) => socket?.on(event, reloadLive));
 
@@ -368,7 +429,7 @@ export function TransactionTable() {
       controller.abort();
       clearInterval(pollingInterval);
     };
-  }, [vendorId, token, appliedFromDate, appliedToDate, socket]);
+  }, [vendorId, token, appliedFromDate, appliedToDate, socket, reloadKey]);
 
   useEffect(() => {
     if (!deepLinkReady) return;
@@ -430,45 +491,6 @@ export function TransactionTable() {
     return taxable + getTransactionTax(t);
   };
 
-  const getTransactionCellText = (transaction: Transaction, key: ColumnKey): string => {
-    switch (key) {
-      case "bookingId":
-        return String(transaction.bookingId ?? "-");
-      case "slotDate":
-        return transaction.slotDate || "-";
-      case "slotTime":
-        return transaction.slotTime || "-";
-      case "userName":
-        return transaction.userName || "-";
-      case "amount":
-        return Number(transaction.amount || 0).toFixed(2);
-      case "appFeeAmount":
-        return Number(transaction.appFeeAmount || 0).toFixed(2);
-      case "netAmount":
-        return Number(transaction.netAmount ?? (transaction.amount - (transaction.appFeeAmount || 0))).toFixed(2);
-      case "modeOfPayment":
-        return transaction.modeOfPayment || "-";
-      case "paymentUseCase":
-        return transaction.paymentUseCase || "-";
-      case "bookingType":
-        return transaction.bookingType || "-";
-      case "settlementStatus":
-        return transaction.settlementStatus || "-";
-      case "sourceChannel":
-        return transaction.sourceChannel || "-";
-      case "staffName":
-        return transaction.staffName || "-";
-      case "breakup":
-        return `Base:${(transaction.baseAmount || 0).toFixed(2)} Meals:${(transaction.mealsAmount || 0).toFixed(2)} Ctrl:${(transaction.controllerAmount || 0).toFixed(2)} Waive:${(transaction.waiveOffAmount || 0).toFixed(2)}`;
-      case "gst":
-        return `${(transaction.gstRate || 0).toFixed(2)}% | C:${(transaction.cgstAmount || 0).toFixed(2)} S:${(transaction.sgstAmount || 0).toFixed(2)} I:${(transaction.igstAmount || 0).toFixed(2)}`;
-      case "totalWithTax":
-        return getTransactionTotalWithTax(transaction).toFixed(2);
-      default:
-        return "-";
-    }
-  };
-
   const metrics = useMemo(() => {
     if (!filteredTransactions.length) {
       return {
@@ -482,15 +504,20 @@ export function TransactionTable() {
       };
     }
 
+    // Gross is what gamers actually paid. It used to add an estimated GST on
+    // top of every amount and count cafe wallet top-ups as sales, so money a
+    // gamer prepaid was counted again when they spent it.
+    const isPrepaidMovement = (t: Transaction) =>
+      t.source === "cafe_wallet" && ["wallet_topup", "wallet_refund"].includes(String(t.bookingType || ""));
     const total = filteredTransactions.reduce(
-      (sum, t) => sum + getTransactionTotalWithTax(t),
+      (sum, t) => sum + (isPrepaidMovement(t) ? 0 : Number(t.amount || 0)),
       0
     );
     const appFeeTotal = filteredTransactions.reduce(
       (sum, t) => sum + Number(t.appFeeAmount || 0),
       0
     );
-    const netTotal = Math.max(total - appFeeTotal, 0);
+    const netTotal = total - appFeeTotal;
     const uniqueUsers = new Set(filteredTransactions.map((t) => t.userName)).size;
     const pendingSettlements = filteredTransactions.filter(
       (t) => String(t.settlementStatus || "").toLowerCase() === "pending"
@@ -503,50 +530,42 @@ export function TransactionTable() {
     return { total, appFeeTotal, netTotal, uniqueUsers, pendingSettlements, cashTransactions, cashPct };
   }, [filteredTransactions, taxProfile]);
 
-  function downloadFilteredData() {
-    const companyName = "Hash For Gamers Pvt. Ltd.";
-    const gstNumber = taxProfile?.gstin ? `GSTIN: ${taxProfile.gstin}` : "GSTIN: N/A";
-    const reportTitle = "Transaction Report";
-    const reportDate = new Date().toLocaleDateString();
-    const selectedRange = `${appliedFromDate} to ${appliedToDate}`;
-
-    const selectedColumns = transactionColumns.filter((col) => visibleColumns[col.key]);
-    const headers = selectedColumns.map((col) => col.label);
-    const rows = filteredTransactions.map((transaction) =>
-      selectedColumns.map((col) => getTransactionCellText(transaction, col.key))
-    );
-
-    const subtotal = filteredTransactions.reduce(
-      (sum, t) => sum + Number(t.taxableAmount ?? t.amount ?? 0),
-      0
-    );
-    const gst = filteredTransactions.reduce((sum, t) => sum + getTransactionTax(t), 0);
-    const totalWithGst = filteredTransactions.reduce((sum, t) => sum + getTransactionTotalWithTax(t), 0);
-    const effectiveRate = subtotal > 0 ? ((gst / subtotal) * 100).toFixed(2) : "0.00";
-
-    const footer = [
-      [],
-      ["Subtotal", "", "", subtotal.toFixed(2)],
-      [`GST (${effectiveRate}%)`, "", "", gst.toFixed(2)],
-      ["Total (INR)", "", "", totalWithGst.toFixed(2)],
-      ["App Fee Total (INR)", "", "", metrics.appFeeTotal.toFixed(2)],
-      ["Net Total (INR)", "", "", metrics.netTotal.toFixed(2)],
-    ];
-
-    const csvContent = [
-      `"${companyName}"`,
-      `"${gstNumber}"`,
-      `"${reportTitle} - ${reportDate}"`,
-      `"Range: ${selectedRange}"`,
-      "",
-      headers.join(","),
-      ...rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")),
-      "",
-      ...footer.map((line) => line.join(",")),
-    ].join("\n");
-
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8" });
-    saveAs(blob, `transaction_report_${reportDate.replace(/\//g, "-")}.csv`);
+  async function downloadFilteredData() {
+    if (!vendorId || downloading) return;
+    setDownloading(true);
+    try {
+      const ExcelJS = (await import("exceljs")).default;
+      const [summary, shifts] = await Promise.all([
+        fetchSettlementSummary(api, vendorId, appliedFromDate, appliedToDate).catch(() => null),
+        // Cash-drawer shifts for the same range; the report still downloads if this fails.
+        cafeCall<Shift[]>(`/${vendorId}/shifts?from=${appliedFromDate}&to=${appliedToDate}`).catch(() => []),
+      ]);
+      let cafeName = `Cafe #${vendorId}`;
+      try {
+        const cafes = JSON.parse(localStorage.getItem("vendors") || "[]");
+        cafeName = cafes.find((c: any) => String(c.id) === String(vendorId))?.cafe_name || cafeName;
+      } catch {
+        // Keep the fallback name.
+      }
+      // The report always covers the whole date range so it matches the
+      // Settlement Report; search and filters only change the table on screen.
+      const workbook = await buildSettlementWorkbook(ExcelJS, transactions, summary, {
+        cafeName,
+        gstin: taxProfile?.gstin || null,
+        from: appliedFromDate,
+        to: appliedToDate,
+        shifts,
+      });
+      const buffer = await workbook.xlsx.writeBuffer();
+      saveAs(
+        new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+        settlementReportFileName(cafeName, appliedFromDate, appliedToDate),
+      );
+    } catch (error) {
+      console.error("Settlement report download failed:", error);
+    } finally {
+      setDownloading(false);
+    }
   }
 
   const [expandedDates, setExpandedDates] = useState<string[]>([]);
@@ -614,6 +633,24 @@ export function TransactionTable() {
             ₹{Number(transaction.netAmount ?? (transaction.amount - (transaction.appFeeAmount || 0))).toFixed(2)}
           </TableCell>
         );
+      case "collectedBy": {
+        const who = settlementFields(transaction).collectedBy;
+        return (
+          <TableCell className="px-4 py-3">
+            <Badge variant="outline" className={who === "hash" ? "border-sky-400/50 text-sky-600 dark:text-sky-300" : "border-zinc-300 text-zinc-700 dark:border-zinc-500/70 dark:text-zinc-300"}>
+              {who === "hash" ? "Hash" : "Cafe"}
+            </Badge>
+          </TableCell>
+        );
+      }
+      case "hashOwesCafe": {
+        const owed = transaction.source === "cafe_wallet" ? 0 : settlementFields(transaction).hashOwesCafe;
+        return (
+          <TableCell className={`px-4 py-3 text-right ${owed < 0 ? "text-rose-500" : "text-zinc-700 dark:text-zinc-300"}`}>
+            {owed < 0 ? "−" : ""}₹{Math.abs(owed).toFixed(2)}
+          </TableCell>
+        );
+      }
       case "modeOfPayment":
         return (
           <TableCell className="px-4 py-3">
@@ -661,6 +698,8 @@ export function TransactionTable() {
         return <TableCell className="px-4 py-3 text-muted-foreground">{transaction.sourceChannel || "-"}</TableCell>;
       case "staffName":
         return <TableCell className="px-4 py-3 text-muted-foreground">{transaction.staffName || "-"}</TableCell>;
+      case "shiftStaff":
+        return <TableCell className="px-4 py-3 text-muted-foreground">{transaction.shiftStaff ? `${transaction.shiftStaff}'s shift` : "No shift"}</TableCell>;
       case "breakup":
         return (
           <TableCell className="px-4 py-3 text-xs text-muted-foreground">
@@ -699,14 +738,25 @@ export function TransactionTable() {
   };
 
   if (boolTrans) {
-    return <HashLoader className="min-h-[500px]" />;
+    return <SectionSkeleton variant="table" rows={8} label="Loading transactions…" />;
   }
 
-  const reportTabs=<nav className="flex gap-2 border-b pb-2" aria-label="Transaction report views"><Button variant={reportView==='bookings'?'secondary':'ghost'} onClick={()=>setReportView('bookings')}>Booking transactions</Button><Button variant={reportView==='ledger'?'secondary':'ghost'} onClick={()=>setReportView('ledger')}>Money & wallet ledger</Button>{vendorId && <HistoryImport key={vendorId} vendor={vendorId} />}</nav>;
+  const reportTabs=<nav className="flex gap-2 border-b pb-2" aria-label="Transaction report views"><Button variant={reportView==='bookings'?'secondary':'ghost'} onClick={()=>setReportView('bookings')}>Booking transactions</Button><Button variant={reportView==='settlement'?'secondary':'ghost'} onClick={()=>setReportView('settlement')}>Settlement</Button><Button variant={reportView==='ledger'?'secondary':'ghost'} onClick={()=>setReportView('ledger')}>Money & wallet ledger</Button><Button variant={reportView==='shifts'?'secondary':'ghost'} onClick={()=>setReportView('shifts')}>Shifts & cash drawer</Button>{vendorId && <HistoryImport key={vendorId} vendor={vendorId} />}</nav>;
+  if(reportView==='settlement')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}<div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">Date-wise settlement for {appliedFromDate} to {appliedToDate}. Change the dates on Booking transactions.</p><Button variant="outline" onClick={()=>downloadFilteredData()} disabled={downloading}><Download className="h-4 w-4 mr-2" />{downloading?"Preparing...":"Download report"}</Button></div><SettlementSummaryPanel vendorId={vendorId} from={appliedFromDate} to={appliedToDate}/></div>;
+  if(reportView==='shifts')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}{vendorId&&<ShiftReport key={vendorId} vendorId={vendorId}/>}</div>;
   if(reportView==='ledger')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}{vendorId&&<CafeAuditPanel key={vendorId} vendorId={vendorId}/>}</div>;
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-col gap-3 overflow-hidden sm:gap-3">
       {reportTabs}
+      {loadError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300">
+          <span>
+            {loadError}
+            {transactions.length > 0 ? " Showing the last loaded figures." : " The figures below are not your real totals."}
+          </span>
+          <Button size="sm" variant="outline" onClick={() => setReloadKey((k) => k + 1)}>Retry</Button>
+        </div>
+      )}
       {/* <CHANGE> Updated metric cards to use default card styling instead of colorful gradients */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
         <motion.div
@@ -878,10 +928,12 @@ export function TransactionTable() {
             variants={boxVariants}
             transition={{ duration: 0.2 }}
             className="dashboard-action-button col-span-2 min-h-10 text-xs sm:col-span-1 sm:text-sm md:col-auto"
-            onClick={downloadFilteredData}
+            onClick={() => void downloadFilteredData()}
+            disabled={downloading}
+            title="Excel settlement report for the selected dates: summary, settlement, ledger and every transaction"
           >
             <Download className="h-4 w-4 mr-2" />
-            <span>Download</span>
+            <span>{downloading ? "Preparing..." : "Download"}</span>
           </motion.button>
         </div>
       </motion.div>
@@ -967,7 +1019,8 @@ export function TransactionTable() {
             No transactions found for selected filters.
           </MobileCompactCard>
         ) : (
-          filteredTransactions.map((transaction) => (
+          <>
+          {filteredTransactions.slice(0, mobileLimit).map((transaction) => (
             <MobileCompactCard key={`mobile_txn_${transaction.id}`}>
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -999,7 +1052,13 @@ export function TransactionTable() {
                 </div>
               </div>
             </MobileCompactCard>
-          ))
+          ))}
+          {filteredTransactions.length > mobileLimit && (
+            <Button variant="outline" className="w-full" onClick={() => setMobileLimit((n) => n + MOBILE_PAGE_SIZE)}>
+              Show more ({filteredTransactions.length - mobileLimit} left)
+            </Button>
+          )}
+          </>
         )}
       </div>
 

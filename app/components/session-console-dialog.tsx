@@ -1,5 +1,5 @@
 "use client";
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { cn } from "@/lib/utils";
 import { Check, Monitor, Play, RefreshCw } from "lucide-react";
 import { useStationLabels } from "@/app/hooks/useStationLabels";

@@ -1,31 +1,34 @@
 "use client";
 import { cn } from "@/lib/utils";
-import { buttonVariants } from "@/components/ui/button";
-import { badgeVariants } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button-variants";
 
 import { useActionFeedback } from "../hooks/use-action-feedback";
+import type React from "react";
 import { useEffect, useState } from "react";
 import axios from "axios";
-import { Card, CardHeader, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogTrigger,
   DialogContent,
+  DialogDescription,
+  DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
   BadgeCheck,
   Pencil,
   Trash2,
-  PlusCircle,
+  Plus,
   Loader2,
   Clock,
-  Calendar,
+  CalendarDays,
   LayoutGrid,
-  Table as TableIcon,
+  List,
   IndianRupee,
 } from "lucide-react";
+import { PageHeader } from "./page-header";
+import { EmptyState, FieldLabel, GhostIconButton, Pill, Segmented, StatChip, formatInr } from "./catalog/catalog-ui";
 import { DASHBOARD_URL } from "@/src/config/env";
 import { useModuleCache } from "@/app/hooks/useModuleCache";
 import { useIsMobile } from "@/components/ui/use-mobile";
@@ -249,10 +252,10 @@ export default function ManagePassesPage() {
     }
   };
 
+
   const datePasses = passes.filter((p) => p.pass_mode === "date_based");
   const hourPasses = passes.filter((p) => p.pass_mode === "hour_based");
-  const primaryButtonClass =
-    buttonVariants();
+  const primaryButtonClass = cn(buttonVariants(), "ui-action-primary h-9 gap-1.5 px-4");
 
   useEffect(() => {
     if (!hasMounted || !deepLinkReady) return;
@@ -266,149 +269,107 @@ export default function ManagePassesPage() {
 
   if (!hasMounted) {
     return (
-      <div className="page-container">
-        <div className="flex items-center justify-center py-8">
-          <Loader2 className="icon-lg animate-spin text-primary" />
-        </div>
+      <div className="feature-page-content flex items-center justify-center py-12">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
   }
 
   return (
-    <div className="dashboard-module dashboard-typography flex h-full min-h-0 flex-col gap-3 overflow-hidden">
+    <>
       {feedback}
+      <PageHeader
+        title="Passes & Memberships"
+        description="Prepaid hour packs and date-based memberships you sell at the desk."
+        actions={
+          <>
+            {!isMobile && (
+              <Segmented label="Pass view" value={viewMode} onChange={setViewMode}
+                options={[{ value: "grid", label: "Grid", icon: LayoutGrid }, { value: "table", label: "List", icon: List }]} />
+            )}
+            <AddPassDialog passTypes={passTypes} onSave={handleAddPass} buttonClassName={primaryButtonClass} />
+          </>
+        }
+        toolbar={!loading && passes.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2" aria-label="Pass summary">
+            <StatChip icon={BadgeCheck} value={passes.length} label={passes.length === 1 ? "pass" : "passes"} />
+            <StatChip icon={Clock} value={hourPasses.length} label="hour-based" />
+            <StatChip icon={CalendarDays} value={datePasses.length} label="date-based" />
+          </div>
+        ) : undefined}
+      />
 
-      {/* ✅ View Toggle */}
-      <div className="dashboard-toolbar shrink-0 flex flex-wrap items-center justify-between gap-3">
-        <div className="dashboard-module-tab-group flex items-center gap-1 rounded-lg p-1">
-          {!isMobile && (
+      <div className="feature-page-content feature-page-content-scroll">
+        <div className="dashboard-module dashboard-typography flex flex-col gap-5 pb-2">
+          {loading ? (
+            <div className="flex items-center justify-center gap-3 py-12 text-muted-foreground">
+              <Loader2 className="h-5 w-5 animate-spin" />
+              <p className="text-sm">Loading passes…</p>
+            </div>
+          ) : passes.length === 0 ? (
+            <section className="gaming-panel rounded-xl border border-dashed border-border">
+              <EmptyState icon={BadgeCheck} title="No passes yet"
+                text="Create an hour pack (e.g. 10 hours for ₹700) or a date-based membership so regulars can prepay."
+                action={<AddPassDialog passTypes={passTypes} onSave={handleAddPass} buttonClassName={primaryButtonClass} />} />
+            </section>
+          ) : (isMobile || viewMode === "grid") ? (
+            /* GRID VIEW */
             <>
-              <button
-                onClick={() => setViewMode("grid")}
-                className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-semibold transition-all sm:text-sm ${
-                  viewMode === "grid"
-                    ? "dashboard-module-tab-active bg-primary/12 shadow-sm text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <LayoutGrid className="icon-md" />
-                Grid
-              </button>
-              <button
-                onClick={() => setViewMode("table")}
-                className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-semibold transition-all sm:text-sm ${
-                  viewMode === "table"
-                    ? "dashboard-module-tab-active bg-primary/12 shadow-sm text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <TableIcon className="icon-md" />
-                List
-              </button>
+              {hourPasses.length > 0 && (
+                <PassGroup title="Hour-based passes" icon={Clock} count={hourPasses.length}>
+                  {hourPasses.map((pass) => (
+                    <PassCard key={pass.id} pass={pass} passTypes={passTypes} onEdit={handleEditPass} onDelete={handleDeletePass} deletingId={deletingId} />
+                  ))}
+                </PassGroup>
+              )}
+              {datePasses.length > 0 && (
+                <PassGroup title="Date-based passes" icon={CalendarDays} count={datePasses.length}>
+                  {datePasses.map((pass) => (
+                    <PassCard key={pass.id} pass={pass} passTypes={passTypes} onEdit={handleEditPass} onDelete={handleDeletePass} deletingId={deletingId} />
+                  ))}
+                </PassGroup>
+              )}
             </>
+          ) : (
+            /* TABLE VIEW */
+            <PassesTable passes={passes} passTypes={passTypes} onEdit={handleEditPass} onDelete={handleDeletePass} deletingId={deletingId} />
           )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          {!loading && passes.length > 0 && (
-            <>
-            <span className={badgeVariants({ variant: "info" })}>
-              {hourPasses.length} Hour-Based
-            </span>
-            <span className={badgeVariants({ variant: "success" })}>
-              {datePasses.length} Date-Based
-            </span>
-            </>
-          )}
-          <AddPassDialog passTypes={passTypes} onSave={handleAddPass} buttonClassName={primaryButtonClass} />
         </div>
       </div>
+    </>
+  );
+}
 
-      <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-        {/* ✅ Content */}
-        {loading ? (
-          <div className="flex items-center justify-center gap-3 py-8 text-muted-foreground">
-            <Loader2 className="w-8 h-8 animate-spin text-primary" />
-            <p className="body-text-muted">Loading passes…</p>
-          </div>
-        ) : passes.length === 0 ? (
-          <div className="gaming-panel dashboard-module-panel flex flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-border py-8">
-            <BadgeCheck className="w-12 h-12 text-muted-foreground/30" />
-            <h3 className="section-title text-muted-foreground/60">No passes found</h3>
-            <p className="body-text-muted">Create your first pass to get started</p>
-            <div className="mt-2">
-              <AddPassDialog passTypes={passTypes} onSave={handleAddPass} buttonClassName={primaryButtonClass} />
-            </div>
-          </div>
-        ) : (isMobile || viewMode === "grid") ? (
+/* ------------------------------------------------------------------ */
+/*                          SHARED BITS                                */
+/* ------------------------------------------------------------------ */
+function ModePill({ mode }: { mode: CafePass["pass_mode"] }) {
+  return mode === "hour_based"
+    ? <Pill tone="info" icon={Clock}>Hour</Pill>
+    : <Pill tone="success" icon={CalendarDays}>Date</Pill>;
+}
 
-        /* ✅ GRID VIEW */
-        <div className="section-spacing">
-          {hourPasses.length > 0 && (
-            <div>
-              <div className="flex items-center gap-2 mb-4">
-                <div className="icon-blue p-1.5 rounded-lg">
-                  <Clock className="icon-md text-primary" />
-                </div>
-                <h2 className="section-title">Hour-Based Passes</h2>
-                <span className={badgeVariants({ variant: "info" })}>
-                  {hourPasses.length}
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
-                {hourPasses.map((pass) => (
-                  <PassCard
-                    key={pass.id}
-                    pass={pass}
-                    passTypes={passTypes}
-                    onEdit={handleEditPass}
-                    onDelete={handleDeletePass}
-                    deletingId={deletingId}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-
-          {datePasses.length > 0 && (
-            <div>
-              <div className="flex items-center gap-2 mb-4">
-                <div className="icon-green p-1.5 rounded-lg">
-                  <Calendar className="icon-md text-emerald-400" />
-                </div>
-                <h2 className="section-title">Date-Based Passes</h2>
-                <span className={badgeVariants({ variant: "success" })}>
-                  {datePasses.length}
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
-                {datePasses.map((pass) => (
-                  <PassCard
-                    key={pass.id}
-                    pass={pass}
-                    passTypes={passTypes}
-                    onEdit={handleEditPass}
-                    onDelete={handleDeletePass}
-                    deletingId={deletingId}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-        ) : (
-
-        /* ✅ TABLE VIEW */
-        <PassesTable
-          passes={passes}
-          passTypes={passTypes}
-          onEdit={handleEditPass}
-          onDelete={handleDeletePass}
-          deletingId={deletingId}
-        />
-        )}
-      </div>
+function PassActions({ pass, passTypes, onEdit, onDelete, deletingId }: any) {
+  return (
+    <div className="flex items-center justify-end gap-0.5">
+      <EditPassDialog passTypes={passTypes} passObj={pass} onSave={onEdit} />
+      <GhostIconButton danger label={`Delete ${pass.name}`} onClick={() => onDelete(pass.id)} disabled={deletingId === pass.id}>
+        {deletingId === pass.id ? <Loader2 className="animate-spin" /> : <Trash2 />}
+      </GhostIconButton>
     </div>
+  );
+}
+
+function PassGroup({ title, icon: Icon, count, children }: { title: string; icon: React.ComponentType<{ className?: string }>; count: number; children: React.ReactNode }) {
+  return (
+    <section aria-label={title}>
+      <header className="mb-3 flex items-center gap-2">
+        <Icon className="h-4 w-4 text-muted-foreground" />
+        <h2 className="t-section-title text-foreground">{title}</h2>
+        <span className="dash-chip bg-muted text-foreground">{count}</span>
+      </header>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">{children}</div>
+    </section>
   );
 }
 
@@ -417,104 +378,64 @@ export default function ManagePassesPage() {
 /* ------------------------------------------------------------------ */
 function PassesTable({ passes, passTypes, onEdit, onDelete, deletingId }: any) {
   return (
-    <div className="dashboard-table-shell">
-      <div className="dashboard-table-wrap">
-        <table className="dashboard-table text-left">
-          <thead className="dashboard-module-table-head">
-            <tr>
-              {["Pass Name", "Mode", "Price", "Validity", "Hours", "Actions"].map((h) => (
-                <th key={h} className="table-cell dashboard-module-table-header text-xs font-semibold uppercase tracking-wider sm:text-xs">{h}</th>
-              ))}
+    <section className="gaming-panel overflow-hidden rounded-xl border border-border" aria-label="Passes">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[760px] border-collapse text-left">
+          <thead>
+            <tr className="border-b border-border">
+              <th className="px-4 py-2.5 text-xs font-medium text-muted-foreground">Pass</th>
+              <th className="w-[100px] px-4 py-2.5 text-xs font-medium text-muted-foreground">Mode</th>
+              <th className="w-[120px] px-4 py-2.5 text-right text-xs font-medium text-muted-foreground">Price</th>
+              <th className="w-[130px] px-4 py-2.5 text-xs font-medium text-muted-foreground">Validity</th>
+              <th className="w-[120px] px-4 py-2.5 text-xs font-medium text-muted-foreground">Hours</th>
+              <th className="w-[88px] px-4 py-2.5"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
-            {passes.map((pass: CafePass) => (
-              <tr key={pass.id} className="table-row border-b border-border last:border-0">
-
-                {/* Name */}
-                <td className="table-cell">
-                  <p className="body-text font-semibold">{pass.name}</p>
-                  {pass.description && (
-                    <p className="body-text-muted text-xs line-clamp-1 mt-0.5">
-                      {pass.description}
-                    </p>
-                  )}
-                </td>
-
-                {/* Mode badge */}
-                <td className="table-cell">
-                  <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold border ${
-                      pass.pass_mode === "hour_based"
-                        ? "border-border bg-primary/10 text-primary"
-                        : "border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
-                    }`}
-                  >
-                    {pass.pass_mode === "hour_based" ? (
-                      <Clock className="w-3 h-3" />
-                    ) : (
-                      <Calendar className="w-3 h-3" />
-                    )}
-                    {pass.pass_mode === "hour_based" ? "Hour" : "Date"}
-                  </span>
-                </td>
-
-                {/* Price */}
-                <td className="table-cell">
-                  <div className="flex items-center gap-0.5 font-semibold text-primary">
-                    <IndianRupee className="icon-md" />
-                    <span>{pass.price}</span>
-                  </div>
-                </td>
-
-                {/* Validity */}
-                <td className="table-cell">
-                  <div className="flex items-center gap-1 body-text-muted">
-                    <Calendar className="icon-md shrink-0" />
-                    <span>{pass.days_valid} days</span>
-                  </div>
-                </td>
-
-                {/* Hours (only for hour-based) */}
-                <td className="table-cell">
-                  {pass.pass_mode === "hour_based" ? (
-                    <div className="flex items-center gap-1 body-text-muted">
-                      <Clock className="icon-md shrink-0" />
-                      <span>{pass.total_hours} hrs</span>
+            {passes.map((pass: CafePass) => {
+              const isHour = pass.pass_mode === "hour_based";
+              const ModeIcon = isHour ? Clock : CalendarDays;
+              return (
+                <tr key={pass.id} className="border-b border-border transition-colors last:border-0 hover:bg-muted/30">
+                  <td className="px-4 py-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-muted/50 text-muted-foreground"><ModeIcon className="h-4 w-4" /></span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-foreground">{pass.name}</p>
+                        <p className="line-clamp-1 max-w-[420px] text-xs text-muted-foreground">{pass.description || "No description"}</p>
+                      </div>
                     </div>
-                  ) : (
-                    <span className="text-muted-foreground/40 text-xs">—</span>
-                  )}
-                </td>
-
-                {/* Actions */}
-                <td className="table-cell">
-                  <div className="flex items-center gap-1">
-                    <EditPassDialog
-                      passTypes={passTypes}
-                      passObj={pass}
-                      onSave={onEdit}
-                    />
-                    <button
-                      onClick={() => onDelete(pass.id)}
-                      disabled={deletingId === pass.id}
-                      className={cn(buttonVariants({ variant: "soft-danger", size: "icon-sm" }), "disabled:cursor-not-allowed")}
-                      title="Delete"
-                    >
-                      {deletingId === pass.id ? (
-                        <Loader2 className="icon-md text-destructive animate-spin" />
-                      ) : (
-                        <Trash2 className="icon-md text-destructive" />
-                      )}
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td className="px-4 py-3"><ModePill mode={pass.pass_mode} /></td>
+                  <td className="px-4 py-3 text-right text-sm font-semibold tabular-nums text-foreground">{formatInr(pass.price)}</td>
+                  <td className="px-4 py-3">
+                    <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+                      <CalendarDays className="h-3.5 w-3.5" />
+                      <span className="text-sm tabular-nums text-foreground">{pass.days_valid}</span>
+                      <span className="text-sm">{Number(pass.days_valid) === 1 ? "day" : "days"}</span>
+                    </span>
+                  </td>
+                  <td className="px-4 py-3">
+                    {isHour ? (
+                      <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+                        <Clock className="h-3.5 w-3.5" />
+                        <span className="text-sm tabular-nums text-foreground">{pass.total_hours}</span>
+                        <span className="text-sm">hrs</span>
+                      </span>
+                    ) : (
+                      <span className="text-sm text-muted-foreground/50">—</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    <PassActions pass={pass} passTypes={passTypes} onEdit={onEdit} onDelete={onDelete} deletingId={deletingId} />
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -525,79 +446,57 @@ function PassCard({ pass, passTypes, onEdit, onDelete, deletingId }: any) {
   const isHourBased = pass.pass_mode === "hour_based";
 
   return (
-    <Card className="dashboard-module-surface transition-all duration-200 hover:shadow-lg hover:shadow-blue-500/10">
-      <CardHeader className="flex flex-row items-start justify-between border-b border-border p-4">
-        <div className="min-w-0 flex-1">
-          <h2 className="card-title truncate">{pass.name}</h2>
-          <div className="flex items-center gap-1.5 mt-1">
-            {isHourBased ? (
-              <Clock className="w-3 h-3 text-primary shrink-0" />
-            ) : (
-              <Calendar className="w-3 h-3 text-emerald-400 shrink-0" />
-            )}
-            <span className="body-text-muted text-xs">
-              {isHourBased
-                ? `Hour-Based • ${pass.total_hours} hrs`
-                : `Date-Based • ${pass.days_valid} days`}
-            </span>
-          </div>
+    <article className="gaming-panel flex min-w-0 flex-col rounded-xl border border-border p-4 transition-colors hover:border-white/10">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <ModePill mode={pass.pass_mode} />
+          <h3 className="mt-2 truncate t-body-strong text-foreground">{pass.name}</h3>
+          <p className="mt-0.5 line-clamp-2 min-h-[32px] text-xs text-muted-foreground">{pass.description || "No description"}</p>
         </div>
-        <div className="flex gap-1 shrink-0">
-          <EditPassDialog passTypes={passTypes} passObj={pass} onSave={onEdit} />
-          <button
-            onClick={() => onDelete(pass.id)}
-            disabled={deletingId === pass.id}
-            className={cn(buttonVariants({ variant: "soft-danger", size: "icon-sm" }), "disabled:cursor-not-allowed")}
-            title="Delete"
-          >
-            {deletingId === pass.id ? (
-              <Loader2 className="icon-md text-destructive animate-spin" />
-            ) : (
-              <Trash2 className="icon-md text-destructive" />
-            )}
-          </button>
+        <div className="-mr-1.5 -mt-1.5 shrink-0">
+          <PassActions pass={pass} passTypes={passTypes} onEdit={onEdit} onDelete={onDelete} deletingId={deletingId} />
         </div>
-      </CardHeader>
-
-      <CardContent className="p-4 space-y-3">
-        {/* Price + Validity row */}
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="flex items-center gap-0.5 text-xl font-semibold text-primary">
-              <IndianRupee className="w-4 h-4" />
-              <span>{pass.price}</span>
-            </div>
-            <p className="table-header-text mt-0.5">Price</p>
-          </div>
-          <div className="text-right">
-            <p className="body-text font-semibold">
-              {isHourBased ? `${pass.total_hours} hrs` : `${pass.days_valid} days`}
+      </div>
+      <div className="mt-4 flex items-end justify-between gap-3 border-t border-border pt-3">
+        <div>
+          <p className="t-label">Price</p>
+          <p className="mt-1 t-num-lg text-foreground">{formatInr(pass.price)}</p>
+        </div>
+        <div className="space-y-1 text-right">
+          {isHourBased && (
+            <p className="flex items-center justify-end gap-1.5 text-xs text-muted-foreground">
+              <Clock className="h-3.5 w-3.5" /><span className="text-xs font-medium tabular-nums text-foreground">{pass.total_hours} hrs</span>
             </p>
-            <p className="table-header-text mt-0.5">
-              {isHourBased ? "Total Hours" : "Valid For"}
-            </p>
-          </div>
+          )}
+          <p className="flex items-center justify-end gap-1.5 text-xs text-muted-foreground">
+            <CalendarDays className="h-3.5 w-3.5" /><span className="text-xs tabular-nums">Valid {pass.days_valid} {Number(pass.days_valid) === 1 ? "day" : "days"}</span>
+          </p>
         </div>
+      </div>
+    </article>
+  );
+}
 
-        {/* Mode badge */}
-        <div className="pt-2 border-t border-dashed border-border">
-          <span
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold border ${
-              isHourBased
-                ? "border-border bg-primary/10 text-primary"
-                : "border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
-            }`}
-          >
-            {isHourBased ? (
-              <Clock className="w-3 h-3" />
-            ) : (
-              <Calendar className="w-3 h-3" />
-            )}
-            {isHourBased ? "Hour-Based" : "Date-Based"}
-          </span>
-        </div>
-      </CardContent>
-    </Card>
+/* ------------------------------------------------------------------ */
+/*                         DIALOG PIECES                               */
+/* ------------------------------------------------------------------ */
+function IconInput({ icon: Icon, ...props }: { icon: React.ComponentType<{ className?: string }> } & React.ComponentProps<typeof Input>) {
+  return (
+    <div className="relative">
+      <Icon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+      <Input {...props} className={cn("ui-input-surface pl-9 tabular-nums", props.className)} />
+    </div>
+  );
+}
+
+function DialogActions({ onCancel, busy, busyLabel, label }: { onCancel: () => void; busy: boolean; busyLabel: string; label: string }) {
+  return (
+    <div className="mt-2 flex justify-end gap-2 border-t border-border pt-4">
+      <button type="button" onClick={onCancel} disabled={busy} className={cn(buttonVariants({ variant: "outline" }), "h-9 px-4")}>Cancel</button>
+      <button type="submit" disabled={busy} className={cn(buttonVariants(), "ui-action-primary h-9 min-w-[120px] px-4")}>
+        {busy ? <><Loader2 className="h-4 w-4 animate-spin" />{busyLabel}</> : label}
+      </button>
+    </div>
   );
 }
 
@@ -674,27 +573,22 @@ function AddPassDialog({ passTypes, onSave, buttonClassName }: any) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <button className={buttonClassName || "btn-primary"}>
-          <PlusCircle className="icon-md" />
-          New Pass
+          <Plus className="h-4 w-4" />
+          New pass
         </button>
       </DialogTrigger>
 
-      <DialogContent className="ui-dialog-surface w-[95vw] rounded-lg shadow-xl sm:max-w-[520px]">
-        {/* Modal Header */}
-        <div className="border-b border-border px-1 pb-2">
-          <DialogTitle className="ui-dialog-title flex items-center gap-2 text-base font-semibold tracking-wide sm:text-lg">
-            <span className="feature-action-icon inline-flex h-8 w-8 items-center justify-center rounded-lg">
-              <PlusCircle className="h-4 w-4 text-primary" />
-            </span>
-            Add New Pass
-          </DialogTitle>
-          <p className="ui-dialog-subtle mt-0.5 text-xs sm:text-sm">Configure your new membership pass</p>
-        </div>
+      <DialogContent className="ui-dialog-surface w-[95vw] gap-0 p-5 sm:max-w-[520px]">
+        <DialogHeader className="mb-4 space-y-1 text-left">
+          <DialogTitle>New pass</DialogTitle>
+          <DialogDescription className="text-sm text-muted-foreground">Sell prepaid hours or a membership valid for a number of days.</DialogDescription>
+        </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-3 pt-2">
+        <form onSubmit={handleSubmit} className="space-y-4">
           {feedback}
-          <label className="block text-sm">Membership template
-            <select className="mt-1 block w-full rounded border bg-background p-2" defaultValue="" onChange={event => {
+          <div>
+            <FieldLabel htmlFor="pass-template" hint="Optional">Start from a template</FieldLabel>
+            <select id="pass-template" className="h-9 w-full rounded-lg border border-border bg-muted/40 px-3 text-sm text-foreground" defaultValue="" onChange={event => {
               const template = [
                 ["PC Day Pass", "700", "10", "1"],
                 ["PC Weekly Membership", "3500", "50", "7"],
@@ -711,147 +605,61 @@ function AddPassDialog({ passTypes, onSave, buttonClassName }: any) {
               <option value="1">Weekly · 50 hours · ₹3,500</option>
               <option value="2">Monthly · 250 hours · ₹14,000</option>
             </select>
-          </label>
-          {passMode === "hour_based" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={pcOnly} onChange={e => setPcOnly(e.target.checked)} />PC sessions only</label>}
-          {/* Mode Toggle */}
+          </div>
+
           <div>
-            <label className="table-header-text mb-2 block">Pass Mode</label>
-            <div className="dashboard-module-tab-group flex w-full items-center gap-1 rounded-lg p-1">
-              <button
-                type="button"
-                onClick={() => setPassMode("date_based")}
-                className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-all sm:text-sm ${
-                  passMode === "date_based"
-                    ? "dashboard-module-tab-active bg-primary/12 shadow-sm text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Calendar className="icon-md" />
-                Date-Based
-              </button>
-              <button
-                type="button"
-                onClick={() => setPassMode("hour_based")}
-                className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-all sm:text-sm ${
-                  passMode === "hour_based"
-                    ? "dashboard-module-tab-active bg-primary/12 shadow-sm text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Clock className="icon-md" />
-                Hour-Based
-              </button>
+            <FieldLabel>Pass mode</FieldLabel>
+            <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted/40 p-1" role="radiogroup" aria-label="Pass mode">
+              {([["date_based", CalendarDays, "Date-based", "Unlimited within the validity"], ["hour_based", Clock, "Hour-based", "A pack of hours to use up"]] as const).map(([key, Icon, label, hint]) => (
+                <button key={key} type="button" role="radio" aria-checked={passMode === key} onClick={() => setPassMode(key)}
+                  className={cn("flex flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left transition-colors",
+                    passMode === key ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/40" : "text-muted-foreground hover:text-foreground")}>
+                  <span className="flex items-center gap-1.5 text-sm font-medium"><Icon className="h-3.5 w-3.5" />{label}</span>
+                  <span className="text-xs text-muted-foreground">{hint}</span>
+                </button>
+              ))}
             </div>
+            {passMode === "hour_based" && (
+              <label className="mt-2 flex items-center gap-2 text-sm text-foreground">
+                <input type="checkbox" checked={pcOnly} onChange={e => setPcOnly(e.target.checked)} />PC sessions only
+              </label>
+            )}
           </div>
 
-          {/* Pass Name */}
-          <div className="space-y-1.5">
-            <label className="table-header-text">Pass Name *</label>
-            <Input
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="e.g. Monthly Gaming Pass"
-              required
-              className="ui-input-surface"
-            />
+          <div>
+            <FieldLabel htmlFor="pass-name">Pass name</FieldLabel>
+            <Input id="pass-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder="e.g. Monthly Gaming Pass" required className="ui-input-surface" />
           </div>
 
-          {/* Price + Validity */}
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <label className="table-header-text">Price (₹) *</label>
-              <div className="relative">
-                <IndianRupee className="absolute left-3 top-1/2 -translate-y-1/2 icon-md text-muted-foreground" />
-                <Input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  aria-label="Pass price"
-                  value={form.price}
-                  onChange={(e) => setForm({ ...form, price: e.target.value })}
-                  required
-                  className="ui-input-surface pl-9"
-                />
-              </div>
+            <div>
+              <FieldLabel>Price (₹)</FieldLabel>
+              <IconInput icon={IndianRupee} type="number" min="0.01" step="0.01" aria-label="Pass price"
+                value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} required />
             </div>
-            <div className="space-y-1.5">
-              <label className="table-header-text">Validity (Days) *</label>
-              <div className="relative">
-                <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 icon-md text-muted-foreground" />
-                <Input
-                  type="number"
-                  min="1"
-                  step="1"
-                  aria-label="Validity in days"
-                  value={form.days_valid}
-                  onChange={(e) => setForm({ ...form, days_valid: e.target.value })}
-                  required
-                  className="ui-input-surface pl-9"
-                />
-              </div>
+            <div>
+              <FieldLabel>Validity (days)</FieldLabel>
+              <IconInput icon={CalendarDays} type="number" min="1" step="1" aria-label="Validity in days"
+                value={form.days_valid} onChange={(e) => setForm({ ...form, days_valid: e.target.value })} required />
             </div>
           </div>
 
-          {/* Total Hours (hour_based only) */}
           {passMode === "hour_based" && (
-            <div className="space-y-1.5">
-              <label className="table-header-text">Total Hours *</label>
-              <div className="relative">
-                <Clock className="absolute left-3 top-1/2 -translate-y-1/2 icon-md text-muted-foreground" />
-                <Input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  aria-label="Total pass hours"
-                  value={form.total_hours}
-                  onChange={(e) => setForm({ ...form, total_hours: e.target.value })}
-                  required
-                  placeholder="e.g. 50"
-                  className="ui-input-surface pl-9"
-                />
-              </div>
+            <div>
+              <FieldLabel>Total hours</FieldLabel>
+              <IconInput icon={Clock} type="number" min="0.01" step="0.01" aria-label="Total pass hours"
+                value={form.total_hours} onChange={(e) => setForm({ ...form, total_hours: e.target.value })} required placeholder="e.g. 50" />
             </div>
           )}
 
-          {/* Description */}
-          <div className="space-y-1.5">
-            <label className="table-header-text">Description (Optional)</label>
-            <Input
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-              placeholder="Short description..."
-              className="ui-input-surface"
-            />
+          <div>
+            <FieldLabel htmlFor="pass-description" hint="Optional">Description</FieldLabel>
+            <Input id="pass-description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })}
+              placeholder="Short description…" className="ui-input-surface" />
           </div>
 
-          {/* Footer Buttons */}
-          <div className="flex gap-3 border-t border-border pt-2">
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="ui-action-secondary inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50 sm:px-4 sm:text-sm"
-              disabled={isSubmitting}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="ui-action-primary inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold shadow-md transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50 sm:px-4 sm:text-sm"
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="icon-md animate-spin" />
-                  Creating…
-                </>
-              ) : (
-                <>
-                  <PlusCircle className="icon-md" />
-                  Create Pass
-                </>
-              )}
-            </button>
-          </div>
+          <DialogActions onCancel={() => setOpen(false)} busy={isSubmitting} busyLabel="Creating…" label="Create pass" />
         </form>
       </DialogContent>
     </Dialog>
@@ -919,123 +727,53 @@ function EditPassDialog({ passObj, passTypes, onSave }: any) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <button className={buttonVariants({ variant: "soft-success", size: "icon-sm" })} title="Edit">
-          <Pencil className="icon-md text-emerald-400" />
-        </button>
+        <GhostIconButton label={`Edit ${passObj.name}`}>
+          <Pencil />
+        </GhostIconButton>
       </DialogTrigger>
 
-      <DialogContent className="ui-dialog-surface w-[95vw] rounded-lg shadow-xl sm:max-w-[480px]">
-        {/* Modal Header */}
-        <div className="border-b border-border px-1 pb-2">
-          <DialogTitle className="section-title">Edit Pass</DialogTitle>
-          <p className="body-text-muted mt-0.5">Update pass details</p>
-        </div>
+      <DialogContent className="ui-dialog-surface w-[95vw] gap-0 p-5 sm:max-w-[480px]">
+        <DialogHeader className="mb-4 space-y-1 text-left">
+          <DialogTitle className="flex items-center gap-2">Edit pass <ModePill mode={passObj.pass_mode} /></DialogTitle>
+          <DialogDescription className="text-sm text-muted-foreground">Update the name, price, validity or hours for this pass.</DialogDescription>
+        </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-3 pt-2">
+        <form onSubmit={handleSubmit} className="space-y-4">
           {feedback}
-          {/* Pass Name */}
-          <div className="space-y-1.5">
-            <label className="table-header-text">Pass Name *</label>
-            <Input
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="Pass name"
-              required
-              className="ui-input-surface"
-            />
+          <div>
+            <FieldLabel htmlFor={`pass-name-${passObj.id}`}>Pass name</FieldLabel>
+            <Input id={`pass-name-${passObj.id}`} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder="Pass name" required className="ui-input-surface" />
           </div>
 
-          {/* Price + Days */}
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <label className="table-header-text">Price (₹) *</label>
-              <div className="relative">
-                <IndianRupee className="absolute left-3 top-1/2 -translate-y-1/2 icon-md text-muted-foreground" />
-                <Input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  aria-label="Pass price"
-                  value={form.price}
-                  onChange={(e) => setForm({ ...form, price: e.target.value })}
-                  required
-                  className="ui-input-surface pl-9"
-                />
-              </div>
+            <div>
+              <FieldLabel>Price (₹)</FieldLabel>
+              <IconInput icon={IndianRupee} type="number" min="0.01" step="0.01" aria-label="Pass price"
+                value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} required />
             </div>
-            <div className="space-y-1.5">
-              <label className="table-header-text">Validity (Days) *</label>
-              <div className="relative">
-                <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 icon-md text-muted-foreground" />
-                <Input
-                  type="number"
-                  min="1"
-                  step="1"
-                  aria-label="Validity in days"
-                  value={form.days_valid}
-                  onChange={(e) => setForm({ ...form, days_valid: e.target.value })}
-                  required
-                  className="ui-input-surface pl-9"
-                />
-              </div>
+            <div>
+              <FieldLabel>Validity (days)</FieldLabel>
+              <IconInput icon={CalendarDays} type="number" min="1" step="1" aria-label="Validity in days"
+                value={form.days_valid} onChange={(e) => setForm({ ...form, days_valid: e.target.value })} required />
             </div>
           </div>
 
-          {/* Total Hours (hour_based only) */}
           {isHourBased && (
-            <div className="space-y-1.5">
-              <label className="table-header-text">Total Hours *</label>
-              <div className="relative">
-                <Clock className="absolute left-3 top-1/2 -translate-y-1/2 icon-md text-muted-foreground" />
-                <Input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  aria-label="Total pass hours"
-                  value={form.total_hours}
-                  onChange={(e) => setForm({ ...form, total_hours: e.target.value })}
-                  className="ui-input-surface pl-9"
-                />
-              </div>
+            <div>
+              <FieldLabel>Total hours</FieldLabel>
+              <IconInput icon={Clock} type="number" min="0.01" step="0.01" aria-label="Total pass hours"
+                value={form.total_hours} onChange={(e) => setForm({ ...form, total_hours: e.target.value })} />
             </div>
           )}
 
-          {/* Description */}
-          <div className="space-y-1.5">
-            <label className="table-header-text">Description (Optional)</label>
-            <Input
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-              placeholder="Short description..."
-              className="ui-input-surface"
-            />
+          <div>
+            <FieldLabel htmlFor={`pass-description-${passObj.id}`} hint="Optional">Description</FieldLabel>
+            <Input id={`pass-description-${passObj.id}`} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })}
+              placeholder="Short description…" className="ui-input-surface" />
           </div>
 
-          {/* Footer */}
-          <div className="flex gap-3 border-t border-border pt-2">
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="btn-secondary flex-1 justify-center"
-              disabled={isSubmitting}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="btn-primary flex-1 justify-center disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="icon-md animate-spin" />
-                  Saving…
-                </>
-              ) : (
-                "Save Changes"
-              )}
-            </button>
-          </div>
+          <DialogActions onCancel={() => setOpen(false)} busy={isSubmitting} busyLabel="Saving…" label="Save changes" />
         </form>
       </DialogContent>
     </Dialog>

@@ -1,5 +1,6 @@
 'use client';
-import { buttonVariants } from "@/components/ui/button";
+import { HashLoader } from "@/components/ui/hash-loader";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { PageHeader } from "@/app/components/page-header";
 import { Button } from "@/components/ui/button";
 
@@ -98,10 +99,7 @@ export default function TournamentsPage() {
   // ── Guards ────────────────────────────────────────────
   if (tokenLoading) return (
     <DashboardLayout contentScroll="contained"><div className="flex h-full items-center justify-center">
-      <div className="flex flex-col items-center gap-3">
-        <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-        <p className="body-text-muted">Initializing session…</p>
-      </div>
+      <HashLoader label="Opening tournaments…" />
     </div></DashboardLayout>
   );
 

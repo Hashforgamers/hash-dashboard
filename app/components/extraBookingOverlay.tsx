@@ -1,8 +1,9 @@
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { cafeCall, rupees } from "@/lib/cafe-api";
 import { creditAuthHeaders } from "@/lib/credit-auth";
 import { AnimatePresence, motion } from "framer-motion";
-import { IndianRupee, CreditCard, Smartphone, X, CheckCircle, Loader2, Wallet, QrCode } from "lucide-react";
+import { IndianRupee, CreditCard, Smartphone, X, CheckCircle, Loader2, Wallet, QrCode, Info } from "lucide-react";
+import { billFormatter, chargeUnmetered, collectLabel, kioskDueWithUnmetered, longOvertimeState, sessionStrip } from "@/lib/end-session-bill";
 import { useState, useEffect, useRef } from "react";
 import { BOOKING_URL } from "@/src/config/env";
 import CreditAccountModal, { type MonthlyCreditAccountSummary } from "./credit-account-modal";
@@ -11,7 +12,7 @@ import { useTimeFormat } from "@/app/hooks/useTimeFormat";
 import { TimeField } from "./time-field";
 import { useStationLabels } from "@/app/hooks/useStationLabels";
 import { istClockOf } from "@/lib/station-map";
-import { durationLabel, endChoices, formatRupees, istIso } from "@/lib/desk-bill";
+import { durationLabel, endChoices, istIso } from "@/lib/desk-bill";
 
 interface ExtraBookingOverlayProps {
   showOverlay: boolean;
@@ -165,8 +166,9 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const meteredByKiosk = Boolean(runtimeId);
   const [runtimeBill, setRuntimeBill] = useState<RuntimeBill | null>(null);
   // Staff confirmed the gamer kept playing while the PC kiosk was not reporting.
-  const [countOffline, setCountOffline] = useState(false);
-  useEffect(() => { if (!showOverlay) setCountOffline(false) }, [showOverlay]);
+  // Unreported play is charged by default; staff can switch it off for this checkout.
+  const [skipOffline, setSkipOffline] = useState(false);
+  useEffect(() => { if (!showOverlay) setSkipOffline(false) }, [showOverlay]);
   const [runtimeError, setRuntimeError] = useState("");
   const runtimeLock = useRef(false);
   // A closed session left only its bill: no running clock and no PC to free.
@@ -183,7 +185,6 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState("");
   const [playedUntil, setPlayedUntil] = useState("");
-  const [chargeFullOvertime, setChargeFullOvertime] = useState(false);
   // "When did play end?" as one tap: now, at the booked end, or a few minutes back.
   const [endKey, setEndKey] = useState("now");
   const [releaseQuote, setReleaseQuote] = useState<ReleaseQuote | null>(null);
@@ -662,8 +663,8 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       setSettlementError(quoteError || "Extra time is still being priced. Try again in a moment.");
       return;
     }
-    if (overtimeQuote?.needs_end_time && !playedUntil && !chargeFullOvertime) {
-      setSettlementError("Played 3h+ over. Pick when play ended, or tap Charge all.");
+    if (longOvertime.blocker) {
+      setSettlementError(longOvertime.blocker);
       return;
     }
     if (kioskBlocker) {
@@ -692,7 +693,8 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       modeOfPayment: "pending",
       waiveOffAmount: 0,
       played_until: playedUntil || undefined,
-      confirm_full_overtime: chargeFullOvertime,
+      // Collect with "Now" selected is the staff confirmation the server asks for on 3h+ overtime.
+      confirm_full_overtime: longOvertime.confirmFull,
     };
 
     try {
@@ -830,7 +832,8 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const parsedWaiveOff = (parseFloat(waiveOffAmount) || 0) + pendingReduction;
   const dueBeforeWaive = computedExtraAmount + pendingMealsAmount + historicalPendingExtraAmount + pendingBaseAmount;
   const offlinePlay = meteredByKiosk && runtimeBill && !runtimeBill.ended_at ? runtimeBill.offline_overtime || null : null;
-  const kioskDuePaise = meteredByKiosk ? Number(runtimeBill?.billing.amount_due_paise || 0) + (countOffline && offlinePlay ? Number(offlinePlay.extra_paise || 0) : 0) : 0;
+  const countOffline = chargeUnmetered(offlinePlay, skipOffline);
+  const kioskDuePaise = meteredByKiosk ? kioskDueWithUnmetered(Number(runtimeBill?.billing.amount_due_paise || 0), offlinePlay, countOffline) : 0;
   const kioskDue = kioskDuePaise / 100;
   // PC time joins the booking bill when a discount is given (so it can cover the
   // PC time too) or when credit / UPI QR collects it. Otherwise it is paid directly.
@@ -860,7 +863,6 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const quickEnds = endChoices(pausedAt, bookedEnd);
   const pickEnd = (key: string) => {
     setEndKey(key);
-    setChargeFullOvertime(false);
     if (key === "other") return;
     const choice = quickEnds.find((item) => item.key === key);
     setPlayedUntil(key === "now" || !choice ? "" : istIso(choice.at).slice(0, 16));
@@ -871,22 +873,36 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     if (key === "none") setWaiveOffAmount("");
     else if (key !== "custom") setWaiveOffAmount(String(Math.min(Number(key), Math.max(dueBeforeWaive + kioskDue - pendingReduction, 0))));
   };
-  const overtimeMinutes = Math.round(computedExtraSeconds / 60);
+  // The server's priced window (scheduled end -> priced until) is what is charged; the local clock is the fallback.
+  const quotedStart = istDate(overtimeQuote?.scheduled_end), quotedEnd = istDate(overtimeQuote?.priced_until);
+  const quotedMinutes = quotedStart && quotedEnd ? Math.max(0, Math.round((quotedEnd.getTime() - quotedStart.getTime()) / 60000)) : null;
+  const overtimeMinutes = quotedMinutes ?? Math.round(computedExtraSeconds / 60);
   const playedMinutes = releaseQuote ? releaseQuote.played_minutes + (releaseQuote.unused_minutes === 0 ? overtimeMinutes : 0) : null;
   const bookedPaid = releaseQuote ? releaseQuote.paid_amount : paidInitialAmount;
   const rowCls = "flex items-baseline justify-between gap-3 py-1.5";
   const chip = (active: boolean) => `rounded-md border px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-50 ${active ? "border-primary bg-primary/15 text-primary" : "border-border bg-card text-foreground hover:bg-muted"}`;
   const methods = [
     { key: "cash", label: "Cash", Icon: IndianRupee },
-    { key: "upi", label: "Café UPI", Icon: Smartphone },
+    { key: "upi", label: "UPI", Icon: Smartphone },
     { key: "card", label: "Card", Icon: CreditCard },
     { key: "upi_qr", label: "UPI QR", Icon: QrCode },
-    { key: "credit", label: "Credit a/c", Icon: Wallet },
+    { key: "credit", label: "Credit", Icon: Wallet },
   ].filter(({ key }) => !(isGroupBill && key === "upi_qr"));
-  const returnLabel = returnMode === "refund" ? `Refund ${formatRupees(returnAmount)}${releaseQuote?.refund_method ? ` by ${releaseQuote.refund_method === "upi" ? "UPI" : releaseQuote.refund_method}` : ""}` : `Return ${formatRupees(returnAmount)} as credit`;
+  // Every amount on this bill in one format, exactly as recorded (paise kept when charged).
+  const offlinePaise = offlinePlay ? Number(offlinePlay.extra_paise || 0) : 0;
+  const fmt = billFormatter([bookedPaid, kioskDue, offlinePaise / 100, computedExtraAmount, historicalPendingExtraAmount, pendingMealsAmount,
+    pendingBaseAmount, parsedWaiveOff, payableAmount, returnAmount]);
+  const longOvertime = longOvertimeState({ needsEndTime: !!overtimeQuote?.needs_end_time, endKey, playedUntil,
+    extraMinutes: overtimeMinutes, amount: computedExtraAmount, fmt, duration: durationLabel });
+  const stripStart = istDate(releaseQuote?.booked_start);
+  const stripEnd = sessionClosed ? null : (playedUntil ? istDate(playedUntil) : pausedAt);
+  const strip = releaseQuote && stripStart && stripEnd ? sessionStrip(releaseQuote.booked_minutes, (stripEnd.getTime() - stripStart.getTime()) / 60000)
+    : releaseQuote ? sessionStrip(releaseQuote.booked_minutes, playedMinutes ?? releaseQuote.played_minutes) : null;
+  const stripClock = (d: Date | null) => (d ? showClock(istClockOf(d.getTime())) : "");
+  const returnLabel = returnMode === "refund" ? `Refund ${fmt(returnAmount)}${releaseQuote?.refund_method ? ` by ${releaseQuote.refund_method === "upi" ? "UPI" : releaseQuote.refund_method}` : ""}` : `Return ${fmt(returnAmount)} as credit`;
   const primaryLabel = payableAmount > 0
-    ? (paymentMode === "credit" ? `Add ${formatRupees(payableAmount)} to credit & end` : paymentMode === "upi_qr" ? `Show QR for ${formatRupees(payableAmount)}` : `Collect ${formatRupees(payableAmount)} & end`)
-    : returnAmount > 0 ? (returnMode === "refund" ? `End & refund ${formatRupees(returnAmount)}` : `End & credit ${formatRupees(returnAmount)}`)
+    ? collectLabel(payableAmount, paymentMode, fmt)
+    : returnAmount > 0 ? (returnMode === "refund" ? `End & refund ${fmt(returnAmount)}` : `End & credit ${fmt(returnAmount)}`)
     : "End session";
 
   return (
@@ -916,10 +932,9 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
               <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
                 <div className="min-w-0">
                   <h2 id="extra-payment-title" className="text-lg font-semibold text-foreground">End session</h2>
-                  <p className="truncate text-sm text-foreground">
+                  <p className="truncate text-sm text-muted-foreground" title={machineName(selectedSlot.consoleId) || undefined}>
                     {labelFor(selectedSlot.consoleId, selectedSlot.consoleType || "Station")} · {selectedSlot.username} · {isGroupBill ? groupBookingIds.map((id) => `#${id}`).join(", ") : `#${resolveBookingId(selectedSlot) || "—"}`}
                   </p>
-                  {machineName(selectedSlot.consoleId) && <p className="truncate text-[11px] text-muted-foreground">{machineName(selectedSlot.consoleId)}</p>}
                 </div>
                 <button type="button" aria-label="Close" disabled={loading} onClick={() => setShowOverlay(false)} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted disabled:opacity-50"><X className="h-4 w-4" /></button>
               </div>
@@ -950,49 +965,69 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                             onValueChange={(time) => setPlayedUntil(`${playedUntil.slice(0, 10) || istInputValue(new Date()).slice(0, 10)}T${time}`)} />
                         </div>
                       )}
-                      {overtimeQuote?.needs_end_time && !playedUntil && (
-                        <p role="alert" className="mt-2 text-xs text-amber-300">
-                          Played 3h+ over. Pick when play ended, or{" "}
-                          <button type="button" className={`underline ${chargeFullOvertime ? "font-semibold" : ""}`} onClick={() => setChargeFullOvertime((v) => !v)}>{chargeFullOvertime ? "charging all ✓" : "charge all"}</button>.
+                      {longOvertime.long && !playedUntil && (
+                        <p role="status" className="mt-2 flex items-start gap-1.5 text-xs text-amber-300">
+                          <Info className="mt-px h-3.5 w-3.5 shrink-0" />{longOvertime.blocker || longOvertime.note}
                         </p>
                       )}
                     </div>
                   )}
 
+                  {strip && (
+                    <div className="mb-3 rounded-lg border border-border bg-muted/20 px-3 py-2.5" aria-label="Session">
+                      <div className="flex items-baseline justify-between gap-3 text-sm">
+                        <span className="text-muted-foreground">Played <span className="tabular-nums text-foreground">{stripClock(stripStart)}{stripEnd ? ` – ${stripClock(stripEnd)}` : ""}</span></span>
+                        <span className="font-semibold tabular-nums text-foreground">{durationLabel(strip.played)}</span>
+                      </div>
+                      <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+                        <span className="h-full bg-primary/70" style={{ width: `${strip.bookedPct}%` }} />
+                        {strip.extra > 0 && <span className="h-full bg-amber-400/80" style={{ width: `${strip.extraPct}%` }} />}
+                      </div>
+                      <div className="mt-1 flex justify-between text-xs tabular-nums text-muted-foreground">
+                        <span><i className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-primary/70 align-middle" />Booked {durationLabel(strip.booked)}</span>
+                        {strip.extra > 0 && <span><i className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-400/80 align-middle" />Extra {durationLabel(strip.extra)}</span>}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="divide-y divide-border rounded-lg border border-border px-3" aria-label="Bill">
                     <div className={rowCls}>
-                      <span className="text-muted-foreground">Booked{releaseQuote ? ` ${clockOfIso(releaseQuote.booked_start)}–${clockOfIso(releaseQuote.booked_end)} · ${durationLabel(releaseQuote.booked_minutes)}` : ""}</span>
-                      <span className="tabular-nums text-foreground">paid {formatRupees(bookedPaid)}</span>
+                      <span className="min-w-0">
+                        <span className="text-foreground">Booked{releaseQuote ? ` ${durationLabel(releaseQuote.booked_minutes)}` : ""}</span>
+                        {releaseQuote && <span className="block text-xs tabular-nums text-muted-foreground">{showClock(clockOfIso(releaseQuote.booked_start))} – {showClock(clockOfIso(releaseQuote.booked_end))}</span>}
+                      </span>
+                      <span className="flex items-baseline gap-2 tabular-nums text-muted-foreground">{fmt(bookedPaid)}<span className="text-xs font-semibold text-emerald-400">Paid</span></span>
                     </div>
-                    {playedMinutes !== null && (
-                      <div className={rowCls}><span className="text-muted-foreground">Played</span><span className="tabular-nums text-foreground">{durationLabel(playedMinutes)}</span></div>
-                    )}
                     {meteredByKiosk ? (
                       <div className={rowCls}>
-                        <span className="text-muted-foreground">PC extra time{runtimeBill && !runtimeBill.ended_at ? " (live)" : ""}</span>
-                        <span className="tabular-nums text-foreground">{runtimeBill ? rupees(kioskDuePaise) : runtimeError ? "Unavailable" : "…"}</span>
+                        <span className="min-w-0">
+                          <span className="text-foreground">Extra time{strip && strip.extra > 0 ? ` ${durationLabel(strip.extra)}` : ""}</span>
+                          <span className="block text-xs text-muted-foreground">Metered by the PC{runtimeBill && !runtimeBill.ended_at ? " · live" : ""}{countOffline && offlinePlay ? " · incl. unmetered play" : ""}</span>
+                        </span>
+                        <span className="tabular-nums text-foreground">{runtimeBill ? fmt(kioskDue) : runtimeError ? "Unavailable" : "…"}</span>
                       </div>
                     ) : null}
                     {meteredByKiosk && offlinePlay ? (
-                      <div className="space-y-1.5 py-2 text-xs">
-                        <p className="text-amber-300">
-                          The PC stopped reporting at {showClock(utcClock(offlinePlay.last_seen_at))}, so {durationLabel(Math.round(offlinePlay.unmetered_seconds / 60))} of play after {showClock(utcClock(offlinePlay.metered_until))} is not metered.
-                        </p>
-                        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md border border-border bg-muted/30 px-2.5 py-2">
-                          <span className="flex items-center gap-2 text-foreground">
-                            <input type="checkbox" checked={countOffline} onChange={(e) => setCountOffline(e.target.checked)} />
-                            Player kept playing: charge until now
+                      <div className="flex items-center justify-between gap-3 py-2 text-xs">
+                        <span className="flex min-w-0 items-start gap-1.5 text-amber-300">
+                          <Info className="mt-px h-3.5 w-3.5 shrink-0" />
+                          <span>PC stopped reporting at {showClock(utcClock(offlinePlay.last_seen_at))} — {durationLabel(Math.round(offlinePlay.unmetered_seconds / 60))} unmetered</span>
+                        </span>
+                        <button type="button" role="switch" aria-checked={countOffline} aria-label="Charge unmetered time" disabled={loading || !!upiQr}
+                          onClick={() => setSkipOffline(countOffline)} className="flex shrink-0 items-center gap-2 text-foreground disabled:opacity-50">
+                          Charge it
+                          <span className={`relative h-4 w-7 rounded-full transition-colors ${countOffline ? "bg-primary" : "bg-muted"}`}>
+                            <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${countOffline ? "left-3.5" : "left-0.5"}`} />
                           </span>
-                          <span className="tabular-nums text-foreground">+{rupees(Number(offlinePlay.extra_paise || 0))}</span>
-                        </label>
+                        </button>
                       </div>
                     ) : !sessionClosed && (computedExtraAmount > 0 || overtimeMinutes > 0) ? (
                       <div className={rowCls}>
-                        <span className="text-muted-foreground">
-                          Extra +{durationLabel(overtimeMinutes)}
-                          {overtimeQuote ? <span className="block text-xs">₹{overtimeQuote.rate_per_hour.toFixed(0)}/h{overtimeQuote.pricing_source === "rate_card" ? ` · ${overtimeQuote.rate_card?.name || "rate card"}` : ""}{overtimeQuote.already_recorded > 0 ? ` · ₹${overtimeQuote.already_recorded.toFixed(0)} already billed` : ""}</span> : null}
+                        <span className="min-w-0">
+                          <span className="text-foreground">Extra time {durationLabel(overtimeMinutes)}</span>
+                          {overtimeQuote ? <span className="block text-xs text-muted-foreground">₹{overtimeQuote.rate_per_hour.toFixed(0)}/h{overtimeQuote.pricing_source === "rate_card" ? ` · ${overtimeQuote.rate_card?.name || "rate card"}` : ""}{overtimeQuote.already_recorded > 0 ? ` · ${fmt(overtimeQuote.already_recorded)} already billed` : ""}</span> : null}
                         </span>
-                        <span className="tabular-nums text-foreground">{quoteLoading && !overtimeQuote ? "…" : formatRupees(computedExtraAmount)}</span>
+                        <span className="tabular-nums text-foreground">{quoteLoading && !overtimeQuote ? "…" : fmt(computedExtraAmount)}</span>
                       </div>
                     ) : null}
                     {releaseQuote && releaseQuote.unused_minutes > 0 && !releaseQuote.recorded && (
@@ -1003,16 +1038,16 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                           {releaseQuote.eligible && releaseQuote.policy === "none" && <span className="block text-xs">Cafe setting: no return</span>}
                         </span>
                         <span className="tabular-nums text-emerald-400">
-                          {returnAmount > 0 ? formatRupees(-returnAmount) : pendingReduction > 0 ? `${formatRupees(-pendingReduction)} off` : "₹0"}
+                          {returnAmount > 0 ? fmt(-returnAmount) : pendingReduction > 0 ? `${fmt(-pendingReduction)} off` : "₹0"}
                         </span>
                       </div>
                     )}
                     {releaseQuote?.recorded && (
-                      <div className={rowCls}><span className="text-muted-foreground">Unused time</span><span className="text-xs text-muted-foreground">{releaseQuote.recorded.mode === "none" ? "No return recorded" : `${formatRupees(releaseQuote.recorded.amount)} ${releaseQuote.recorded.mode} recorded`}</span></div>
+                      <div className={rowCls}><span className="text-muted-foreground">Unused time</span><span className="text-xs text-muted-foreground">{releaseQuote.recorded.mode === "none" ? "No return recorded" : `${fmt(releaseQuote.recorded.amount)} ${releaseQuote.recorded.mode} recorded`}</span></div>
                     )}
-                    {historicalPendingExtraAmount > 0 && <div className={rowCls}><span className="text-muted-foreground">Earlier extra time</span><span className="tabular-nums">{formatRupees(historicalPendingExtraAmount)}</span></div>}
-                    {pendingMealsAmount > 0 && <div className={rowCls}><span className="text-muted-foreground">Meals unpaid</span><span className="tabular-nums">{formatRupees(pendingMealsAmount)}</span></div>}
-                    {pendingBaseAmount > 0 && <div className={rowCls}><span className="text-muted-foreground">Booking unpaid</span><span className="tabular-nums">{formatRupees(pendingBaseAmount)}</span></div>}
+                    {historicalPendingExtraAmount > 0 && <div className={rowCls}><span className="text-muted-foreground">Earlier extra time</span><span className="tabular-nums">{fmt(historicalPendingExtraAmount)}</span></div>}
+                    {pendingMealsAmount > 0 && <div className={rowCls}><span className="text-muted-foreground">Meals unpaid</span><span className="tabular-nums">{fmt(pendingMealsAmount)}</span></div>}
+                    {pendingBaseAmount > 0 && <div className={rowCls}><span className="text-muted-foreground">Booking unpaid</span><span className="tabular-nums">{fmt(pendingBaseAmount)}</span></div>}
                     {!upiQr && dueBeforeWaive + kioskDue - pendingReduction > 0 && (
                       <div className={rowCls}>
                         <span className="text-muted-foreground">Discount</span>
@@ -1036,9 +1071,9 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                     <p role="alert" className="mt-1 text-xs text-amber-300">{runtimeBill?.billing.pricing_error || runtimeError || "PC extra time could not be priced yet."} <button type="button" className="underline" onClick={() => setSummaryVersion((v) => v + 1)}>Retry</button></p>
                   )}
 
-                  <div className="mt-3 space-y-1.5">
+                  <div className="mt-3 space-y-1.5 border-t border-border pt-3">
                     {(payableAmount > 0 || returnAmount === 0) && (
-                      <div className="flex items-baseline justify-between"><span className="text-muted-foreground">Collect</span><strong className="text-2xl tabular-nums text-foreground">{formatRupees(payableAmount)}</strong></div>
+                      <div className="flex items-baseline justify-between"><span className="text-sm font-medium text-foreground">To collect</span><strong className="text-3xl font-semibold tabular-nums text-foreground">{fmt(payableAmount)}</strong></div>
                     )}
                     {returnAmount > 0 && (
                       <div className="flex items-baseline justify-between gap-2">
@@ -1049,19 +1084,19 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                               {returnMode === "refund" ? "Give credit instead" : "Refund instead"}
                             </button>
                           )}
-                          <strong className="text-2xl tabular-nums text-emerald-400">{formatRupees(returnAmount)}</strong>
+                          <strong className="text-2xl tabular-nums text-emerald-400">{fmt(returnAmount)}</strong>
                         </span>
                       </div>
                     )}
                   </div>
 
                   {!upiQr && payableAmount > 0 && (
-                    <div className="mt-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Payment method">
+                    <div className="mt-3 grid gap-1 rounded-lg border border-border bg-muted/20 p-1" style={{ gridTemplateColumns: `repeat(${methods.length}, minmax(0, 1fr))` }} role="radiogroup" aria-label="Payment method">
                       {methods.map(({ key, label, Icon }) => (
-                        <button key={key} type="button" role="radio" aria-checked={paymentMode === key} disabled={loading}
+                        <button key={key} type="button" role="radio" aria-checked={paymentMode === key} disabled={loading} title={label}
                           onClick={() => setPaymentMode(key)} onKeyDown={(e) => handlePaymentModeKeyDown(e, key)}
-                          className={`${chip(paymentMode === key)} inline-flex items-center gap-1.5`}>
-                          <Icon className="h-3.5 w-3.5" />{label}
+                          className={`flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-md px-1 text-sm font-medium transition-colors disabled:opacity-50 ${paymentMode === key ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/40" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}>
+                          <Icon className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{label}</span>
                         </button>
                       ))}
                     </div>
@@ -1070,7 +1105,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                   {paymentMode === "credit" && payableAmount > 0 && (
                     <div className="mt-2 rounded-md border border-border bg-card px-3 py-2 text-xs">
                       {creditAccountLoading ? <span className="text-muted-foreground">Loading credit account…</span>
-                        : creditAccount?.is_active ? <span className="text-muted-foreground">Credit available {formatRupees(availableCreditAmount)}{availableCreditAmount < bookingPayable ? " · not enough" : ""}</span>
+                        : creditAccount?.is_active ? <span className="text-muted-foreground">Credit available {fmt(availableCreditAmount)}{availableCreditAmount < bookingPayable ? " · not enough" : ""}</span>
                         : <span className="flex items-center justify-between gap-2 text-red-300">{creditAccountError || "No credit account for this gamer."}<button type="button" onClick={() => setShowCreditAccountModal(true)} className={buttonVariants({ variant: "soft-info", size: "sm" })}>Create</button></span>}
                     </div>
                   )}
@@ -1097,7 +1132,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
 
               {!upiQr && paymentSummary && !summaryLoading && (
                 <div className="flex gap-2 border-t border-border px-4 py-3">
-                  <button type="button" onClick={() => setShowOverlay(false)} disabled={loading} className="rounded-md border border-border bg-card px-4 py-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50">Cancel</button>
+                  <button type="button" onClick={() => setShowOverlay(false)} disabled={loading} className="rounded-md px-4 py-2.5 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">Cancel</button>
                   <button
                     type="button"
                     onClick={handleSettle}

@@ -36,20 +36,20 @@ export function printableUrl(url: string): string {
 export const QR_SOURCE = { utm_source: "dashboard_qr", utm_medium: "qr" };
 export const SHARE_SOURCE = { utm_source: "dashboard_link", utm_medium: "share" };
 
-const FONT = `system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif`;
-const INK = "#0b0b0f";
-const MUTED = "#55556a";
-const GREEN = "#138a13";
+// Same font stack as the dashboard (app/globals.css).
+const FONT = `-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", Inter, "Segoe UI", Roboto, Arial, sans-serif`;
 
-function loadImage(src: string): Promise<HTMLImageElement | null> {
+function loadImage(src: string, crossOrigin = false): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
+    // Cafe logos live on another host (Cloudinary). Loading them with CORS keeps the canvas exportable;
+    // a host without CORS headers fails here and the poster falls back to the cafe's initials.
+    if (crossOrigin) img.crossOrigin = "anonymous";
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
     img.src = src;
   });
 }
-
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -112,41 +112,85 @@ export function renderQrCanvas(url: string, sizePx = 1024): HTMLCanvasElement {
 
 export type PosterStyle = "gaming" | "ink-saver";
 
-interface PosterInput { cafeName: string; qrUrl: string; displayUrl: string }
+interface PosterInput {
+  cafeName: string;
+  qrUrl: string;
+  displayUrl: string;
+  /** The cafe's profile logo from Settings > Cafe Profile (cafeProfile.profileImage). */
+  logoUrl?: string | null;
+}
 
-/** An A4 portrait poster (150 dpi) with Hash branding, the cafe name and the booking QR. */
+/** An A4 portrait poster (150 dpi) with the cafe's logo and name, the booking QR and Hash branding. */
 export async function renderPosterCanvas(input: PosterInput, style: PosterStyle = "gaming"): Promise<HTMLCanvasElement> {
-  return style === "ink-saver" ? renderInkSaverPoster(input) : renderGamingPoster(input);
+  return renderPoster(input, style === "ink-saver" ? INK_SAVER : DARK);
 }
 
-// Same type and colours as hashforgamers.com: Anton headlines, Orbitron labels, pink-orange-yellow gradient on black.
-const ANTON = `"HashPosterAnton", Impact, "Arial Narrow", sans-serif`;
-const ORBITRON = `"HashPosterOrbitron", ${FONT}`;
-const GRADIENT = ["#ff3d8b", "#ff9a3d", "#ffd23d"];
-
-let fontsReady: Promise<void> | null = null;
-function loadPosterFonts(): Promise<void> {
-  if (!fontsReady) {
-    fontsReady = (async () => {
-      if (typeof FontFace === "undefined") return;
-      const faces = [
-        new FontFace("HashPosterAnton", "url(/fonts/poster/anton.woff2)"),
-        new FontFace("HashPosterOrbitron", "url(/fonts/poster/orbitron.woff2)"),
-      ];
-      await Promise.all(faces.map(async (face) => {
-        try { document.fonts.add(await face.load()); } catch { /* falls back to Impact / system font */ }
-      }));
-    })();
-  }
-  return fontsReady;
+/** Hash's placeholder logo is what Settings shows when a cafe has not uploaded one. */
+function isCafeLogo(url?: string | null): url is string {
+  return !!url && /^(https?:|data:|blob:|\/)/.test(url) && !/hash_for_gamer_logo/i.test(url);
 }
 
-function gradientAcross(ctx: CanvasRenderingContext2D, x0: number, x1: number) {
-  const g = ctx.createLinearGradient(x0, 0, x1, 0);
-  g.addColorStop(0, GRADIENT[0]);
-  g.addColorStop(0.55, GRADIENT[1]);
-  g.addColorStop(1, GRADIENT[2]);
-  return g;
+interface PosterTheme {
+  dark: boolean;
+  bg: string;
+  card: string | null;
+  border: string;
+  text: string;
+  muted: string;
+  accent: string;
+  accentSoft: string;
+  badgeFill: string | null;
+  chipText: string;
+  chipFill: string | null;
+  chipBorder: string;
+  chipDot: string;
+  hashLogo: string;
+}
+
+// Colours from the dashboard's dark theme (app/globals.css): app base, card surface, Hash blue, muted text.
+const DARK: PosterTheme = {
+  dark: true,
+  bg: "#0b0d12",
+  card: "#12151c",
+  border: "rgba(255,255,255,0.08)",
+  text: "#f2f4f8",
+  muted: "#959aa8",
+  accent: "#4f7cf8",
+  accentSoft: "#8aa6ff",
+  badgeFill: "rgba(79,124,248,0.14)",
+  chipText: "#6ee7b7",
+  chipFill: "rgba(16,185,129,0.14)",
+  chipBorder: "rgba(52,211,153,0.40)",
+  chipDot: "#34d399",
+  hashLogo: "/poster/hash-logo.png",
+};
+
+// Same layout on white with outlines only, so office printers spend ink on the QR and text.
+const INK_SAVER: PosterTheme = {
+  dark: false,
+  bg: "#ffffff",
+  card: null,
+  border: "#d5d9e0",
+  text: "#0b0d12",
+  muted: "#5c6270",
+  accent: "#2f5bea",
+  accentSoft: "#2f5bea",
+  badgeFill: null,
+  chipText: "#047857",
+  chipFill: null,
+  chipBorder: "#9fd8c0",
+  chipDot: "#10b981",
+  hashLogo: "/blackhashlogo2.png",
+};
+
+function glow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, alpha: number) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, color);
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = g;
+  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  ctx.globalAlpha = 1;
 }
 
 function spacedText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, spacingPx: number, align: "left" | "center" | "right" = "left") {
@@ -160,213 +204,273 @@ function spacedText(ctx: CanvasRenderingContext2D, text: string, x: number, y: n
   return width;
 }
 
-function glow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, alpha: number) {
-  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-  g.addColorStop(0, color);
-  g.addColorStop(1, "rgba(0,0,0,0)");
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = g;
-  ctx.fillRect(x - r, y - r, r * 2, r * 2);
-  ctx.globalAlpha = 1;
+function initials(name: string): string {
+  const words = name.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+  const pick = words.length > 1 ? [words[0], words[1]] : words;
+  return pick.map((w) => Array.from(w)[0]).join("").toUpperCase().slice(0, 2) || "#";
 }
 
-async function renderGamingPoster({ cafeName, qrUrl, displayUrl }: PosterInput): Promise<HTMLCanvasElement> {
-  const W = 1240, H = 1754, M = 90;
-  await loadPosterFonts();
-  const logo = await loadImage("/poster/hash-logo.png");
+/** The cafe logo in a round frame, like the Cafe Profile avatar in Settings; initials when there is none. */
+function drawCafeLogo(ctx: CanvasRenderingContext2D, t: PosterTheme, logo: HTMLImageElement | null, name: string, cx: number, cy: number, r: number) {
+  // Ring
+  ctx.save();
+  if (t.dark) {
+    ctx.shadowColor = "rgba(79,124,248,0.55)";
+    ctx.shadowBlur = 60;
+  }
+  ctx.beginPath();
+  ctx.arc(cx, cy, r + 10, 0, Math.PI * 2);
+  if (t.dark) {
+    const ring = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    ring.addColorStop(0, "#4f7cf8");
+    ring.addColorStop(1, "#8b5cf6");
+    ctx.fillStyle = ring;
+    ctx.fill();
+  } else {
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = t.border;
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.closePath();
+  ctx.clip();
+  if (logo) {
+    // Logos are usually drawn for a white background, as Settings shows them.
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    const box = r * 2 * 0.86;
+    const scale = Math.min(box / logo.naturalWidth, box / logo.naturalHeight);
+    const w = logo.naturalWidth * scale, h = logo.naturalHeight * scale;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(logo, cx - w / 2, cy - h / 2, w, h);
+  } else {
+    if (t.dark) {
+      const fill = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+      fill.addColorStop(0, "#1b2340");
+      fill.addColorStop(1, "#141a2e");
+      ctx.fillStyle = fill;
+    } else {
+      ctx.fillStyle = "#ffffff";
+    }
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    ctx.fillStyle = t.accentSoft;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `800 ${Math.round(r * 0.8)}px ${FONT}`;
+    ctx.fillText(initials(name), cx, cy + r * 0.04);
+  }
+  ctx.restore();
+}
+
+function chip(ctx: CanvasRenderingContext2D, t: PosterTheme, text: string, right: number, cy: number) {
+  ctx.font = `600 24px ${FONT}`;
+  const tw = ctx.measureText(text).width;
+  const h = 52, w = tw + 72, x = right - w, y = cy - h / 2;
+  roundRect(ctx, x, y, w, h, h / 2);
+  if (t.chipFill) { ctx.fillStyle = t.chipFill; ctx.fill(); }
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = t.chipBorder;
+  ctx.stroke();
+  ctx.fillStyle = t.chipDot;
+  ctx.beginPath();
+  ctx.arc(x + 30, cy, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = t.chipText;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, x + 50, cy + 1);
+}
+
+async function renderPoster({ cafeName, qrUrl, displayUrl, logoUrl }: PosterInput, t: PosterTheme): Promise<HTMLCanvasElement> {
+  const W = 1240, H = 1754, M = 80;
+  const name = cafeName.trim() || "Our Café";
+  const [hashLogo, cafeLogo] = await Promise.all([
+    loadImage(t.hashLogo),
+    isCafeLogo(logoUrl) ? loadImage(logoUrl, true) : Promise.resolve(null),
+  ]);
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext("2d")!;
 
-  // Background: black with the site's pink/orange glows and a faint grid.
-  ctx.fillStyle = "#000";
+  // Background
+  ctx.fillStyle = t.bg;
   ctx.fillRect(0, 0, W, H);
-  glow(ctx, W - 40, 140, 760, GRADIENT[0], 0.42);
-  glow(ctx, 60, H - 260, 720, GRADIENT[1], 0.28);
-  glow(ctx, W / 2, 1120, 560, GRADIENT[0], 0.22);
-  ctx.strokeStyle = "rgba(255,255,255,0.045)";
-  ctx.lineWidth = 1;
-  for (let gx = 0; gx <= W; gx += 62) { ctx.beginPath(); ctx.moveTo(gx + 0.5, 0); ctx.lineTo(gx + 0.5, H); ctx.stroke(); }
-  for (let gy = 0; gy <= H; gy += 62) { ctx.beginPath(); ctx.moveTo(0, gy + 0.5); ctx.lineTo(W, gy + 0.5); ctx.stroke(); }
+  if (t.dark) {
+    glow(ctx, W - 120, 120, 820, "#4f7cf8", 0.30);
+    glow(ctx, 80, H - 200, 760, "#8b5cf6", 0.16);
+    ctx.strokeStyle = "rgba(255,255,255,0.025)";
+    ctx.lineWidth = 1;
+    for (let gx = 0; gx <= W; gx += 62) { ctx.beginPath(); ctx.moveTo(gx + 0.5, 0); ctx.lineTo(gx + 0.5, H); ctx.stroke(); }
+    for (let gy = 0; gy <= H; gy += 62) { ctx.beginPath(); ctx.moveTo(0, gy + 0.5); ctx.lineTo(W, gy + 0.5); ctx.stroke(); }
+  } else {
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = t.border;
+    roundRect(ctx, 36, 36, W - 72, H - 72, 40);
+    ctx.stroke();
+  }
 
-  // Top bar: logo, kicker, site.
-  ctx.textBaseline = "middle";
-  if (logo) ctx.drawImage(logo, M - 10, 62, 132, 132);
-  ctx.fillStyle = "#cfcfcf";
-  ctx.font = `600 24px ${ORBITRON}`;
-  spacedText(ctx, "BOOK ON HASH", W - M, 128, 9, "right");
-
-  // Headline
-  ctx.textBaseline = "alphabetic";
+  // Header: Hash mark like the dashboard sidebar, and a status chip like the top bar.
+  const headY = 112;
+  if (hashLogo) ctx.drawImage(hashLogo, M, headY - 44, 88, 88);
   ctx.textAlign = "left";
-  ctx.font = `400 168px ${ANTON}`;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillText("SCAN. BOOK.", M, 400);
-  const lineTwo = "GAME ON.";
-  ctx.fillStyle = gradientAcross(ctx, M, M + ctx.measureText(lineTwo).width);
-  ctx.fillText(lineTwo, M, 400 + 162);
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = t.text;
+  ctx.font = `700 32px ${FONT}`;
+  ctx.fillText("Hash", M + 106, headY - 4);
+  ctx.fillStyle = t.muted;
+  ctx.font = `500 24px ${FONT}`;
+  ctx.fillText("for Gamers", M + 106, headY + 28);
+  chip(ctx, t, "Online booking open", W - M, headY);
+  ctx.fillStyle = t.border;
+  ctx.fillRect(M, 196, W - 2 * M, 2);
 
-  // Gradient bar + cafe name
-  ctx.fillStyle = gradientAcross(ctx, M, M + 170);
-  roundRect(ctx, M, 610, 170, 10, 5);
-  ctx.fill();
-  ctx.fillStyle = "#ffffff";
-  const name = fitText(ctx, (cafeName.trim() || "Our Café").toUpperCase(), W - 2 * M, 84, 46, 2, 400, ANTON);
-  ctx.font = `400 ${name.px}px ${ANTON}`;
-  let y = 640 + name.px;
-  name.lines.forEach((line, i) => { ctx.fillText(line, M, y); if (i < name.lines.length - 1) y += name.px * 1.14; });
+  // Cafe identity
+  const logoR = 124;
+  const logoCy = 250 + logoR;
+  drawCafeLogo(ctx, t, cafeLogo, name, W / 2, logoCy, logoR);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = t.text;
+  const title = fitText(ctx, name, W - 2 * M - 40, 88, 50, 2, 800);
+  ctx.font = `800 ${title.px}px ${FONT}`;
+  let y = logoCy + logoR + 44 + title.px * 0.82;
+  title.lines.forEach((line, i) => { ctx.fillText(line, W / 2, y); if (i < title.lines.length - 1) y += title.px * 1.12; });
+  y += 58;
+  ctx.fillStyle = t.muted;
+  ctx.font = `500 32px ${FONT}`;
+  ctx.fillText("Book your gaming slot online", W / 2, y);
 
-  // QR card: white so every phone scans it, with a gradient rim and pink glow.
-  const below = 330;
-  const qrTop = Math.max(y + 130, 900);
-  const qrSize = Math.max(520, Math.min(600, H - below - qrTop));
-  const cardPad = 30;
-  const cardX = W - M - qrSize - cardPad * 2, cardY = qrTop - cardPad, cardW = qrSize + cardPad * 2;
+  // Main card: headline and steps on the left, the QR on a white tile on the right.
+  const footerH = 150, linkH = 170;
+  const cardX = M, cardW = W - 2 * M, pad = 48;
+  const cardY = Math.max(y + 60, 760);
+  const tile = Math.max(470, Math.min(556, H - footerH - linkH - cardY - pad * 2));
+  const cardH = tile + pad * 2;
+  roundRect(ctx, cardX, cardY, cardW, cardH, 36);
+  if (t.card) { ctx.fillStyle = t.card; ctx.fill(); }
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = t.border;
+  ctx.stroke();
+
+  const tileX = cardX + cardW - pad - tile, tileY = cardY + pad;
   ctx.save();
-  ctx.shadowColor = "rgba(255,61,139,0.55)";
-  ctx.shadowBlur = 70;
-  ctx.fillStyle = gradientAcross(ctx, cardX, cardX + cardW);
-  roundRect(ctx, cardX - 8, cardY - 8, cardW + 16, cardW + 16, 44);
-  ctx.fill();
+  if (t.dark) {
+    ctx.shadowColor = "rgba(79,124,248,0.6)";
+    ctx.shadowBlur = 50;
+    ctx.fillStyle = "#4f7cf8";
+    roundRect(ctx, tileX - 5, tileY - 5, tile + 10, tile + 10, 34);
+    ctx.fill();
+  }
   ctx.restore();
   ctx.fillStyle = "#ffffff";
-  roundRect(ctx, cardX, cardY, cardW, cardW, 36);
+  roundRect(ctx, tileX, tileY, tile, tile, 30);
   ctx.fill();
-  drawQr(ctx, encodeQr(qrUrl, "Q"), cardX + cardPad, qrTop, qrSize, 1);
+  if (!t.dark) { ctx.lineWidth = 3; ctx.strokeStyle = t.border; ctx.stroke(); }
+  const qrPad = Math.round(tile * 0.06);
+  drawQr(ctx, encodeQr(qrUrl, "Q"), tileX + qrPad, tileY + qrPad, tile - qrPad * 2, 0);
 
-  // Steps, left of the QR
-  const stepsX = M;
-  const steps: [string, string, string][] = [
-    ["01", "Scan the code", "Phone camera or Google Lens"],
-    ["02", "Log in", "With Google or Apple"],
-    ["03", "Pick your slot", "Pay online or at the café"],
-  ];
-  const stepGap = (cardW - 20) / 3;
-  steps.forEach(([num, title, sub], i) => {
-    const sy = cardY + 92 + i * stepGap;
-    ctx.font = `400 92px ${ANTON}`;
-    ctx.fillStyle = gradientAcross(ctx, stepsX, stepsX + 110);
-    ctx.fillText(num, stepsX, sy);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = `700 38px ${FONT}`;
-    ctx.fillText(title, stepsX, sy + 54);
-    ctx.fillStyle = "#9a9a9a";
-    ctx.font = `500 26px ${FONT}`;
-    ctx.fillText(sub, stepsX, sy + 92);
-  });
-
-  // URL pill
-  const pillY = cardY + cardW + 80;
-  ctx.font = `700 34px ${FONT}`;
-  const link = fitUrl(ctx, displayUrl, W - 2 * M - 80, 34, 24);
-  ctx.font = `700 ${link.px}px ${FONT}`;
-  const pillW = ctx.measureText(link.lines[0]).width + 80;
-  ctx.fillStyle = "#ffffff";
-  roundRect(ctx, M, pillY, pillW, 78, 39);
-  ctx.fill();
-  ctx.fillStyle = "#000000";
-  ctx.textBaseline = "middle";
-  ctx.fillText(link.lines[0], M + 40, pillY + 40);
-
-  // Footer
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#6f6f6f";
-  ctx.font = `600 18px ${ORBITRON}`;
-  spacedText(ctx, "POWERED BY HASH FOR GAMERS", W / 2, H - 70, 6, "center");
-  ctx.fillStyle = gradientAcross(ctx, 0, W);
-  ctx.fillRect(0, H - 14, W, 14);
-  ctx.textBaseline = "alphabetic";
-  return canvas;
-}
-
-/** Light A4 version that uses little ink. */
-async function renderInkSaverPoster({ cafeName, qrUrl, displayUrl }: PosterInput): Promise<HTMLCanvasElement> {
-  const W = 1240, H = 1754;
-  const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, W, H);
-
-  // Frame
-  ctx.lineWidth = 10;
-  ctx.strokeStyle = INK;
-  roundRect(ctx, 40, 40, W - 80, H - 80, 36);
-  ctx.stroke();
-  ctx.fillStyle = GREEN;
-  ctx.fillRect(40 + 36, 40 - 5, W - 80 - 72, 10);
-
-  ctx.textAlign = "center";
-  ctx.textBaseline = "alphabetic";
-
-  // Logo
-  const logo = await loadImage("/blackhashlogo2.png");
-  if (logo) ctx.drawImage(logo, W / 2 - 110, 70, 220, 220);
-
-  // Headline
-  ctx.fillStyle = GREEN;
-  ctx.font = `800 40px ${FONT}`;
-  ctx.fillText("BOOK YOUR GAMING SLOT ONLINE", W / 2, 340);
-
-  // Cafe name
-  ctx.fillStyle = INK;
-  const name = fitText(ctx, cafeName.trim() || "Our Café", W - 220, 92, 48, 2);
-  ctx.font = `800 ${name.px}px ${FONT}`;
-  let y = 340 + 40 + name.px;
-  name.lines.forEach((line) => { ctx.fillText(line, W / 2, y); y += name.px * 1.15; });
-
-  // QR card
-  // The QR shrinks (down to ~11 cm on A4) when a long cafe name takes two lines.
-  const qrTop = Math.max(y + 10, 560);
-  const textBelowQr = 24 + 84 + 70 + 64;
-  const qrSize = Math.max(640, Math.min(720, H - 150 - textBelowQr - qrTop));
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = INK;
-  roundRect(ctx, W / 2 - qrSize / 2 - 24, qrTop - 24, qrSize + 48, qrSize + 48, 28);
-  ctx.stroke();
-  drawQr(ctx, encodeQr(qrUrl, "Q"), W / 2 - qrSize / 2, qrTop, qrSize, 2);
-
-  // Call to action
-  let ty = qrTop + qrSize + 24 + 84;
-  ctx.fillStyle = INK;
-  ctx.font = `800 52px ${FONT}`;
-  ctx.fillText("Scan with your phone camera", W / 2, ty);
-
-  ty += 70;
-  ctx.font = `500 32px ${FONT}`;
-  ctx.fillStyle = MUTED;
-  const steps = ["1  Scan", "2  Log in with Google or Apple", "3  Pick a slot and play"];
-  const gap = 46;
-  const widths = steps.map((s) => ctx.measureText(s).width);
-  let sx = W / 2 - (widths.reduce((a, b) => a + b, 0) + gap * (steps.length - 1)) / 2;
+  const leftX = cardX + pad, leftW = tileX - 28 - leftX;
+  const scale = tile / 556;
   ctx.textAlign = "left";
-  steps.forEach((s, i) => {
-    const [num, ...rest] = s.split("  ");
-    ctx.fillStyle = GREEN;
-    ctx.font = `800 32px ${FONT}`;
-    ctx.fillText(num, sx, ty);
-    const nw = ctx.measureText(`${num} `).width;
-    ctx.fillStyle = MUTED;
-    ctx.font = `500 32px ${FONT}`;
-    ctx.fillText(` ${rest.join(" ")}`, sx + nw - 6, ty);
-    sx += widths[i] + gap;
-  });
-  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  const hPx = Math.round(70 * scale);
+  ctx.font = `800 ${hPx}px ${FONT}`;
+  let ly = tileY + hPx * 0.86;
+  ctx.fillStyle = t.text;
+  ctx.fillText("Scan.", leftX, ly); ly += hPx * 1.08;
+  ctx.fillText("Book.", leftX, ly); ly += hPx * 1.08;
+  const go = "Game on.";
+  const gw = ctx.measureText(go).width;
+  if (t.dark) {
+    const g = ctx.createLinearGradient(leftX, 0, leftX + gw, 0);
+    g.addColorStop(0, "#6f95ff");
+    g.addColorStop(1, "#a78bfa");
+    ctx.fillStyle = g;
+  } else {
+    ctx.fillStyle = t.accent;
+  }
+  ctx.fillText(go, leftX, ly);
 
-  // Link for people who can't scan
-  ty += 64;
-  ctx.fillStyle = INK;
-  const link = fitUrl(ctx, displayUrl, W - 240, 34, 22);
+  const steps: [string, string][] = [
+    ["Scan the code", "Phone camera or Google Lens"],
+    ["Log in", "With Google or Apple"],
+    ["Pick your slot", "Pay online or at the café"],
+  ];
+  const stepsTop = ly + 46 * scale;
+  const stepGap = (tileY + tile - stepsTop) / steps.length;
+  const badgeR = 25;
+  const textX = leftX + badgeR * 2 + 20;
+  // One size for every step's subtitle, the largest that fits them all.
+  const subPx = Math.min(...steps.map(([, sub]) => fitText(ctx, sub, leftW - (textX - leftX), 22, 17, 1, 500).px));
+  steps.forEach(([head, sub], i) => {
+    const sy = stepsTop + i * stepGap + stepGap / 2;
+    ctx.beginPath();
+    ctx.arc(leftX + badgeR, sy - 2, badgeR, 0, Math.PI * 2);
+    if (t.badgeFill) { ctx.fillStyle = t.badgeFill; ctx.fill(); }
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = t.dark ? "rgba(79,124,248,0.6)" : t.accent;
+    ctx.stroke();
+    ctx.fillStyle = t.accentSoft;
+    ctx.font = `700 24px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(i + 1), leftX + badgeR, sy - 1);
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    const tx = textX;
+    ctx.fillStyle = t.text;
+    ctx.font = `700 ${Math.round(30 * Math.max(scale, 0.9))}px ${FONT}`;
+    ctx.fillText(head, tx, sy - 6);
+    ctx.fillStyle = t.muted;
+    ctx.font = `500 ${subPx}px ${FONT}`;
+    ctx.fillText(sub, tx, sy + 26);
+  });
+
+  // Booking link, styled like the dashboard's link field (no white banner).
+  let fy = cardY + cardH + 58;
+  ctx.fillStyle = t.muted;
+  ctx.font = `600 20px ${FONT}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  spacedText(ctx, "OR OPEN THIS LINK", M + 4, fy, 3);
+  fy += 20;
+  const fieldH = 86;
+  roundRect(ctx, M, fy, W - 2 * M, fieldH, 20);
+  if (t.card) { ctx.fillStyle = t.card; ctx.fill(); }
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = t.dark ? "rgba(255,255,255,0.12)" : t.border;
+  ctx.stroke();
+  // Globe icon
+  const ix = M + 50, iy = fy + fieldH / 2;
+  ctx.strokeStyle = t.accentSoft;
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(ix, iy, 16, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(ix, iy, 7, 16, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(ix - 16, iy); ctx.lineTo(ix + 16, iy); ctx.stroke();
+  const link = fitUrl(ctx, displayUrl, W - 2 * M - 120, 34, 22);
   ctx.font = `700 ${link.px}px ${FONT}`;
-  ctx.fillText(link.lines[0], W / 2, ty);
+  ctx.fillStyle = t.text;
+  ctx.textBaseline = "middle";
+  ctx.fillText(link.lines[0], M + 88, iy + 1);
 
   // Footer
-  ctx.fillStyle = MUTED;
-  ctx.font = `600 26px ${FONT}`;
-  ctx.fillText("Powered by Hash for Gamers", W / 2, H - 80);
-
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = t.muted;
+  ctx.font = `500 22px ${FONT}`;
+  ctx.fillText("Powered by Hash for Gamers  ·  hashforgamers.com", W / 2, H - 76);
+  if (t.dark) {
+    const bar = ctx.createLinearGradient(0, 0, W, 0);
+    bar.addColorStop(0, "#4f7cf8");
+    bar.addColorStop(1, "#8b5cf6");
+    ctx.fillStyle = bar;
+    ctx.fillRect(0, H - 10, W, 10);
+  }
   return canvas;
 }
 

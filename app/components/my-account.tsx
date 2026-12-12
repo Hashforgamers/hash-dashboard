@@ -1,4 +1,5 @@
 "use client";
+import { SubscriptionManager } from "@/app/components/subscription-manager"
 import { toast } from "sonner";
 import WhatsAppSettings from "./whatsapp-settings";
 import OwnerSecuritySettings from "./owner-security-settings";
@@ -8,7 +9,9 @@ import { TimeField } from "./time-field";
 import { normalizeOperatingHours, validateOperatingDay, type OperatingDay } from "@/lib/operating-hours";
 import { CafeRequests } from './cafe-requests';
 import { CafeWalletWorkspace } from './cafe-wallet-workspace';
+import { SettlementSummaryPanel } from "./settlement-summary-panel";
 import { useState, useEffect, useRef } from "react";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,7 +40,7 @@ import { jwtDecode } from "jwt-decode";
 import { DASHBOARD_URL } from "@/src/config/env";
 import { VENDOR_ONBOARD_URL } from "@/src/config/env"
 import { BOOKING_URL } from "@/src/config/env"
-import HashLoader from "./ui/HashLoader";
+import { SectionSkeleton } from "@/components/ui/section-skeleton";
 import { motion } from "framer-motion";
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faIndianRupeeSign } from '@fortawesome/free-solid-svg-icons'
@@ -91,6 +94,7 @@ export function MyAccount() {
   const isOwnerSession = (activeStaff?.role || "owner") === "owner";
   const [cafeImages, setCafeImages] = useState<string[]>([]);
   const [page, setPage] = useState<string | null>("Cafe Gallery");
+  const [notificationTab, setNotificationTab] = useState("whatsapp");
   const linkedSectionRef = useRef<string | null>(null);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -115,6 +119,10 @@ export function MyAccount() {
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
   const [previewDocument, setPreviewDocument] = useState<string | null>(null);
   const [previewDocumentName, setPreviewDocumentName] = useState<string>("");
+  const [previewDocumentKind, setPreviewDocumentKind] = useState<"pdf" | "image" | "file">("pdf");
+  const [previewDocumentState, setPreviewDocumentState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [previewDocumentError, setPreviewDocumentError] = useState<string>("");
+  const [previewDocumentFileName, setPreviewDocumentFileName] = useState<string>("document");
   const [uploadingDocumentId, setUploadingDocumentId] = useState<number | null>(null);
   const [uploadingDocumentType, setUploadingDocumentType] = useState<string | null>(null);
   const [documentActionMessage, setDocumentActionMessage] = useState<string | null>(null);
@@ -174,18 +182,6 @@ const [loadingPayAtCafeAutomation, setLoadingPayAtCafeAutomation] = useState(fal
 const [savingPayAtCafeAutomation, setSavingPayAtCafeAutomation] = useState(false);
 const [subscriptionHistory, setSubscriptionHistory] = useState<any[]>([]);
 const [loadingSubscriptionHistory, setLoadingSubscriptionHistory] = useState(false);
-const [settlementRows, setSettlementRows] = useState<any[]>([]);
-const [settlementTotals, setSettlementTotals] = useState<any>(null);
-const [loadingSettlementSummary, setLoadingSettlementSummary] = useState(false);
-const [settlementFromDate, setSettlementFromDate] = useState(() => {
-  const today = new Date();
-  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-01`;
-});
-const [settlementToDate, setSettlementToDate] = useState(() => {
-  const today = new Date();
-  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-});
-
 // Add these new state variables after your existing bank states
 const [showPaymentDialog, setShowPaymentDialog] = useState(false);
 const [selectedPaymentMethod, setSelectedPaymentMethod] = useState('bank'); // 'bank' or 'upi'
@@ -576,30 +572,6 @@ const fetchSubscriptionHistory = async () => {
   }
 };
 
-const fetchSettlementSummary = async () => {
-  if (!vendorId) return;
-  setLoadingSettlementSummary(true);
-  try {
-    const res = await api.get<any>(
-      `${DASHBOARD_URL}/api/vendor/${vendorId}/settlements/summary?from=${settlementFromDate}&to=${settlementToDate}`,
-      { timeoutMs: 12_000, retries: 1 }
-    );
-    if (res?.success) {
-      setSettlementRows(Array.isArray(res.rows) ? res.rows : []);
-      setSettlementTotals(res.totals || null);
-    } else {
-      setSettlementRows([]);
-      setSettlementTotals(null);
-    }
-  } catch (error) {
-    console.error("Error fetching settlement summary:", error);
-    setSettlementRows([]);
-    setSettlementTotals(null);
-  } finally {
-    setLoadingSettlementSummary(false);
-  }
-};
-
 // Handle bank form changes
 const handleBankFormChange = (field, value) => {
   setBankForm(prev => ({ ...prev, [field]: value }));
@@ -695,9 +667,7 @@ useEffect(() => {
   } else if (page === "Payment Methods") {
     fetchPaymentMethods();
   } else if (page === "Subscription Details") {
-    fetchSubscriptionHistory();
-  } else if (page === "Settlement Report") {
-    fetchSettlementSummary();
+    // SubscriptionManager loads its own data.
 
   }
 }, [page, vendorId, payoutPage]);
@@ -1210,13 +1180,78 @@ const handleCancelEdit = () => {
   }
   };
 
-  const handleDocumentPreview = (documentUrl: string, documentName: string) => {
-    setPreviewDocument(documentUrl);
-    setPreviewDocumentName(documentName);
+  // Documents are shown through the backend (hfg-dashboard -> hfg-onboard), which checks the
+  // owner's login and fetches the file from storage with a signed link. Raw storage links
+  // break for PDFs and Word files, so they are never opened directly.
+  const ownerAuthHeaders = (): Record<string, string> => {
+    const token = typeof window !== "undefined" ? localStorage.getItem("jwtToken") : null;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  };
+
+  const fetchDocumentBlob = async (documentId: number) => {
+    const response = await fetch(`${DASHBOARD_URL}/api/vendor/${vendorId}/documents/${documentId}/file`, {
+      headers: ownerAuthHeaders(),
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      let message = "Could not open this document. Try again in a moment.";
+      try { message = (await response.json())?.message || message; } catch {}
+      if (response.status === 401) message = "Your login has expired. Sign in again to view documents.";
+      throw new Error(message);
+    }
+    const disposition = response.headers.get("Content-Disposition") || "";
+    const fileName = /filename="?([^";]+)"?/i.exec(disposition)?.[1] || "document";
+    return { blob: await response.blob(), fileName };
+  };
+
+  const handleDocumentPreview = async (doc: { id?: number | null; name?: string }) => {
+    if (!vendorId || !doc?.id) return;
+    if (previewDocument) URL.revokeObjectURL(previewDocument);
+    setPreviewDocument(null);
+    setPreviewDocumentName(doc.name || "Document");
+    setPreviewDocumentError("");
+    setPreviewDocumentState("loading");
+    try {
+      const { blob, fileName } = await fetchDocumentBlob(Number(doc.id));
+      const type = blob.type || "";
+      setPreviewDocumentKind(type === "application/pdf" ? "pdf" : type.startsWith("image/") ? "image" : "file");
+      setPreviewDocumentFileName(fileName);
+      setPreviewDocument(URL.createObjectURL(blob));
+      setPreviewDocumentState("ready");
+    } catch (error: any) {
+      setPreviewDocumentError(error?.message || "Could not open this document.");
+      setPreviewDocumentState("error");
+    }
+  };
+
+  const downloadDocument = async (doc: { id?: number | null }) => {
+    if (!vendorId || !doc?.id) return;
+    try {
+      const { blob, fileName } = await fetchDocumentBlob(Number(doc.id));
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (error: any) {
+      setDocumentActionMessage(error?.message || "Could not download this document.");
+    }
+  };
+
+  const DOCUMENT_EXTENSIONS = ["pdf", "jpg", "jpeg", "png", "webp", "doc", "docx"];
+  const documentFileProblem = (file: File) => {
+    const ext = (file.name.split(".").pop() || "").toLowerCase();
+    if (!DOCUMENT_EXTENSIONS.includes(ext)) return "Upload a PDF, JPG, PNG, WEBP, DOC or DOCX file.";
+    if (file.size === 0) return "The file is empty. Choose the document again.";
+    if (file.size > 8 * 1024 * 1024) return "The file is larger than 8 MB. Upload a smaller copy or a photo of it.";
+    return null;
   };
 
   const handleReplaceDocument = async (documentId: number, file: File | null) => {
     if (!vendorId || !documentId || !file) return;
+    const problem = documentFileProblem(file);
+    if (problem) { setDocumentActionMessage(problem); return; }
     setUploadingDocumentId(documentId);
     setDocumentActionMessage(null);
     try {
@@ -1225,7 +1260,7 @@ const handleCancelEdit = () => {
       const response = await api.put<any, FormData>(
         `${DASHBOARD_URL}/api/vendor/${vendorId}/documents/${documentId}`,
         formData,
-        { timeoutMs: 20_000, retries: 0 }
+        { timeoutMs: 90_000, retries: 0, headers: ownerAuthHeaders() }
       );
       if (!response?.success) {
         throw new Error(response?.message || "Failed to update document");
@@ -1249,6 +1284,8 @@ const handleCancelEdit = () => {
 
   const handleUploadMissingDocument = async (documentType: string, file: File | null) => {
     if (!vendorId || !documentType || !file) return;
+    const problem = documentFileProblem(file);
+    if (problem) { setDocumentActionMessage(problem); return; }
     setUploadingDocumentType(documentType);
     setDocumentActionMessage(null);
     try {
@@ -1258,7 +1295,7 @@ const handleCancelEdit = () => {
       const response = await api.post<any, FormData>(
         `${DASHBOARD_URL}/api/vendor/${vendorId}/documents`,
         formData,
-        { timeoutMs: 20_000, retries: 0 }
+        { timeoutMs: 90_000, retries: 0, headers: ownerAuthHeaders() }
       );
       if (!response?.success) {
         throw new Error(response?.message || "Failed to upload document");
@@ -1281,13 +1318,16 @@ const handleCancelEdit = () => {
   };
 
   const closePreview = () => {
+    if (previewDocument) URL.revokeObjectURL(previewDocument);
+    setPreviewDocumentState("idle");
+    setPreviewDocumentError("");
     setPreviewDocument(null);
     setPreviewDocumentName("");
   };
 
   // Document Preview Modal Component
   const DocumentPreviewModal = () => {
-    if (!previewDocument) return null;
+    if (previewDocumentState === "idle") return null;
     return (
       <div className="fixed inset-0 flex items-center justify-center z-50 p-4 bg-black/60 backdrop-blur-sm">
         <motion.div
@@ -1307,12 +1347,25 @@ const handleCancelEdit = () => {
               <X className="h-5 w-5" />
             </Button>
           </div>
-          <div className="w-full h-[70vh] bg-muted rounded-md overflow-hidden">
-            <iframe
-              src={previewDocument}
-              className="w-full h-full border-0"
-              title="Document Preview"
-            />
+          <div className="w-full h-[70vh] bg-muted rounded-md overflow-hidden flex items-center justify-center">
+            {previewDocumentState === "loading" ? (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Opening document…</div>
+            ) : previewDocumentState === "error" ? (
+              <div className="max-w-sm text-center text-sm text-muted-foreground">
+                <p className="font-medium text-foreground">This document could not be opened</p>
+                <p className="mt-1">{previewDocumentError}</p>
+              </div>
+            ) : previewDocument && previewDocumentKind === "image" ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={previewDocument} alt={previewDocumentName} className="max-h-full max-w-full object-contain" />
+            ) : previewDocument && previewDocumentKind === "pdf" ? (
+              <iframe src={previewDocument} className="w-full h-full border-0" title="Document Preview" />
+            ) : (
+              <div className="max-w-sm text-center text-sm text-muted-foreground">
+                <p className="font-medium text-foreground">No preview for this file type</p>
+                <p className="mt-1">Word files can't be shown here. Download it to check the contents.</p>
+              </div>
+            )}
           </div>
           <div className="mt-4 flex justify-end space-x-2">
             <Button
@@ -1323,11 +1376,19 @@ const handleCancelEdit = () => {
               Close
             </Button>
             <Button
-              onClick={() => window.open(previewDocument, '_blank')}
+              onClick={() => {
+                if (!previewDocument) return;
+                const link = document.createElement("a");
+                link.href = previewDocument;
+                link.download = previewDocumentFileName;
+                link.click();
+              }}
+              disabled={previewDocumentState !== "ready"}
               variant="default"
               className="bg-primary hover:bg-primary/90 text-primary-foreground"
             >
-              Open in New Tab
+              <Download className="mr-1 h-4 w-4" />
+              Download
             </Button>
           </div>
         </motion.div>
@@ -1526,7 +1587,7 @@ const handleDeleteImage = async (imageIndex: number) => {
     prevPageRef.current = page;
   }, [page]);
 
-  if (loading) return <HashLoader className="min-h-[500px]" />;
+  if (loading) return <SectionSkeleton variant="cards" rows={4} label="Loading your account…" />;
   if (!data) return <div className="text-center text-destructive p-8">Failed to load data. Please try again later.</div>;
 
   // Add this Toggle Switch component before your main component
@@ -1642,7 +1703,7 @@ const ToggleSwitch = ({
                   <div className="flex flex-col items-center space-y-3">
                    
                     <div className="relative transition-transform duration-300 ease-in-out hover:scale-105">
-                      <div className="h-32 w-32 rounded-full p-[4px] bg-gradient-to-r from-emerald-500 via-blue-500 to-blue-500 animate-spin-slow">
+                      <div className="h-32 w-32 rounded-full border border-border p-[4px]">
                         <div className="h-full w-full rounded-full bg-background flex items-center justify-center overflow-hidden">
                           <img
                             src={HFG_DEFAULT_LOGO}
@@ -2374,9 +2435,9 @@ const ToggleSwitch = ({
                               />
                               <div>
                                 <button
-                                  onClick={() => handleDocumentPreview(doc.documentUrl, doc.name)}
+                                  onClick={() => void handleDocumentPreview(doc)}
                                   className="font-medium text-primary hover:text-primary/80 hover:underline cursor-pointer text-left disabled:opacity-50 disabled:cursor-not-allowed"
-                                  disabled={!doc.documentUrl}
+                                  disabled={!doc.id || !doc.documentUrl}
                                   type="button"
                                 >
                                   {doc.name}
@@ -2414,12 +2475,12 @@ const ToggleSwitch = ({
                               >
                                 {doc.status === "missing" ? "missing" : doc.status}
                               </Badge>
-                              {doc.documentUrl && (
+                              {doc.id && doc.documentUrl && (
                                 <>
                                   <Button
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => handleDocumentPreview(doc.documentUrl, doc.name)}
+                                    onClick={() => void handleDocumentPreview(doc)}
                                     type="button"
                                     className="border-border text-foreground hover:bg-muted hover:text-foreground"
                                   >
@@ -2429,11 +2490,12 @@ const ToggleSwitch = ({
                                   <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={() => window.open(doc.documentUrl, '_blank')}
+                                    onClick={() => void downloadDocument(doc)}
                                     type="button"
                                     className="text-muted-foreground hover:text-foreground hover:bg-muted"
                                   >
-                                    Open
+                                    <Download className="mr-1 h-4 w-4" />
+                                    Download
                                   </Button>
                                 </>
                               )}
@@ -2443,7 +2505,7 @@ const ToggleSwitch = ({
                                     id={`doc-replace-${doc.id}`}
                                     type="file"
                                     className="hidden"
-                                    accept=".pdf,.png,.jpg,.jpeg,.webp"
+                                    accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"
                                     onChange={(e) => {
                                       const selected = e.target.files?.[0] || null;
                                       void handleReplaceDocument(Number(doc.id), selected);
@@ -2478,7 +2540,7 @@ const ToggleSwitch = ({
                                     id={`doc-upload-${doc.document_type}`}
                                     type="file"
                                     className="hidden"
-                                    accept=".pdf,.png,.jpg,.jpeg,.webp"
+                                    accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"
                                     onChange={(e) => {
                                       const selected = e.target.files?.[0] || null;
                                       void handleUploadMissingDocument(String(doc.document_type || ""), selected);
@@ -3231,8 +3293,16 @@ const ToggleSwitch = ({
   </Card>
 )}
 
-{page === "Notification Preferences" && <WhatsAppSettings />}
 {page === "Notification Preferences" && (
+  <Tabs value={notificationTab} onValueChange={setNotificationTab} className="mb-4">
+    <TabsList>
+      <TabsTrigger value="whatsapp">WhatsApp messages</TabsTrigger>
+      <TabsTrigger value="alerts">Dashboard alerts</TabsTrigger>
+    </TabsList>
+  </Tabs>
+)}
+{page === "Notification Preferences" && notificationTab === "whatsapp" && <WhatsAppSettings />}
+{page === "Notification Preferences" && notificationTab === "alerts" && (
   <Card className="content-card account-panel overflow-hidden">
     <CardHeader className="pb-4">
       <CardTitle className="account-section-title flex items-center gap-2">
@@ -3358,69 +3428,14 @@ const ToggleSwitch = ({
     <CardHeader className="pb-4">
       <CardTitle className="account-section-title flex items-center gap-2">
         <Wallet className="icon-lg text-muted-foreground" />
-        Subscription Details
+        Subscription
       </CardTitle>
       <CardDescription className="account-description">
-        Plan, PC licences and invoices.
+        Your plan, automatic monthly renewals, PC licences and invoices.
       </CardDescription>
     </CardHeader>
     <CardContent>
-      <Button asChild className="mb-4"><Link href="/subscription">Manage subscription</Link></Button>
-      {loadingSubscriptionHistory ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading subscriptions…
-        </div>
-      ) : subscriptionHistory.length ? (
-        <div className="dashboard-table-shell">
-          <div className="dashboard-table-wrap">
-            <table className="dashboard-table min-w-[880px] max-md:min-w-[720px]">
-              <thead>
-                <tr className="table-header">
-                  <th className="table-cell table-header-text text-left">Plan</th>
-                  <th className="table-cell table-header-text text-left">Status</th>
-                  <th className="table-cell table-header-text text-left">Period</th>
-                  <th className="table-cell table-header-text text-left">Amount</th>
-                  <th className="table-cell table-header-text text-left">Invoice</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {subscriptionHistory.map((item: any) => (
-                  <tr key={item.id} className="table-row">
-                    <td className="table-cell table-cell-text">
-                      <div className="font-medium">{item.package?.name || "-"}</div>
-                      <div className="text-xs text-muted-foreground">{item.package?.code || "-"}</div>
-                    </td>
-                    <td className="table-cell table-cell-text">{item.status || "-"}</td>
-                    <td className="table-cell table-cell-text">
-                      {item.period_start ? new Date(item.period_start).toLocaleDateString("en-IN") : "-"}
-                      {" to "}
-                      {item.period_end ? new Date(item.period_end).toLocaleDateString("en-IN") : "-"}
-                    </td>
-                    <td className="table-cell table-cell-text">₹{Number(item.amount_paid || 0).toFixed(2)}</td>
-                    <td className="table-cell table-cell-text">
-                      {item.invoice_url ? (
-                        <a
-                          href={`${DASHBOARD_URL}${item.invoice_url}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 rounded-md border border-primary/40 px-2 py-1 text-xs text-primary hover:bg-primary/10"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                          {item.invoice_number || "Invoice"}
-                        </a>
-                      ) : (
-                        "-"
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : (
-        <p className="text-sm text-muted-foreground">No payment history yet.</p>
-      )}
+      <SubscriptionManager embedded />
     </CardContent>
   </Card>
 )}
@@ -3433,70 +3448,11 @@ const ToggleSwitch = ({
         Date-wise Settlement
       </CardTitle>
       <CardDescription className="account-description">
-        Paid by Hash vs pending settlement by day.
+        What Hash collected for you, the app fee, payouts sent and what is still pending, by day.
       </CardDescription>
     </CardHeader>
     <CardContent className="space-y-4">
-      <div className="dashboard-toolbar">
-        <Input type="date" value={settlementFromDate} onChange={(e) => setSettlementFromDate(e.target.value)} className="dashboard-module-input h-10 w-[160px]" />
-        <Input type="date" value={settlementToDate} onChange={(e) => setSettlementToDate(e.target.value)} className="dashboard-module-input h-10 w-[160px]" />
-        <Button type="button" onClick={fetchSettlementSummary}>Apply</Button>
-      </div>
-      {settlementTotals && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-lg border border-border p-3 text-sm">Net: ₹{Number(settlementTotals.net_amount || 0).toFixed(2)}</div>
-          <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-300">
-            Paid by Hash: ₹{Number(settlementTotals.paid_by_hash_amount || 0).toFixed(2)}
-          </div>
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-300">
-            Pending: ₹{Number(settlementTotals.pending_amount || 0).toFixed(2)}
-          </div>
-        </div>
-      )}
-      {loadingSettlementSummary ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading settlement report…
-        </div>
-      ) : (
-        <div className="dashboard-table-shell">
-          <div className="dashboard-table-wrap">
-            <table className="dashboard-table min-w-[900px] max-md:min-w-[720px]">
-              <thead>
-                <tr className="table-header">
-                  <th className="table-cell table-header-text text-left">Date</th>
-                  <th className="table-cell table-header-text text-left">Bookings</th>
-                  <th className="table-cell table-header-text text-left">Gross</th>
-                  <th className="table-cell table-header-text text-left">App Fee</th>
-                  <th className="table-cell table-header-text text-left">Net</th>
-                  <th className="table-cell table-header-text text-left">Paid By Hash</th>
-                  <th className="table-cell table-header-text text-left">Pending</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {settlementRows.length ? (
-                  settlementRows.map((row: any) => (
-                    <tr key={row.date} className="table-row">
-                      <td className="table-cell table-cell-text">{new Date(row.date).toLocaleDateString("en-IN")}</td>
-                      <td className="table-cell table-cell-text">{row.bookings_count}</td>
-                      <td className="table-cell table-cell-text">₹{Number(row.gross_amount || 0).toFixed(2)}</td>
-                      <td className="table-cell table-cell-text">₹{Number(row.app_fee_amount || 0).toFixed(2)}</td>
-                      <td className="table-cell table-cell-text">₹{Number(row.net_amount || 0).toFixed(2)}</td>
-                      <td className="table-cell table-cell-text text-emerald-300">₹{Number(row.paid_by_hash_amount || 0).toFixed(2)}</td>
-                      <td className="table-cell table-cell-text text-amber-300">₹{Number(row.pending_amount || 0).toFixed(2)}</td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td className="table-cell table-cell-text text-center" colSpan={7}>
-                      No settlements found for selected date range.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      <SettlementSummaryPanel vendorId={vendorId} />
     </CardContent>
   </Card>
 )}

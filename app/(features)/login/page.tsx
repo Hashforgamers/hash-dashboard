@@ -6,7 +6,6 @@ import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import Image from "next/image";
 import {
   Form,
   FormControl,
@@ -15,15 +14,9 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Loader2, Shield, KeyRound } from "lucide-react";
+import { ArrowRight, Loader2, Shield, ShieldCheck, KeyRound } from "lucide-react";
+import { AuthShell } from "@/app/components/auth/auth-shell";
+import { AuthSteps } from "@/app/components/auth/auth-steps";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { LOGIN_URL } from "../../../src/config/env";
@@ -361,42 +354,44 @@ export default function LoginPage() {
   }, [form]);
 
   return (
-    <div className="premium-shell flex min-h-screen items-center justify-center overflow-hidden p-4 sm:p-6">
+    <>
       {forceResetOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-lg border border-border bg-card p-4 shadow-xl">
-            <h3 className="text-lg font-semibold text-white">Set New Password</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Your temporary password is active. Set a new password to continue.
-            </p>
-            <div className="mt-4 space-y-3">
-              <div>
-                <label className="mb-1 block text-xs text-muted-foreground">New Password</label>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="hx-pin-dialog relative grid" data-workspace-dialog="" role="dialog" aria-modal="true" aria-labelledby="force-reset-title">
+            <div className="hx-pin-head">
+              <span className="hx-pin-icon"><KeyRound className="h-6 w-6" /></span>
+              <h2 id="force-reset-title">Set a new password</h2>
+              <p>Your temporary password is active. Set a new password to continue.</p>
+            </div>
+            <div className="grid gap-3">
+              <label className="grid gap-1.5">
+                <span className="hx-field-label">New password</span>
                 <PasswordInput
-                  placeholder="Enter new password"
+                  placeholder="At least 8 characters"
                   autoComplete="new-password"
+                  className="hx-input"
                   value={forceResetForm.new_password}
                   onChange={(e) => setForceResetForm((prev) => ({ ...prev, new_password: e.target.value }))}
                 />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-muted-foreground">Confirm Password</label>
+              </label>
+              <label className="grid gap-1.5">
+                <span className="hx-field-label">Confirm password</span>
                 <PasswordInput
                   placeholder="Re-enter password"
                   autoComplete="new-password"
+                  className="hx-input"
                   value={forceResetForm.confirm_password}
                   onChange={(e) => setForceResetForm((prev) => ({ ...prev, confirm_password: e.target.value }))}
                 />
-              </div>
+              </label>
               {forceResetError && (
-                <p className="rounded-md border border-red-400/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-                  {forceResetError}
-                </p>
+                <div className="hx-notice-bad" role="alert">{forceResetError}</div>
               )}
             </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <Button
-                variant="outline"
+            <div className="hx-pin-actions">
+              <button
+                type="button"
+                className="hx-button wide"
                 onClick={() => {
                   setForceResetOpen(false);
                   setForceResetCurrentPassword("");
@@ -404,156 +399,112 @@ export default function LoginPage() {
                 disabled={forceResetLoading}
               >
                 Cancel
-              </Button>
-              <Button onClick={handleTemporaryPasswordUpdate} disabled={forceResetLoading}>
+              </button>
+              <button type="button" className="hx-button primary wide" onClick={handleTemporaryPasswordUpdate} disabled={forceResetLoading}>
                 {forceResetLoading ? (
                   <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin" />
                     Updating…
                   </>
                 ) : (
                   <>
-                    <KeyRound className="mr-2 h-4 w-4" />
-                    Update & Continue
+                    Update & continue
+                    <ArrowRight className="h-4 w-4" />
                   </>
                 )}
-              </Button>
+              </button>
             </div>
           </div>
         </div>
       )}
-      <div className="relative z-10 w-full max-w-md">
-        <Card className="premium-card overflow-hidden rounded-lg border border-white/10 bg-transparent shadow-[0_18px_44px_rgba(0,0,0,0.28)] backdrop-blur-xl">
-          <CardHeader className="space-y-4 border-b border-white/10 px-8 pb-6 pt-8 text-center">
-            <div className="mb-2 flex justify-center">
-              <div className="relative flex h-20 w-20 items-center justify-center rounded-lg border border-white/10 bg-white/[0.06] shadow-inner">
-                <Image
-                  src="/hash_for_gamer_logo.png"
-                  alt="Hash for Gamers"
-                  width={64}
-                  height={64}
-                  className="rounded-lg"
-                />
-              </div>
-            </div>
-            <CardTitle className="premium-heading mb-1 text-2xl font-semibold text-foreground">
-              Sign in to Hash
-            </CardTitle>
-            <CardDescription className="mx-auto max-w-sm text-base font-medium text-muted-foreground">
-              Access your gaming cafe operations dashboard.
-            </CardDescription>
-          </CardHeader>
+      <AuthShell>
+        <AuthSteps current={1} />
+        <h1>Sign in</h1>
+        <p className="hx-auth-lede">Use the email and password for your cafe account.</p>
 
-          <CardContent className="space-y-6 px-8 pb-8 pt-6">
-            <Form {...form}>
-              <form
-                onSubmit={form.handleSubmit(onSubmit)}
-                className="space-y-6"
-              >
-                <FormField
-                  control={form.control}
-                  name="email"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel className="text-xs font-medium text-muted-foreground">
-                        Email Address
-                      </FormLabel>
-                      <FormControl>
-                        <Input
-                          placeholder="Enter your email"
-                          type="email"
-                          autoComplete="email"
-                          className="h-11 rounded-lg border border-white/10 bg-white/[0.06] px-3 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"
-                          {...field}
-                          onChange={(e) => {
-                            field.onChange(e);
-                            setLoginError("");
-                          }}
-                        />
-                      </FormControl>
-                      <FormMessage className="text-destructive" />
-                    </FormItem>
-                  )}
-                />
+        {loginError && (
+          <div className="hx-notice-bad" role="alert">
+            <Shield className="h-4 w-4" />
+            <span>{loginError}</span>
+          </div>
+        )}
 
-                <FormField
-                  control={form.control}
-                  name="password"
-                  render={({ field }) => (
-                    <FormItem>
-                      <div className="flex justify-between items-center">
-                        <FormLabel className="text-xs font-medium text-muted-foreground">
-                          Password
-                        </FormLabel>
-                        <Link
-                          href="/login/forget-password"
-                          className="text-xs font-medium text-primary transition-colors duration-200 hover:text-primary"
-                        >
-                          Forgot password?
-                        </Link>
-                      </div>
-                      <FormControl>
-                        <PasswordInput
-                          placeholder="Enter your password"
-                          autoComplete="current-password"
-                          className="h-11 rounded-lg border border-white/10 bg-white/[0.06] px-3 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"
-                          {...field}
-                          onChange={(e) => {
-                            field.onChange(e);
-                            setLoginError("");
-                          }}
-                        />
-                      </FormControl>
-                      <FormMessage className="text-destructive" />
-                    </FormItem>
-                  )}
-                />
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-3.5">
+            <FormField
+              control={form.control}
+              name="email"
+              render={({ field }) => (
+                <FormItem className="space-y-1.5">
+                  <FormLabel className="hx-field-label">Email</FormLabel>
+                  <FormControl>
+                    <Input
+                      placeholder="you@yourcafe.com"
+                      type="email"
+                      autoComplete="email"
+                      className="hx-input"
+                      {...field}
+                      onChange={(e) => {
+                        field.onChange(e);
+                        setLoginError("");
+                      }}
+                    />
+                  </FormControl>
+                  <FormMessage className="text-xs text-[#ffb3b3]" />
+                </FormItem>
+              )}
+            />
 
-                {loginError && (
-                  <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 p-3">
-                    <p className="text-sm text-center flex items-center justify-center gap-2 text-amber-400">
-                      <Shield className="h-4 w-4" />
-                      {loginError}
-                    </p>
+            <FormField
+              control={form.control}
+              name="password"
+              render={({ field }) => (
+                <FormItem className="space-y-1.5">
+                  <div className="hx-field-label">
+                    <FormLabel className="hx-field-label">Password</FormLabel>
+                    <Link href="/login/forget-password" className="hx-link">
+                      Forgot password?
+                    </Link>
                   </div>
-                )}
+                  <FormControl>
+                    <PasswordInput
+                      placeholder="Your password"
+                      autoComplete="current-password"
+                      className="hx-input"
+                      {...field}
+                      onChange={(e) => {
+                        field.onChange(e);
+                        setLoginError("");
+                      }}
+                    />
+                  </FormControl>
+                  <FormMessage className="text-xs text-[#ffb3b3]" />
+                </FormItem>
+              )}
+            />
 
-                <Button variant="default" size="lg"
-                  type="submit"
-                  
-                  disabled={loading} className="w-full active:scale-[0.99]">
-                  {loading ? (
-                    <>
-                      <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                      Signing In...
-                    </>
-                  ) : (
-                    <>Sign In</>
-                  )}
-                </Button>
-              </form>
-            </Form>
+            <button type="submit" disabled={loading} className="hx-button primary wide mt-1">
+              {loading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Signing in…
+                </>
+              ) : (
+                <>
+                  Sign in
+                  <ArrowRight className="h-4 w-4" />
+                </>
+              )}
+            </button>
+          </form>
+        </Form>
 
-            <div className="flex items-center justify-center gap-4 border-t border-white/10 pt-4">
-              <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                <Shield className="w-3 h-3" />
-                <span>Secure Login</span>
-              </div>
-              <div className="h-1 w-1 rounded-full bg-muted-foreground"></div>
-              <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                <span className="h-2 w-2 rounded-full bg-emerald-500/80" />
-                <span>Encrypted Session</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <div className="mt-6 text-center">
-          <p className="text-sm font-medium text-muted-foreground">
-            © {new Date().getFullYear()} Hash for Gamers. All rights reserved.
-          </p>
-        </div>
-      </div>
-    </div>
+        <small className="hx-auth-foot">
+          <ShieldCheck className="h-3.5 w-3.5" />
+          Secure, encrypted sign-in. After signing in, pick your cafe and unlock it with your 4-digit PIN.
+        </small>
+        <p className="hx-auth-copyright">© {new Date().getFullYear()} Hash for Gamers</p>
+      </AuthShell>
+    </>
   );
 }

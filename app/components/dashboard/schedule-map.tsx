@@ -10,7 +10,7 @@ import { useSocket } from "@/app/context/SocketContext"
 import { buildStations, isLiveState, istClockOf, phoneTail, type Station } from "@/lib/station-map"
 import { applyLocalPositions, zoomKey } from "@/lib/station-map-storage"
 import {
-  bookingWindowOf, extensionStart, gapStartAt, liveActions, hourlyDensity, istAt, istDayOf, istMinutesOf, slotCapacityFor, stationDayBlocks, windowAvailability,
+  bookingWindowOf, extensionStart, gapStartAt, liveActions, hourlyDensity, paymentLabel, istAt, istDayOf, istMinutesOf, slotCapacityFor, stationDayBlocks, windowAvailability,
   type StationWindow, type WindowBooking, type WindowState,
 } from "@/lib/schedule-map"
 import { CUSTOM_STEP_MINUTES, DURATION_CHIPS, chipDurationLabel, durationLabel, formatRupees } from "@/lib/desk-bill"
@@ -19,6 +19,7 @@ import MealDetailsModal from "../mealsDetailmodal"
 import { calculateExtraAmount, calculateExtraTime, formatTime, normalizeLiveSlot, releaseSlot } from "../current-slot"
 import { ActionButton } from "./booking-actions"
 import { BookingSummary, UpcomingActionGrid, useBookingActionHost } from "./booking-card"
+import { groupVisits, visitBookingIds } from "@/lib/booking-visits"
 import { useFlexQuote, useFlexSettings } from "../booking/flex-start-picker"
 import { FloorCanvas, SELECTED_TILE, SelectedBadge, useStationLayout } from "../station-map/station-picker"
 import { StateDot, StationTile } from "../station-map/station-tile"
@@ -161,7 +162,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
 
   // ---- Booking actions (same flows as the Upcoming list / Gaming Stations map) ----
   const [endSlot, setEndSlot] = useState<any | null>(null)
-  const [meals, setMeals] = useState<{ bookingId: string; name: string } | null>(null)
+  const [meals, setMeals] = useState<{ bookingId: string; name: string; station?: string } | null>(null)
   const afterAction = () => { setOpenId(null); void refreshLanding(true); void refreshConsoles(true) }
   const actions = useBookingActionHost(vendorId, afterAction)
   const clockMs = (ms: number) => showClock(istClockOf(ms))
@@ -206,7 +207,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <ActionButton rule={rules.meals} onClick={() => { onClose(); setMeals({ bookingId: String(st.bookingId), name: st.player || "Guest" }) }}><UtensilsCrossed className="h-3.5 w-3.5" />Add meal / snacks</ActionButton>
+              <ActionButton rule={rules.meals} onClick={() => { onClose(); setMeals({ bookingId: String(st.bookingId), name: st.player || "Guest", station: st.code }) }}><UtensilsCrossed className="h-3.5 w-3.5" />Add meal / snacks</ActionButton>
               <ActionButton rule={rules.end} tone="danger" onClick={() => { onClose(); setEndSlot(normalizeLiveSlot(st.liveSlot)) }}><Power className="h-3.5 w-3.5" />{rules.due ? "End & collect" : "End session"}</ActionButton>
               {b && <ActionButton rule={{ enabled: true, reason: "" }} className="col-span-2" onClick={() => { onClose(); actions.details({ booking: b, code: st.code, name: st.fullName, live: true }) }}><Eye className="h-3.5 w-3.5" />Details</ActionButton>}
             </div>
@@ -348,11 +349,11 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
                 <PopoverContent align="start" sideOffset={6} className="w-[380px] bg-popover p-0">
                   <p className="border-b border-border px-4 py-2.5 t-section-title text-foreground">No station yet · {dayLabel(day, today)}</p>
                   <div className="max-h-[360px] divide-y divide-border overflow-y-auto">
-                    {unassigned.map(b => (
+                    {groupVisits(unassigned, paymentLabel).map(b => (
                       <div key={`${b.bookingId}-${b.start}`} className="space-y-2 px-4 py-3">
                         <div className="flex items-baseline justify-between gap-3 text-sm">
                           <span className="truncate font-medium text-foreground">{b.name}</span>
-                          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{clockMs(b.start)} – {clockMs(b.end)}{b.bookingId ? ` · #${b.bookingId}` : ""}</span>
+                          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{clockMs(b.start)} – {clockMs(b.end)}{b.bookingId ? ` · ${visitBookingIds(b.raw || { bookingId: b.bookingId }).map(id => `#${id}`).join(" + ")}` : ""}</span>
                         </div>
                         <UpcomingActionGrid booking={b} code="" name={consoleItem?.name || ""} now={now} host={actions} compact before={() => setOpenId(null)} />
                       </div>
@@ -453,7 +454,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
       )}
 
       {actions.host}
-      {meals && <MealDetailsModal isOpen onClose={() => setMeals(null)} bookingId={meals.bookingId} customerName={meals.name} initialMode="add" vendorId={vendorId ? String(vendorId) : undefined} />}
+      {meals && <MealDetailsModal isOpen onClose={() => setMeals(null)} bookingId={meals.bookingId} customerName={meals.name} stationLabel={meals.station} initialMode="add" vendorId={vendorId ? String(vendorId) : undefined} />}
       {endSlot && (
         <ExtraBookingOverlay showOverlay setShowOverlay={open => { if (!open) setEndSlot(null) }} selectedSlot={endSlot} vendorId={vendorId}
           setRefreshSlots={() => afterAction()} setSelectedSlot={setEndSlot}

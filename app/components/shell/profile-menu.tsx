@@ -1,12 +1,11 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { KeyRound, LogOut, Settings } from "lucide-react"
+import { HandCoins, KeyRound, LogOut, Settings, Wallet } from "lucide-react"
 import { toast } from "sonner"
 import { useAccess } from "@/app/context/AccessContext"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,8 +14,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { PrivatePin } from "../private-pin"
+import { PinCode } from "../auth/pin-code"
 import { logoutStaff } from "../log-out"
+import { useShift, SWITCH_USER_EVENT, SWITCH_USER_STATE_EVENT } from "@/app/context/ShiftContext"
 
 const roleLabel = (role?: string) => role === "owner" ? "Owner" : role === "manager" ? "Manager" : role ? "Staff" : ""
 
@@ -25,6 +25,17 @@ export function ProfileMenu() {
   const { activeStaff, setActiveByPin, can } = useAccess()
   const [pinDialogOpen, setPinDialogOpen] = useState(false)
   const [pin, setPin] = useState("")
+  const shift = useShift()
+  // The shift screens ask for the PIN dialog when handing over.
+  useEffect(() => {
+    const open = () => { setPin(""); setPinDialogOpen(true) }
+    window.addEventListener(SWITCH_USER_EVENT, open)
+    return () => window.removeEventListener(SWITCH_USER_EVENT, open)
+  }, [])
+  // Tell the shift screens the PIN step is open, so only one dialog shows at a time.
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(SWITCH_USER_STATE_EVENT, { detail: { open: pinDialogOpen } }))
+  }, [pinDialogOpen])
 
   const name = activeStaff?.name || (activeStaff?.role === "owner" ? "Owner" : "")
   const initials = (name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]!.toUpperCase()).join("") || "?"
@@ -75,32 +86,47 @@ export function ProfileMenu() {
               <Settings className="mr-2 h-4 w-4" />Account settings
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem onSelect={() => setPinDialogOpen(true)}>
+          {shift.enabled && (shift.onShift ? (
+            <>
+              <DropdownMenuItem onSelect={() => shift.openCashDrop()}>
+                <HandCoins className="mr-2 h-4 w-4" />Hand cash to owner
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => shift.openEnd()}>
+                <Wallet className="mr-2 h-4 w-4" />End shift & count cash
+              </DropdownMenuItem>
+            </>
+          ) : (
+            <DropdownMenuItem onSelect={() => shift.openStart()}>
+              <Wallet className="mr-2 h-4 w-4" />Start shift
+            </DropdownMenuItem>
+          ))}
+          {/* Hand over the cash drawer before the next person unlocks. */}
+          <DropdownMenuItem onSelect={() => shift.beforeLeaving(() => setPinDialogOpen(true))}>
             <KeyRound className="mr-2 h-4 w-4" />Switch user (PIN)
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => void logoutStaff()} className="text-red-300 focus:bg-red-500/10 focus:text-red-200">
+          <DropdownMenuItem onSelect={() => shift.beforeLeaving(() => void logoutStaff())} className="text-red-300 focus:bg-red-500/10 focus:text-red-200">
             <LogOut className="mr-2 h-4 w-4" />Log out
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
       <Dialog open={pinDialogOpen} onOpenChange={open=>{setPinDialogOpen(open);setPin("");}}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Switch Active User</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">Enter owner or employee PIN to switch dashboard access level.</p>
-            <PrivatePin value={pin} onChange={setPin} onEnter={()=>void handleSwitchUser()}/>
-            <div className="flex items-center justify-end gap-2">
-              <Button variant="outline" onClick={() => {setPinDialogOpen(false);setPin("");}}>
-                Cancel
-              </Button>
-              <Button onClick={() => void handleSwitchUser()} disabled={pin.length !== 4}>
-                Switch
-              </Button>
-            </div>
+        <DialogContent className="hx-pin-dialog">
+          <div className="hx-pin-head">
+            <span className="hx-pin-icon"><KeyRound className="h-6 w-6" /></span>
+            <DialogTitle>Switch user</DialogTitle>
+            <p>Enter the owner or staff PIN to switch who is using the dashboard.</p>
+          </div>
+          <PinCode value={pin} onChange={setPin} onEnter={()=>void handleSwitchUser()} revealable />
+          <div className="hx-pin-actions">
+            <button type="button" className="hx-button wide" onClick={() => {setPinDialogOpen(false);setPin("");}}>
+              Cancel
+            </button>
+            <button type="button" className="hx-button primary wide" onClick={() => void handleSwitchUser()} disabled={pin.length !== 4}>
+              <KeyRound className="h-4 w-4" />
+              Switch
+            </button>
           </div>
         </DialogContent>
       </Dialog>

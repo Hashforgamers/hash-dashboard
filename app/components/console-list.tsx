@@ -46,7 +46,7 @@ import { useState, useEffect, useMemo } from "react";
 import axios from "axios";
 import { jwtDecode } from "jwt-decode";
 import { useDashboardData } from "@/app/context/DashboardDataContext";
-import  HashLoader  from "./ui/HashLoader";
+import { SectionSkeleton } from "@/components/ui/section-skeleton";
 
 import { DASHBOARD_URL } from "@/src/config/env";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -300,7 +300,7 @@ export function ConsoleList({ onEdit, refreshKey = 0 }: ConsoleListProps) {
     return (
       <div className="flex min-h-[320px] items-center justify-center">
         <div className="flex flex-col items-center gap-4">
-          <HashLoader size={60} />
+          <SectionSkeleton variant="cards" label="Loading consoles…" />
           <p className="text-xs text-muted-foreground">Loading consoles…</p>
         </div>
       </div>

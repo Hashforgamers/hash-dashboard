@@ -5,9 +5,8 @@ import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import Image from "next/image";
 import Link from "next/link";
-import { useTheme } from "next-themes";
+import { AuthShell } from "@/app/components/auth/auth-shell";
 import {
   Form, FormControl, FormField, FormItem, FormLabel, FormMessage,
 } from "@/components/ui/form";
@@ -100,11 +99,6 @@ export default function ForgotPasswordPage() {
   const [canResend, setCanResend] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [resetComplete, setResetComplete] = useState(false);
-  const { resolvedTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => setMounted(true), []);
-
   // ── OTP countdown timer (only active on step 2) ──────────────────────────
   useEffect(() => {
     if (step !== 2) return;
@@ -259,30 +253,9 @@ export default function ForgotPasswordPage() {
   // Shared background + layout
   // ─────────────────────────────────────────────────────────────────────────
   return (
-    <div className="premium-shell flex min-h-screen items-center justify-center overflow-hidden p-3 sm:p-4">
-      <div className="relative z-10 w-full max-w-md">
-        <Card className="premium-card rounded-lg border shadow-xl">
+    <AuthShell wide>
+        <Card className="rounded-[14px] border border-border bg-card shadow-[0_24px_70px_rgba(0,0,0,0.45)]">
           <CardHeader className="text-center pb-4">
-            {/* Logo */}
-            <div className="flex justify-center mb-4 relative">
-              {!mounted ? (
-                <div className="h-[80px] w-[80px]" />
-              ) : (
-                <Image
-                  src={
-                    resolvedTheme === "dark"
-                      ? "/whitehashlogo.png"
-                      : "/blackhashlogo.png"
-                  }
-                  alt="Hash for Gamers"
-                  width={80}
-                  height={80}
-                  className="drop-shadow-2xl z-10 relative"
-                />
-              )}
-              <div className="absolute inset-0 rounded-full bg-emerald-400/20 blur-xl animate-pulse" />
-            </div>
-
             {/* Step indicator */}
             <StepIndicator step={step} />
 
@@ -326,7 +299,7 @@ export default function ForgotPasswordPage() {
                             placeholder="Enter your registered email"
                             type="email"
                             autoComplete="email"
-                            className="h-12 bg-input border-input text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-primary/20"
+                            className="hx-input"
                             {...field}
                           />
                         </FormControl>
@@ -338,7 +311,7 @@ export default function ForgotPasswordPage() {
                   <Button
                     type="submit"
                     disabled={loading}
-                    className="w-full h-12 bg-primary text-primary-foreground hover:bg-primary/90 font-semibold rounded-lg transition-all duration-200"
+                    className="hx-button primary wide"
                   >
                     {loading ? (
                       <><Loader2 className="mr-2 h-5 w-5 animate-spin" /> Sending Code…</>
@@ -445,7 +418,7 @@ export default function ForgotPasswordPage() {
                   <Button
                     type="submit"
                     disabled={loading || !otpValue || otpValue.length < 6}
-                    className="w-full h-12 bg-primary text-primary-foreground hover:bg-primary/90 font-semibold rounded-lg transition-all duration-200 disabled:opacity-50"
+                    className="hx-button primary wide"
                   >
                     {loading ? (
                       <><Loader2 className="mr-2 h-5 w-5 animate-spin" /> Verifying…</>
@@ -487,7 +460,7 @@ export default function ForgotPasswordPage() {
                           <PasswordInput
                             placeholder="Enter new password (min 8 chars)"
                             autoComplete="new-password"
-                            className="h-12 bg-input border-input text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-primary/20"
+                            className="hx-input"
                             {...field}
                           />
                         </FormControl>
@@ -509,7 +482,7 @@ export default function ForgotPasswordPage() {
                           <PasswordInput
                             placeholder="Re-enter your new password"
                             autoComplete="new-password"
-                            className="h-12 bg-input border-input text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-primary/20"
+                            className="hx-input"
                             {...field}
                           />
                         </FormControl>
@@ -521,7 +494,7 @@ export default function ForgotPasswordPage() {
                   <Button
                     type="submit"
                     disabled={loading}
-                    className="w-full h-12 bg-primary text-primary-foreground hover:bg-primary/90 font-semibold rounded-lg transition-all duration-200"
+                    className="hx-button primary wide"
                   >
                     {loading ? (
                       <><Loader2 className="mr-2 h-5 w-5 animate-spin" /> Resetting Password...</>
@@ -565,12 +538,7 @@ export default function ForgotPasswordPage() {
           </CardContent>
         </Card>
 
-        <div className="text-center mt-6">
-          <p className="text-muted-foreground text-sm">
-            © 2024 Hash for Gamers. All rights reserved.
-          </p>
-        </div>
-      </div>
-    </div>
+        <p className="hx-auth-copyright">© {new Date().getFullYear()} Hash for Gamers</p>
+    </AuthShell>
   );
 }

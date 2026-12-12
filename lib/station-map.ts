@@ -1,5 +1,8 @@
-// Station floor map: pure helpers (no imports) shared by the Gaming Stations map
-// and the New session station picker. Times are IST like the rest of the desk.
+// Station floor map: pure helpers shared by the Gaming Stations map and the New
+// session station picker. Times are IST like the rest of the desk. Only import
+// other import-free lib helpers (the node tests load these files on their own).
+
+import { liveVisit } from "./booking-visits"
 
 export type StationState = "free" | "busy" | "ending" | "overtime" | "booked" | "offline"
 
@@ -25,6 +28,7 @@ export type StationBooking = {
   start: number // epoch ms
   end: number
   gameId: number | null
+  raw?: any // the landing upcoming row (check-in needs its squad details)
 }
 
 export type Station = {
@@ -48,7 +52,9 @@ export type Station = {
   remainingMs: number | null // negative = overtime
   amountDue: number
   slotPrice: number | null
-  liveSlot: any | null // landing currentSlots row for the End session flow
+  liveSlot: any | null // landing currentSlots row for the End session flow (merged for a back-to-back visit)
+  bookingIds: number[] // every booking of the running visit (2:00-3:00 + 3:00-4:00)
+  followOnIds: number[] // upcoming bookings that start at its end and join it (no second check-in)
   upcoming: StationBooking[]
   mapX: number | null
   mapY: number | null
@@ -204,27 +210,44 @@ export function buildStations(consoles: any[], landing: any, now: number): Stati
 
     let start: number | null = null
     let end: number | null = null
+    let visit: ReturnType<typeof liveVisit> = null
     if (occupied) {
       const reserved = Date.parse(live?.runtime?.reserved_until || "")
-      const fromLive = live ? bookingWindow(live) : null
+      // A back-to-back visit runs as one session: from its first start to its last end.
+      visit = live ? liveVisit(live, current, upcoming, id, bookingWindow) : null
+      const fromLive = visit || (live ? bookingWindow(live) : null)
       const fromConsole = istWindow(c.currentDate || live?.date, c.currentStartTime, c.currentEndTime)
       const window = fromLive || fromConsole
       if (window) { start = window.start; end = window.end }
-      if (Number.isFinite(reserved)) end = reserved
+      // The PC runtime's paid boundary wins, except that it may still sit at the
+      // first slot's end until the next slot of the visit has been joined.
+      const multi = !!visit && (visit.bookingIds.length > 1 || visit.followOnIds.length > 0)
+      if (Number.isFinite(reserved)) end = multi && end !== null ? Math.max(end, reserved) : reserved
     }
+    const joined = new Set(visit?.followOnIds || [])
 
-    const next = upcoming
-      .filter(row => idOf(row?.consoleId ?? row?.console_id) === id)
-      .map(row => {
+    const sorted = upcoming
+      .filter(row => idOf(row?.consoleId ?? row?.console_id) === id && !joined.has(Number(row?.bookingId ?? row?.bookId)))
+      .map((row): (StationBooking & { userId: number | null }) | null => {
         const w = bookingWindow(row)
         return w && w.end > now ? {
           bookingId: idOf(row.bookingId ?? row.bookId), name: String(row.username || "Guest"),
           phone: String(row.customer_phone || ""), start: w.start, end: w.end, gameId: idOf(row.game_id),
+          userId: idOf(row.userId ?? row.user_id), raw: row,
         } : null
       })
-      .filter((row): row is StationBooking => !!row)
+      .filter((row): row is StationBooking & { userId: number | null } => !!row)
       .sort((a, b) => a.start - b.start)
-      .slice(0, 3)
+    // One gamer's back-to-back bookings on this station are one visit.
+    const next: StationBooking[] = []
+    let lastUser: number | null = null
+    for (const b of sorted) {
+      const prev = next[next.length - 1]
+      if (prev && b.userId && b.userId === lastUser && b.gameId === prev.gameId && b.start === prev.end) { prev.end = b.end; continue }
+      next.push({ bookingId: b.bookingId, name: b.name, phone: b.phone, start: b.start, end: b.end, gameId: b.gameId, raw: b.raw })
+      lastUser = b.userId
+    }
+    next.splice(3)
 
     const remainingMs = end !== null ? end - now : null
     let state: StationState = "free"
@@ -253,7 +276,9 @@ export function buildStations(consoles: any[], landing: any, now: number): Stati
       remainingMs: occupied ? remainingMs : null,
       amountDue: Number(c.collectibleAmount || 0),
       slotPrice: live?.slot_price != null ? Number(live.slot_price) : null,
-      liveSlot: occupied ? live : null,
+      liveSlot: occupied ? (visit?.row ?? live) : null,
+      bookingIds: occupied ? (visit?.bookingIds ?? (idOf(live?.bookId) ? [Number(live.bookId)] : [])) : [],
+      followOnIds: occupied ? (visit?.followOnIds ?? []) : [],
       upcoming: next,
       mapX: Number.isInteger(c.mapX) ? c.mapX : null,
       mapY: Number.isInteger(c.mapY) ? c.mapY : null,

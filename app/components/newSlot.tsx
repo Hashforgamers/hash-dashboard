@@ -1,5 +1,7 @@
 "use client"
 
+import { normalizePhone, phoneError } from "@/lib/phone"
+import { HashLoader } from "@/components/ui/hash-loader";
 import { toast } from "sonner";
 import React, { useState, useEffect, useRef, useMemo } from "react"
 import { motion, AnimatePresence } from "framer-motion"
@@ -11,10 +13,12 @@ import { contiguousDeskSlots, coveringDeskSlots } from "@/lib/desk-time-range"
 import { StationFloorPicker, useDeskStations, useStationLayout, type PickerStation } from "./station-map/station-picker"
 import { applyLocalPositions, zoomKey } from "@/lib/station-map-storage"
 import { bookingWindowOf, istAt, ownSessionBusy, windowAvailability, type WindowBooking } from "@/lib/schedule-map"
+import { EXTEND_SERVER_OUTDATED, extendBody, extendEndpointMissing, extendErrorText, extendUrl } from "@/lib/extend-booking"
 import { STATION_STATE_LABEL, buildStations, isLiveState, istClockOf } from "@/lib/station-map"
 import { deskSubtotal, rateLabel, resolveSessionRate, useDeskCards } from "./desk-rate-card"
 import { useFlexQuote, useFlexSettings } from "./booking/flex-start-picker"
 import { istClock, istDate } from "@/lib/flex-booking"
+import { controllerCharge, controllerLineLabel, controllerPricingEntry, normalizeChargeMode, type ChargeMode } from "@/lib/controller-charge"
 import { CUSTOM_STEP_MINUTES, DURATION_CHIPS, chipDurationLabel, deskBill, durationLabel, formatRupees, sessionWindowLabel, slotsForDuration, startChoices } from "@/lib/desk-bill"
 import { creditAuthHeaders } from "@/lib/credit-auth"
 import { useAccess } from "@/app/context/AccessContext"
@@ -645,6 +649,7 @@ export function SlotBookingForm({
     tiers: []
   })
   const [hasControllerPricingConfigured, setHasControllerPricingConfigured] = useState<boolean>(false)
+  const [controllerChargeMode, setControllerChargeMode] = useState<ChargeMode>("per_session")
   const [isControllerPricingLoading, setIsControllerPricingLoading] = useState<boolean>(false)
   const [selectedMeals, setSelectedMeals] = useState<SelectedMeal[]>([])
   const [isMealSelectorOpen, setIsMealSelectorOpen] = useState(false)
@@ -1413,6 +1418,8 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
   )
   const { cards: deskCards, error: deskRateError, loading: deskRatesLoading } = useDeskCards(isOpen ? settingsVendorId : null)
   const [deskChoice, setDeskChoice] = useState("")
+  // The station the rate must fit: the one opened from the floor map, or the last tile tapped.
+  const [rateStation, setRateStation] = useState<number | null>(null)
   const [pricingGame, setPricingGame] = useState("")
   // Custom start ("any minute"): only offered once the cafe turns it on in Settings > Session Timing.
   const flexSettings = useFlexSettings(isOpen ? settingsVendorId : null)
@@ -1429,14 +1436,21 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     ? new Date(new Date(`${activePickerDate}T12:00:00+05:30`).getTime() + 86400000).toISOString().slice(0, 10)
     : activePickerDate
   const deviceCards = deskCards.filter(card => card.game_id === Number(activePickerConsole) && card.is_active !== false && !card.archived && (card.pricing_mode !== "slot" || !!card.definition.game_variant?.trim()))
-  useEffect(() => { setDeskChoice(""); setPricingGame("") }, [activePickerConsole, settingsVendorId, isOpen])
+  useEffect(() => { setDeskChoice(""); setPricingGame(""); setRateStation(isOpen ? preset?.stationId ?? null : null) }, [activePickerConsole, settingsVendorId, isOpen])// eslint-disable-line react-hooks/exhaustive-deps
   const variantPricingRequired = deskCards.some(card => card.game_id === Number(activePickerConsole) && card.pricing_mode === "variants") || (!!pricingGame && deviceCards.some(card => card.definition.game_variant === pricingGame))
   const slotMinutes = (slot: SelectedSlot) => {
     const start = new Date(slot.date + "T" + slot.start_time + "+05:30").getTime()
     return (getSlotEndTimestampIST(slot.date, slot.start_time, slot.end_time) - start) / 60000
   }
   const sessionMinutes = flexMode ? durationMin : selectedSlots.reduce((n, slot) => n + slotMinutes(slot), 0)
-  const { eligible: matchingDeskCards, card: deskCard } = resolveSessionRate(deviceCards, sessionMinutes, isSquadMode ? squadPlayerCount : 1, deskChoice, pricingGame)
+  const sessionRate = resolveSessionRate(deviceCards, sessionMinutes, isSquadMode ? squadPlayerCount : 1, deskChoice, pricingGame)
+  const matchingDeskCards = sessionRate.eligible
+  // A rate card only fits stations linked to it (TV size is checked when linking): grey out the rest.
+  const cardFitsStation = (card: { definition: { console_ids?: number[] } }, id: number | null = rateStation) => id === null || (card.definition.console_ids || []).includes(id)
+  const fittingDeskCards = matchingDeskCards.filter(card => cardFitsStation(card))
+  const deskCard = rateStation === null ? sessionRate.card
+    : fittingDeskCards.find(card => card.profile === deskChoice)
+      ?? [...fittingDeskCards].sort((a, b) => (deskSubtotal(a, sessionMinutes, isSquadMode ? squadPlayerCount : 1) ?? Infinity) - (deskSubtotal(b, sessionMinutes, isSquadMode ? squadPlayerCount : 1) ?? Infinity))[0]
   const effectiveDeskChoice = deskCard?.profile || ""
   const controllersIncluded = !!deskCard?.definition.controllers_included
   const supportsExtraController = !controllersIncluded && selectedControllerType !== null && hasControllerPricingConfigured
@@ -1473,6 +1487,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     // Live states only need to be fresh when the form opens or data arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [isOpen, floorConsoles, floorLanding, floorLayout.local])
+  const extendStationCode = (isExtend && floorStations.find(st => st.id === preset?.stationId)?.code) || "This station"
   const quoteUnverified = stationSource === "flex" && !flexLoading && !flexQuote && !!flexProblem
     && !(flexProblem.stations && flexProblem.stations.length) && ["network", "error"].includes(flexProblem.code)
   const fallbackAvailability = useMemo(() => {
@@ -1491,6 +1506,8 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     const slug = pickerConsoleItem?.type || ""
     const flexRows = stationSource === "flex" ? (flexQuote?.stations || flexProblem?.stations || []) : []
     const deskIds = new Set(stationSource === "desk" ? deskStations.rows.map(row => row.id) : [])
+    const onCard = new Set(deskCard?.definition.console_ids || [])
+    const otherCard = (id: number) => stationSource === "desk" && !onCard.has(id) ? matchingDeskCards.find(card => cardFitsStation(card, id)) : undefined
     const flexById = new Map(flexRows.map(row => [row.console_id, row]))
     // The quote could not be checked: never paint every station Booked. Fall back to what the
     // dashboard knows (live sessions and bookings with a station) and mark it unconfirmed.
@@ -1504,12 +1521,16 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
       const flexRow = flexById.get(id)
       const knownState = known?.get(id)?.state
       const ownStation = isExtend && id === preset?.stationId
-      const available = (ownStation && (extendOwnBusy || (known && knownState === "busy"))) || (known ? knownState === "free" : stationSource === "flex" ? !!flexRow?.available : stationSource === "desk" ? deskIds.has(id) : false)
+      const switchTo = otherCard(id)
+      const noRate = stationSource === "desk" && !onCard.has(id) && !switchTo
+      const available = !noRate && ((ownStation && (extendOwnBusy || (known && knownState === "busy"))) || !!switchTo || (known ? knownState === "free" : stationSource === "flex" ? !!flexRow?.available : stationSource === "desk" ? deskIds.has(id) : false))
       // A live session only explains a clash for today's bookings.
       const liveToday = startDate === istDate()
       const liveState = liveToday && st?.state && st.state !== "free" ? st.state : "booked"
       const knownBooking = known?.get(id)?.booking
       const reason = !stationSource ? "Stations are assigned when the session starts"
+        : noRate ? "No rate card for this time and group size includes this station. Link it in Pricing."
+        : switchTo ? `Uses the ${rateLabel(switchTo)} rate. Tap to switch.`
         : st?.state === "offline" ? "Offline / maintenance"
         : known && available ? "Not confirmed yet: the booking service did not answer"
         : known && knownBooking ? `${knownState === "busy" ? "In session" : "Booked"} until ${showClock(istClockOf(knownBooking.end))}`
@@ -1517,6 +1538,8 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         : liveToday && st && isLiveState(st.state) && st.end ? `In session until ${showClock(istClockOf(st.end))}`
         : "Booked for this time"
       const caption = !stationSource ? STATION_STATE_LABEL[st?.state || "free"]
+        : noRate ? "No rate"
+        : switchTo ? (switchTo.definition.screen_size_inches ? `${switchTo.definition.screen_size_inches}″ rate` : "Other rate")
         : known && available ? "Free (unconfirmed)"
         : liveToday && st && isLiveState(st.state) && st.end ? `Till ${showClock(istClockOf(st.end))}`
         : st?.state === "offline" ? "Offline" : "Booked"
@@ -1525,10 +1548,10 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         fullName: st?.fullName || flexRow?.name || deskStations.rows.find(row => row.id === id)?.name || `Station ${id}`,
         icon: st?.icon || "", type: st?.type || slug, typeName: st?.typeName || pickerConsoleItem?.name || "",
         number: st?.number ?? null, mapX: st?.mapX ?? null, mapY: st?.mapY ?? null,
-        available, state: available ? "free" : !stationSource ? (st?.state || "free") : liveState, reason, caption,
+        available, state: available ? "free" : noRate ? "offline" : !stationSource ? (st?.state || "free") : liveState, reason, caption,
       }
     })
-  }, [activePickerConsole, pickerConsoleItem, stationSource, flexQuote, flexProblem, deskStations.rows, floorStations, showClock, startDate, quoteUnverified, fallbackAvailability, isExtend, extendOwnBusy, preset?.stationId])
+  }, [activePickerConsole, pickerConsoleItem, stationSource, flexQuote, flexProblem, deskStations.rows, floorStations, showClock, startDate, quoteUnverified, fallbackAvailability, isExtend, extendOwnBusy, preset?.stationId, deskCard, matchingDeskCards, rateStation])
   const stationAvailableKey = pickerStations.filter(st => st.available).map(st => st.id).join(",")
   // Drop picks that stopped being free; re-pick the station chosen on the floor map when it is free.
   useEffect(() => {
@@ -1542,6 +1565,10 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, stationLoading, stationSource, stationAvailableKey, preferredStation])
   const toggleStation = (id: number) => {
+    // Tapping a station that belongs to another rate (e.g. the 65″ TV) switches to that rate.
+    const switchTo = stationNeed === 1 && deskCard && !(deskCard.definition.console_ids || []).includes(id) ? matchingDeskCards.find(card => cardFitsStation(card, id)) : undefined
+    if (stationNeed === 1) setRateStation(id)
+    if (switchTo) { setDeskChoice(switchTo.profile); setPreferredStation(id); setStationAuto(false); setStationIds([id]); return }
     setPreferredStation(null)
     setStationAuto(false)
     setStationIds(ids => stationNeed === 1 ? [id] : ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id].slice(-stationNeed))
@@ -1664,7 +1691,9 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     const sanitizedQty = Math.max(0, Math.min(8, nextQty))
     setExtraControllerQty(sanitizedQty)
     if (isSquadMode && selectedControllerType) {
-      const mappedPlayers = Math.max(2, Math.min(squadMaxPlayers, sanitizedQty + 2))
+      // Players = extra controllers + the one included with the console; the
+      // sync effect derives extras back as players - includedControllers.
+      const mappedPlayers = Math.max(2, Math.min(squadMaxPlayers, sanitizedQty + includedControllers))
       setSquadPlayerCount(mappedPlayers)
     }
   }
@@ -1684,8 +1713,10 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
       try {
         const data = await getBookingSettings<any>(`${DASHBOARD_URL}/api/vendor/${vendorId}/controller-pricing`, settingsVersion)
         if (settingsVendorRef.current !== vendorId) return
-        const entry = data?.pricing?.[selectedControllerType as "ps5" | "xbox"]
+        // The service keys PlayStation as "playstation"; match by the console type's game first.
+        const entry = controllerPricingEntry(data?.pricing, Number(activePickerConsole) || null, selectedControllerType)
         const configured = Boolean(entry?.configured)
+        setControllerChargeMode(normalizeChargeMode(entry?.charge_mode))
         setHasControllerPricingConfigured(configured)
         setControllerPricingConfig({
           base_price: configured ? Number(entry?.base_price ?? 0) : 0,
@@ -1706,7 +1737,8 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     }
 
     fetchControllerPricing()
-  }, [selectedControllerType, settingsVendorId, settingsVersion])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedControllerType, settingsVendorId, settingsVersion, activePickerConsole])
 
   useEffect(() => {
     if (!squadSupported && isSquadMode) {
@@ -1756,11 +1788,12 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
 
   useEffect(() => {
     if (!supportsExtraController) return
-    const nextFare = calculateControllerFare(controllerPricingConfig, extraControllerQty)
+    const nextFare = controllerCharge({ base: controllerPricingConfig.base_price, tiers: controllerPricingConfig.tiers, quantity: extraControllerQty,
+      mode: controllerChargeMode, minutes: sessionMinutes || null })
     if (nextFare !== extraControllerFare) {
       setExtraControllerFare(nextFare)
     }
-  }, [controllerPricingConfig, extraControllerQty, extraControllerFare, supportsExtraController])
+  }, [controllerPricingConfig, extraControllerQty, extraControllerFare, supportsExtraController, controllerChargeMode, sessionMinutes])
 
   const mealsTotal = selectedMeals.reduce((sum, meal) => sum + meal.total, 0)
   const consoleUnitTotal = selectedSlots.reduce((sum, slot) => sum + getEffectivePrice(slot), 0)
@@ -2079,6 +2112,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     const hasEmail = Boolean(email.trim())
 
     if (phoneRequired && !hasPhone) newErrors.phone = 'Phone number is required'
+    else if (hasPhone && phoneError(phone)) newErrors.phone = phoneError(phone)
     if (emailRequired && !hasEmail) newErrors.email = 'Email is required'
     if (hasEmail && !/\S+@\S+\.\S+/.test(email)) newErrors.email = 'Email is invalid'
     if (selectedSlots.length === 0) newErrors.slots = 'Please select at least one time slot'
@@ -2106,11 +2140,21 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
       } else if (squadPlayerCount > squadMaxPlayers) {
         newErrors.squad = `Maximum ${squadMaxPlayers} players allowed for this console type`
       }
-      const hasPartialMember = squadMembers.some(
-        (m) => (m.name.trim() && !m.phone.trim()) || (!m.name.trim() && m.phone.trim())
-      )
-      if (hasPartialMember) {
-        newErrors.squad_members = 'Fill both name and phone for squad members, or leave both empty'
+      const squadPhoneRequired = bookingFieldConfig.phone.visible && bookingFieldConfig.phone.required
+      const hasInvalidMember = squadMembers.some((m) => {
+        const hasName = Boolean(m.name.trim())
+        const hasPhone = Boolean(m.phone.trim())
+        if (!hasName && !hasPhone) return false
+        if (!hasName) return true
+        return squadPhoneRequired && !hasPhone
+      })
+      const badMemberPhone = squadMembers.find((m) => m.phone.trim() && phoneError(m.phone))
+      if (badMemberPhone) {
+        newErrors.squad_members = `${badMemberPhone.name.trim() || 'Squad member'}: ${phoneError(badMemberPhone.phone)}`
+      } else if (hasInvalidMember) {
+        newErrors.squad_members = squadPhoneRequired
+          ? 'Fill both name and phone for squad members, or leave both empty'
+          : 'Add a name for each squad member, or leave the row empty'
       }
     }
 
@@ -2171,7 +2215,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         consoleType: selectedSlots[0]?.console_name || '',
         name,
         email: bookingFieldConfig.email.visible ? email : '',
-        phone: bookingFieldConfig.phone.visible ? phone : '',
+        phone: bookingFieldConfig.phone.visible ? (normalizePhone(phone) || phone.trim()) : '',
         userId: matchedPrimaryUser?.id ?? null,
         bookedDate: normalizeBookedDate(selectedSlots[0]?.date || ''),
         slotId: selectedSlots.map(slot => slot.slot_id),
@@ -2215,8 +2259,8 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
           pricingMode: squadPlatformRule.pricing_mode,
           members: isSquadMode
             ? squadMembers
-                .filter((m) => m.name.trim() && m.phone.trim())
-                .map((m) => ({ name: m.name.trim(), phone: m.phone.trim() }))
+                .filter((m) => m.name.trim() && (m.phone.trim() || !(bookingFieldConfig.phone.visible && bookingFieldConfig.phone.required)))
+                .map((m) => ({ name: m.name.trim(), phone: normalizePhone(m.phone) || m.phone.trim() }))
             : [],
         }
       }
@@ -2231,7 +2275,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         bookingHeaders.Authorization = `Bearer ${dashboardToken}`
       }
 
-      const result = await api.post<any, string>(
+      const createViaNewBooking = () => api.post<any, string>(
         `${BOOKING_URL}/api/newBooking/vendor/${vendorId}`,
         JSON.stringify(bookingData),
         {
@@ -2240,6 +2284,29 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
           retries: 0,
         }
       )
+      let result: any
+      const extendingId = isExtend && flexActive && flexQuote?.extends_booking_id ? Number(flexQuote.extends_booking_id) : 0
+      if (extendingId) {
+        // Dedicated extend endpoint: the server keeps the player's own station and starts
+        // at the booked end. An older backend (404) falls back to the chained newBooking.
+        try {
+          result = await api.post<any, string>(extendUrl(BOOKING_URL, vendorId, extendingId), JSON.stringify(extendBody({
+            minutes: flexQuote!.window.duration_minutes,
+            paymentType: bookingData.paymentType,
+            deskProfile: deskCard?.profile, deskRevision: deskCard?.revision, pricingGame,
+            deskPricingMode: bookingData.deskPricingMode, waiveOffAmount, selectedMeals: bookingData.selectedMeals,
+          })), { headers: bookingHeaders, timeoutMs: 45_000, retries: 0 })
+        } catch (error) {
+          if (!extendEndpointMissing(error)) throw Object.assign(error as object, { extendStation: extendStationCode })
+          try {
+            result = await createViaNewBooking()
+          } catch (fallback) {
+            throw Object.assign(fallback as object, { extendStation: extendStationCode, extendOutdated: true })
+          }
+        }
+      } else {
+        result = await createViaNewBooking()
+      }
 
 
 
@@ -2274,7 +2341,11 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
       const status = Number((error as { status?: number })?.status || 0)
       const uncertain = !status || status >= 500 || status === 408
       setSubmissionUncertain(uncertain)
-      setSubmitError(uncertain
+      const extendInfo = error as { extendStation?: string; extendOutdated?: boolean }
+      const extendText = extendInfo?.extendStation && !uncertain ? extendErrorText(error, extendInfo.extendStation) : ""
+      setSubmitError(extendText
+        ? (extendInfo.extendOutdated ? `${EXTEND_SERVER_OUTDATED}. ${extendText}` : extendText)
+        : uncertain
         ? `Booking confirmation did not arrive. The booking may already have been saved. Close this form and check Booking Records${paymentType === 'Pass' ? ' and pass usage' : ''} before submitting again.`
         : message)
     } finally {
@@ -2311,6 +2382,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
     squadPercent: squadDiscountPercent,
     staffDiscount: waiveOffAmount,
     controllers: supportsExtraController ? extraControllerFare : 0,
+    controllerLabel: controllerLineLabel(extraControllerQty, controllerChargeMode, sessionMinutes || null, durationLabel),
     controllerQty: extraControllerQty,
     addOns: mealsTotal,
     addOnCount: selectedMeals.reduce((n, meal) => n + meal.quantity, 0),
@@ -2565,7 +2637,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                 loading={stationLoading}
                 disabled={isSubmitting}
                 canPick={!!stationSource}
-                onAuto={() => { setStationAuto(true); setStationIds([]); setPreferredStation(null) }}
+                onAuto={() => { setStationAuto(true); setStationIds([]); setPreferredStation(null); setRateStation(null) }}
                 onToggle={toggleStation}
                 zoomStorageKey={zoomKey(settingsVendorId, `new-session.${pickerConsoleItem?.type || activePickerConsole}`)}
                 note={!stationSource ? "Stations are assigned when the session starts."
@@ -2678,13 +2750,14 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                 {matchingDeskCards.length > 1 && (
                   <div className="mt-2.5 flex gap-2"><span className={subLabel}>Rate</span>
                     <div className={segGroup}>
-                      {matchingDeskCards.map(card => <button key={card.profile} type="button" onClick={() => setDeskChoice(card.profile)} className={segItem(effectiveDeskChoice === card.profile)}>{rateLabel(card)}</button>)}
+                      {matchingDeskCards.map(card => { const fits = cardFitsStation(card); const code = pickerStations.find(st => st.id === rateStation)?.code || "this station"; return <button key={card.profile} type="button" disabled={!fits} aria-disabled={!fits} title={fits ? undefined : `Not for ${code}. Pick a station on this rate, or Auto-assign.`} onClick={() => setDeskChoice(card.profile)} className={cn(segItem(effectiveDeskChoice === card.profile), !fits && "cursor-not-allowed opacity-40 line-through")}>{rateLabel(card)}</button> })}
                     </div>
                   </div>
                 )}
                 {timeStatus && <p role="status" className="mt-2 text-xs text-amber-400">{timeStatus}{quoteUnverified && <> Price and stations are not confirmed. <button type="button" className="font-semibold underline" onClick={retryFlexQuote}>Retry</button></>}</p>}
                 {deskRateError && <p role="status" className="mt-2 text-xs text-amber-400">{deskRateError} Reopen to retry.</p>}
                 {variantPricingRequired && !matchingDeskCards.length && <p role="alert" className="mt-2 text-xs text-amber-400">No rate covers this time and player count.</p>}
+                {variantPricingRequired && matchingDeskCards.length > 0 && rateStation !== null && !fittingDeskCards.length && <p role="alert" className="mt-2 text-xs text-amber-400">No rate card includes {pickerStations.find(st => st.id === rateStation)?.code || "this station"}. Link it in Pricing, or tap Auto-assign.</p>}
               </FormSection>
 
               <FormSection label={isSquadMode ? "Captain" : "Player"}>
@@ -2897,7 +2970,15 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                     <button type="button" aria-label="One controller less" className="grid h-full w-8 place-items-center hover:bg-muted" disabled={isControllerPricingLoading} onClick={() => applyExtraControllerQty(extraControllerQty - 1)}>−</button>
                     <span className="px-1 tabular-nums">{extraControllerQty}</span>
                     <button type="button" aria-label="One controller more" className="grid h-full w-8 place-items-center hover:bg-muted" disabled={isControllerPricingLoading} onClick={() => applyExtraControllerQty(extraControllerQty + 1)}>+</button>
+                    {controllerChargeMode === "per_hour" && <span className="border-l border-border px-2 text-muted-foreground" title="Charged per hour of the session, in 30-minute blocks">per hour</span>}
                   </span>}
+                  {!supportsExtraController && controllersIncluded && hasControllerPricingConfigured && (
+                    <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-dashed border-border px-2.5 text-xs text-muted-foreground"
+                      title="This rate card has 'Controllers included in these rates' on, so extra controllers aren't charged.">
+                      Controllers included in this rate
+                      <a href="/console-pricing" className="font-medium text-primary hover:underline">Change in pricing</a>
+                    </span>
+                  )}
                   <button type="button" onClick={() => setIsMealSelectorOpen(true)} className={extraClass(selectedMeals.length > 0)}>
                     <Plus className="h-3.5 w-3.5" />{selectedMeals.length ? `Snacks (${selectedMeals.reduce((n, meal) => n + meal.quantity, 0)})` : "Snacks"}
                   </button>
@@ -2942,7 +3023,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                                     />
                                     <input
                                       type="tel"
-                                      placeholder={`Player ${idx + 2} phone`}
+                                      placeholder={`Player ${idx + 2} phone${bookingFieldConfig.phone.required ? '' : ' (optional)'}`}
                                       value={member.phone}
                                       onFocus={() => handleSquadMemberFocus(member.id, member.phone)}
                                       onBlur={() => handleSquadMemberBlur(member.id)}
@@ -5710,10 +5791,7 @@ useEffect(() => {
   if (isLoading && !hasRenderableSnapshot) {
     return (
       <main className={embedded ? "h-full min-h-0 bg-background flex items-center justify-center" : "min-h-screen bg-background flex items-center justify-center"}>
-        <div className="text-center">
-          <Loader2 className="w-12 h-12 animate-spin text-primary mx-auto mb-4" />
-          <p className="text-foreground">Loading slot data…</p>
-        </div>
+        <HashLoader label="Loading slot data…" />
       </main>
     )
   }

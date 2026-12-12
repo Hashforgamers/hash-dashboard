@@ -7,13 +7,16 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Store, Lock, Unlock, Plus, X } from "lucide-react"
+import { Store, Lock, Unlock, Plus, X, ChevronRight } from "lucide-react"
+import Image from "next/image"
+import { AuthSteps } from "@/app/components/auth/auth-steps"
 import { DASHBOARD_URL, LOGIN_URL, VENDOR_ONBOARD_URL } from "@/src/config/env"
 import { toast } from "sonner"
 import { useAccess } from "@/app/context/AccessContext"
 import { subscriptionApi } from "@/lib/api"
 import { accessApi } from "@/lib/access-api"
 import { DashboardLayout } from "../../(layout)/dashboard-layout"
+import { PinCode } from "@/app/components/auth/pin-code"
 
 const INDIA_STATES = [
   "Andhra Pradesh",
@@ -524,7 +527,7 @@ export default function SelectCafePage() {
   }
 
   function triggerShake() {
-    const input = document.querySelector("#access-pin")
+    const input = document.querySelector("#access-pin")?.closest(".hx-pin-code") ?? document.querySelector("#access-pin")
     input?.classList.add("animate-shake")
     setTimeout(() => input?.classList.remove("animate-shake"), 500)
   }
@@ -541,147 +544,108 @@ export default function SelectCafePage() {
 
   return (
     <DashboardLayout contentScroll="contained">
-      <div className="premium-shell flex min-h-full flex-col items-center justify-center overflow-hidden px-4 py-8 sm:px-6 md:px-8">
-      <div className="relative z-20 flex w-full max-w-6xl flex-col items-center gap-8 md:gap-10">
-        <div className="space-y-4 text-center">
-          <h1 className="premium-heading select-none text-3xl font-semibold text-foreground md:text-4xl">
-            Select Your Arena
-          </h1>
-          <p className="premium-subtle mx-auto max-w-2xl select-none text-sm leading-relaxed text-[rgba(255,255,255,0.68)] md:text-base">
-            Choose a cafe, verify PIN, and launch your operations dashboard.
-          </p>
-        </div>
-
-        <div className="grid w-full max-w-4xl grid-cols-1 gap-5 md:grid-cols-2 md:gap-6">
-          {cafes.map((cafe, index) => (
-            <div
-              key={cafe.id}
-              className="group relative"
-              style={{ animationDelay: `${index * 100}ms`, animation: "fadeInUp 0.6s ease-out forwards" }}
-            >
-              <button
-                onClick={() => handleCafeClick(cafe.id)}
-                className="premium-card relative min-h-[132px] w-full rounded-[24px] border border-white/10 bg-transparent p-4 text-left shadow-[0_24px_80px_rgba(0,0,0,0.32)] backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-emerald-500/25 hover:bg-white/[0.03] md:min-h-[144px]"
-              >
-                <div className="relative flex h-full items-center gap-4 md:gap-5">
-                  <div className="feature-action-icon h-16 w-16 flex-shrink-0 rounded-[20px] border border-white/10 bg-white/5 shadow-lg transition-all duration-300 group-hover:scale-105 md:h-[72px] md:w-[72px]">
-                    <Store className="h-8 w-8 text-emerald-500 md:h-9 md:w-9" />
-                  </div>
-                  <div className="flex-1 space-y-1">
-                    <p className="text-xs uppercase tracking-wide text-[rgba(255,255,255,0.45)]">
-                      Cafe Access
-                    </p>
-                    <h3 className="text-lg font-semibold leading-tight text-foreground transition-colors duration-300 md:text-xl">
-                      {cafe.name}
-                    </h3>
-                    <p className="text-sm text-[rgba(255,255,255,0.68)] md:text-base">
-                      Operator access
-                    </p>
-                  </div>
-                </div>
-              </button>
+      <div className="hx-arena">
+        <div className="hx-arena-glow" aria-hidden="true" />
+        <header className="hx-arena-top">
+          <div className="hx-auth-brand">
+            <Image src="/hash_for_gamer_logo.png" alt="" width={36} height={36} priority />
+            <div>
+              <strong>Hash</strong>
+              <span>Cafe dashboard</span>
             </div>
-          ))}
+          </div>
+        </header>
 
-          <div className="group relative" style={{ animation: "fadeInUp 0.6s ease-out forwards" }}>
+        <div className="hx-arena-body">
+          <AuthSteps current={2} />
+          <div className="hx-arena-head">
+            <h1>Choose your cafe</h1>
+            <p>Pick the cafe you are working at today, then unlock it with your 4-digit PIN.</p>
+          </div>
+
+          <div className="hx-arena-grid">
+            {cafes.map((cafe, index) => (
+              <button
+                key={cafe.id}
+                type="button"
+                onClick={() => handleCafeClick(cafe.id)}
+                className="hx-arena-card"
+                style={{ animationDelay: `${index * 60}ms` }}
+              >
+                <span className="hx-arena-icon"><Store className="h-5 w-5" /></span>
+                <span className="hx-arena-text">
+                  <span className="hx-arena-kicker">Cafe</span>
+                  <span className="hx-arena-name">{cafe.name}</span>
+                  <span className="hx-arena-meta"><Lock className="h-3 w-3" /> PIN required</span>
+                </span>
+                <ChevronRight className="hx-arena-chevron h-4 w-4" />
+              </button>
+            ))}
+
             <button
+              type="button"
               onClick={() => handleCafeClick("add-new")}
-              className="premium-card relative min-h-[132px] w-full rounded-[24px] border border-dashed border-primary/35 bg-transparent p-4 text-left shadow-[0_24px_80px_rgba(0,0,0,0.32)] backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-emerald-500/35 hover:bg-white/[0.03] md:min-h-[144px]"
+              className="hx-arena-card add"
+              style={{ animationDelay: `${cafes.length * 60}ms` }}
             >
-              <div className="relative flex h-full items-center gap-4 md:gap-5">
-                <div className="feature-action-icon h-16 w-16 flex-shrink-0 rounded-[20px] border border-white/10 bg-white/5 transition-all duration-300 group-hover:scale-105 md:h-[72px] md:w-[72px]">
-                  <Plus className="h-8 w-8 text-primary md:h-9 md:w-9" />
-                </div>
-                <div className="flex-1 space-y-1">
-                  <p className="text-xs uppercase tracking-wide text-[rgba(255,255,255,0.45)]">
-                    New Setup
-                  </p>
-                  <h3 className="text-lg font-semibold leading-tight text-foreground transition-colors duration-300 md:text-xl">
-                    Add New Cafe
-                  </h3>
-                  <p className="text-sm text-[rgba(255,255,255,0.68)] md:text-base">
-                    Register a new gaming cafe
-                  </p>
-                </div>
-              </div>
+              <span className="hx-arena-icon"><Plus className="h-5 w-5" /></span>
+              <span className="hx-arena-text">
+                <span className="hx-arena-kicker">New setup</span>
+                <span className="hx-arena-name">Add a new cafe</span>
+                <span className="hx-arena-meta">Register another gaming cafe</span>
+              </span>
+              <ChevronRight className="hx-arena-chevron h-4 w-4" />
             </button>
           </div>
         </div>
-      </div>
 
       {/* PIN Entry Dialog */}
       <Dialog open={showPinDialog} onOpenChange={setShowPinDialog}>
-        <DialogContent className="premium-card w-[calc(100vw-1.5rem)] rounded-lg border shadow-xl shadow-black/50 sm:max-w-md">
-          <DialogHeader className="text-center pb-2">
-            <div className="relative mx-auto mb-6">
-              <div className="feature-action-icon h-20 w-20 rounded-lg shadow-xl">
-                {isUnlocking ? (
-                  <Unlock className="h-10 w-10 animate-pulse text-white" />
-                ) : (
-                  <Lock className="h-10 w-10 text-white" />
-                )}
-              </div>
-            </div>
-            <DialogTitle className="text-2xl font-semibold md:text-3xl text-white">
-              Access {selectedCafeData?.name}
-            </DialogTitle>
-            <p className="mt-2 text-sm md:text-base text-muted-foreground">Enter your 4-digit PIN to continue</p>
-          </DialogHeader>
+        <DialogContent className="hx-pin-dialog">
+          <AuthSteps current={3} compact />
+          <div className="hx-pin-head">
+            <span className="hx-pin-icon">
+              {isUnlocking ? <Unlock className="h-6 w-6 animate-pulse" /> : <Lock className="h-6 w-6" />}
+            </span>
+            <DialogTitle>Unlock {selectedCafeData?.name}</DialogTitle>
+            <p>Enter your 4-digit PIN to open the dashboard.</p>
+          </div>
 
-          <div className="space-y-6 pt-4">
-            <div className="relative">
-              <Input
-                id="access-pin"
-                type="password"
-                maxLength={4}
-                value={pin}
-                onChange={(e) => {
-                  setPin(e.target.value.replace(/\D/g, ""))
-                  setError(null)
-                }}
-                placeholder="••••"
-                className="ui-input-surface h-16 rounded-lg border-2 text-center text-3xl tracking-wide shadow-inner transition-all duration-300"
-                onKeyDown={(e) => e.key === "Enter" && handleUnlock()}
-                disabled={isUnlocking}
-              />
+          <PinCode
+            id="access-pin"
+            value={pin}
+            onChange={(next) => {
+              setPin(next)
+              setError(null)
+            }}
+            onEnter={() => handleUnlock()}
+            disabled={isUnlocking}
+            error={Boolean(error)}
+          />
 
-              <div className="flex justify-center mt-4 space-x-3">
-                {[...Array(4)].map((_, i) => (
-                  <div
-                    key={i}
-                    className={`w-4 h-4 rounded-full transition-all duration-300 ${
-                      i < pin.length
-                        ? "bg-emerald-500 scale-125 shadow-lg shadow-emerald-400/50"
-                        : "bg-muted/50"
-                    }`}
-                  />
-                ))}
-              </div>
-            </div>
+          {error && (
+            <div className="hx-notice-bad" role="alert">{error}</div>
+          )}
 
-            <Button
+          <div className="hx-pin-actions single">
+            <button
+              type="button"
               onClick={handleUnlock}
               disabled={pin.length !== 4 || isUnlocking || isSubmitting}
-              className="ui-action-primary h-14 w-full rounded-lg text-lg font-semibold text-white shadow-xl transition-all duration-300 hover:scale-105 hover:shadow-2xl disabled:transform-none disabled:opacity-50"
+              className="hx-button primary wide"
             >
               {isUnlocking ? (
-                <div className="flex items-center justify-center space-x-3">
-                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                  <span>Validating PIN...</span>
-                </div>
+                <>
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                  Checking PIN…
+                </>
               ) : (
-                <div className="flex items-center justify-center space-x-2">
-                  <Unlock className="w-5 h-5" />
-                  <span>Open Dashboard</span>
-                </div>
+                <>
+                  <Unlock className="h-4 w-4" />
+                  Open dashboard
+                </>
               )}
-            </Button>
-
-            {error && (
-              <div className="text-center p-4 bg-red-500/10 border border-red-500/20 rounded-lg backdrop-blur-sm">
-                <p className="text-sm font-medium text-red-400">{error}</p>
-              </div>
-            )}
+            </button>
           </div>
         </DialogContent>
       </Dialog>

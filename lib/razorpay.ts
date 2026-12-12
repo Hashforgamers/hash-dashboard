@@ -65,7 +65,48 @@ export function loadRazorpayScript(): Promise<boolean> {
   })
 }
 
-export async function openRazorpay(options: RazorpayOptions): Promise<void> {
+export interface RazorpaySubscriptionResponse {
+  razorpay_payment_id: string
+  razorpay_subscription_id: string
+  razorpay_signature: string
+}
+
+/** Checkout options for a Razorpay Subscription: the customer authorises UPI AutoPay, a card or a bank eMandate. */
+export interface RazorpaySubscriptionOptions {
+  key: string
+  subscription_id: string
+  name: string
+  description: string
+  prefill?: { name?: string; email?: string; contact?: string }
+  theme?: { color?: string }
+  notes?: Record<string, string>
+  handler: (response: RazorpaySubscriptionResponse) => void
+  modal?: { ondismiss?: () => void; escape?: boolean; backdropclose?: boolean; confirm_close?: boolean }
+}
+
+export function createSubscriptionOptions(
+  subscriptionId: string,
+  description: string,
+  keyId: string,
+  prefill: { name?: string; email?: string; contact?: string } | undefined,
+  onSuccess: (response: RazorpaySubscriptionResponse) => void,
+  onDismiss?: () => void
+): RazorpaySubscriptionOptions {
+  const key = keyId || RAZORPAY_KEY_ID
+  if (!key) throw new Error("Razorpay key not configured. Please contact support.")
+  return {
+    key,
+    subscription_id: subscriptionId,
+    name: "Hash for Gamers",
+    description,
+    prefill: prefill || {},
+    theme: { color: "#3b82f6" },
+    handler: (response) => onSuccess(response),
+    modal: { ondismiss: () => onDismiss?.(), escape: true, backdropclose: false, confirm_close: true },
+  }
+}
+
+export async function openRazorpay(options: RazorpayOptions | RazorpaySubscriptionOptions): Promise<void> {
   // Load SDK
   const loaded = await loadRazorpayScript()
   
@@ -87,8 +128,7 @@ export async function openRazorpay(options: RazorpayOptions): Promise<void> {
   if (process.env.NODE_ENV === 'development') {
     console.log('🔑 Razorpay Key:', options.key)
     console.log('🧪 Mode:', options.key.startsWith('rzp_test_') ? 'TEST' : 'LIVE')
-    console.log('📦 Order ID:', options.order_id)
-    console.log('💰 Amount:', options.amount / 100, 'INR')
+    console.log('📦 Checkout:', 'order_id' in options ? options.order_id : options.subscription_id)
     console.log('📝 Description:', options.description)
   }
 

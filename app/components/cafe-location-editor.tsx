@@ -111,7 +111,7 @@ export function CafeLocationEditor({ vendorId, latitude, longitude, address, onS
           <Input value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter") void search() }}
             placeholder={address ? `Search "${address}" or paste a Google Maps link` : "Search an address or paste a Google Maps link"} />
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => void search()} disabled={busy !== ""}>
+            <Button variant="outline" onClick={() => search()} disabled={busy !== ""}>
               {busy === "search" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}Find
             </Button>
             <Button variant="outline" onClick={locate} disabled={busy !== ""} title="Use this device's location (when you're at the cafe)">
@@ -134,7 +134,7 @@ export function CafeLocationEditor({ vendorId, latitude, longitude, address, onS
               Check in Google Maps<ExternalLink className="h-3 w-3" />
             </a>
           ) : <span />}
-          <Button onClick={() => void save()} disabled={!changed || busy !== ""}>
+          <Button onClick={() => save()} disabled={!changed || busy !== ""}>
             {busy === "save" && <Loader2 className="h-4 w-4 animate-spin" />}Save location
           </Button>
         </div>

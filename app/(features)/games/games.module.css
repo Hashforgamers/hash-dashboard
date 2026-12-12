@@ -291,10 +291,7 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background:
-    radial-gradient(120% 80% at 20% 10%, hsl(var(--cover-hue) 70% 55% / 0.55), transparent 60%),
-    radial-gradient(100% 70% at 90% 90%, hsl(var(--cover-hue-2) 75% 50% / 0.45), transparent 65%),
-    linear-gradient(160deg, hsl(var(--cover-hue) 35% 18%), hsl(var(--cover-hue-2) 40% 10%));
+  background: hsl(var(--cover-hue) 28% 16%);
 }
 
 .fallbackIcon {

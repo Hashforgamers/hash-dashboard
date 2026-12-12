@@ -53,6 +53,8 @@ export interface ControllerTier {
 export interface ControllerPricingRule {
   base_price: number;
   tiers: ControllerTier[];
+  /** Additive: once per session (default) or per hour of the session in 30-minute blocks. */
+  charge_mode?: "per_session" | "per_hour";
 }
 
 export type SquadPricingState = Record<string, Record<string, number>>;
@@ -100,7 +102,7 @@ export interface MonthlyCreditLedgerEntry {
 
 export type ControllerPricingState = Record<string, ControllerPricingRule>;
 
-export type PricingTab = "default" | "offers" | "controllers" | "squad" | "gst" | "credit";
+export type PricingTab = "default" | "desk" | "offers" | "controllers" | "squad" | "gst" | "credit";
 
 export interface OfferFormState {
   available_game_id: string;

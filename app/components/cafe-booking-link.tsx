@@ -42,14 +42,17 @@ export function CafeBookingLink() {
   const { selectedCafeId } = useAccess();
   const cafeId = vendorId ?? selectedCafeId ?? null;
   const [cafeName, setCafeName] = useState("");
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [posterStyle, setPosterStyle] = useState<PosterStyle>("gaming");
 
   const api = useApiClient();
 
   // Prefer the display name set in Settings (Business details); fall back to the registered name.
+  // The same response carries the cafe's profile logo.
   useEffect(() => {
     setCafeName(readCafeName(cafeId));
+    setLogoUrl(null);
     if (!cafeId) return;
     let cancelled = false;
     api
@@ -58,7 +61,11 @@ export function CafeBookingLink() {
         const details = res?.businessDetails || {};
         const profile = res?.cafeProfile || {};
         const name = String(details.displayName || profile.displayName || details.businessName || profile.name || "").trim();
-        if (!cancelled && name) setCafeName(name);
+        if (cancelled) return;
+        if (name) setCafeName(name);
+        // The logo from Settings > Cafe Profile goes on the poster.
+        const logo = String(profile.profileImage || "").trim();
+        if (logo) setLogoUrl(logo);
       })
       .catch(() => { /* keep the registered name */ });
     return () => { cancelled = true; };
@@ -87,7 +94,7 @@ export function CafeBookingLink() {
     }
   };
 
-  const poster = () => renderPosterCanvas({ cafeName: displayName, qrUrl: qrLink, displayUrl: printableUrl(link) }, posterStyle);
+  const poster = () => renderPosterCanvas({ cafeName: displayName, qrUrl: qrLink, displayUrl: printableUrl(link), logoUrl }, posterStyle);
 
   const copyLink = run("copy", async () => {
     await navigator.clipboard.writeText(shareLink);
@@ -163,7 +170,7 @@ export function CafeBookingLink() {
             <Button type="button" variant="outline" onClick={downloadPosterPng} disabled={!!busy}><Download className="mr-2 h-4 w-4" />Poster PNG</Button>
             <Button type="button" variant="outline" onClick={downloadQrPng} disabled={!!busy}><QrCode className="mr-2 h-4 w-4" />QR only PNG</Button>
           </div>
-          <p className="text-xs text-muted-foreground">A4 poster. Use Ink saver for office printers.</p>
+          <p className="text-xs text-muted-foreground">A4 poster with your café logo from Settings. Use Ink saver for office printers.</p>
         </div>
       </section>
 

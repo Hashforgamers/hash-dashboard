@@ -1,5 +1,6 @@
 "use client"
 
+import { HashLoader } from "@/components/ui/hash-loader";
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { ChevronsLeft, ChevronsRight } from "lucide-react"
 import { usePathname, useRouter } from "next/navigation"
@@ -14,6 +15,7 @@ import { useSocket } from "../context/SocketContext"
 import { useDashboardData } from "../context/DashboardDataContext"
 import { GamerProfileHost } from "../components/gamer-profile-host"
 import { TopBar } from "../components/shell/top-bar"
+import { ShiftProvider } from "../context/ShiftContext"
 import { StatusBar } from "../components/shell/status-bar"
 import { availabilitySummary, buildStations, stationBarVisible } from "@/lib/station-map"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
@@ -171,6 +173,7 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
 
   return (
     <TooltipProvider delayDuration={250}>
+    <ShiftProvider active={!isSelectCafeRoute}>
     <div className="workspace-ui premium-shell dashboard-typography shell-root flex h-dvh overflow-hidden text-foreground">
       {showSidebar && (
         <aside
@@ -250,7 +253,7 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
             }`}
           >
             {hasAccess && subscriptionPending ? (
-              <div role="status" aria-live="polite" className="flex min-h-[220px] items-center justify-center text-sm text-muted-foreground">Loading your workspace…</div>
+              <HashLoader fullScreen label="Loading…" />
             ) : hasAccess && hasSubscriptionAccess ? (
               children
             ) : !hasAccess ? (
@@ -289,6 +292,7 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
           {showGlobalRibbon && stationBarVisible(pathname) && <StatusBar platforms={platforms} loading={consolesLoading} />}
       </div>
     </div>
+    </ShiftProvider>
     </TooltipProvider>
   )
 }

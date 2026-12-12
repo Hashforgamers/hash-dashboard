@@ -135,6 +135,10 @@ export async function httpJson<T = unknown>(url: string, options: HttpJsonOption
         const body = await parseResponseBody<unknown>(response, parseAs)
 
         if (!response.ok) {
+          // Same signal as lib/shift-events (kept import-free): cash with no open shift opens the Start shift screen.
+          if ((body as any)?.code === "shift_required" && typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("hash:shift-required", { detail: { message: (body as any)?.error } }))
+          }
           const message =
             (body as any)?.error ||
             (body as any)?.message ||

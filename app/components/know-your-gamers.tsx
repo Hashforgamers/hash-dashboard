@@ -8,9 +8,9 @@ import { jwtDecode } from "jwt-decode"
 import { MobileCompactCard } from "@/components/ui/mobile-compact-card"
 import { Button } from "@/components/ui/button"
 import { useAccess } from "@/app/context/AccessContext"
-import GamerPromotionDialog from "@/app/components/gamer-promotion-dialog"
 import { GamerProfileSheet, tierBadgeVariant } from "@/app/components/gamer-profile-sheet"
 import { Badge } from "@/components/ui/badge"
+import GamerCampaignDialog from "@/app/components/gamer-campaign-dialog"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { readEnumParam, readStringParam, updateSearchParams } from "@/lib/deeplink"
 
@@ -35,6 +35,7 @@ export function KnowYourGamers() {
   const [loading, setLoading] = useState(true)
   const [vendorId, setVendorId] = useState<number | null>(null)
   const [promotionGamer, setPromotionGamer] = useState<any | null>(null)
+  const [campaignOpen, setCampaignOpen] = useState(false)
   const [deepLinkReady, setDeepLinkReady] = useState(false)
   const linkedGamer = Number(readStringParam(searchParams, "gamer", "")) || null
 
@@ -219,6 +220,12 @@ export function KnowYourGamers() {
               <option value="silver">Silver</option>
             </select>
           </div>
+          {can("account.manage") && (
+            <Button className="w-full bg-emerald-600 text-white hover:bg-emerald-500 sm:w-auto sm:flex-shrink-0" disabled={!gamerData.length}
+              onClick={() => { setPromotionGamer(null); setCampaignOpen(true) }}>
+              <Megaphone className="mr-2 h-4 w-4" />Create campaign
+            </Button>
+          )}
         </div>
       </div>
 
@@ -263,7 +270,7 @@ export function KnowYourGamers() {
               <p className="mt-2 text-xs text-muted-foreground">
                 Last Visit: {gamer.lastVisit ? format(new Date(gamer.lastVisit), "dd MMM yyyy") : "-"}
               </p>
-              {can("account.manage") && <Button size="sm" variant="outline" className="mt-3" onClick={() => setPromotionGamer(gamer)}><Megaphone className="mr-2 h-4 w-4" />Send promotion</Button>}
+              {can("account.manage") && <Button size="sm" variant="outline" className="mt-3" onClick={() => { setPromotionGamer(gamer); setCampaignOpen(true) }}><Megaphone className="mr-2 h-4 w-4" />Send offer</Button>}
             </MobileCompactCard>
           ))
         )}
@@ -328,7 +335,7 @@ export function KnowYourGamers() {
                   <td className="whitespace-nowrap px-4 py-3 text-sm">
                     <Badge variant={tierBadgeVariant(gamer.membershipTier)}>{gamer.membershipTier}</Badge>
                   </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-sm" onClick={e => e.stopPropagation()}>{can("account.manage") && <Button size="sm" variant="outline" onClick={() => setPromotionGamer(gamer)}><Megaphone className="mr-2 h-4 w-4" />Promote</Button>}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-sm" onClick={e => e.stopPropagation()}>{can("account.manage") && <Button size="sm" variant="outline" onClick={() => { setPromotionGamer(gamer); setCampaignOpen(true) }}><Megaphone className="mr-2 h-4 w-4" />Send offer</Button>}</td>
                 </tr>
               )))}
             </tbody>
@@ -337,7 +344,16 @@ export function KnowYourGamers() {
       </div>
 
       <GamerProfileSheet vendorId={vendorId} gamerId={linkedGamer} onOpenChange={open => { if (!open) openGamer(null) }} />
-      {can("account.manage") && <GamerPromotionDialog vendorId={vendorId} gamer={promotionGamer} onOpenChange={open => { if (!open) setPromotionGamer(null) }} />}
+      {can("account.manage") && (
+        <GamerCampaignDialog
+          vendorId={vendorId}
+          open={campaignOpen}
+          gamers={gamerData}
+          filtered={searchTerm || selectedTier !== "all" ? filteredData : null}
+          single={promotionGamer}
+          onOpenChange={open => { setCampaignOpen(open); if (!open) setPromotionGamer(null) }}
+        />
+      )}
     </div>
   )
 }

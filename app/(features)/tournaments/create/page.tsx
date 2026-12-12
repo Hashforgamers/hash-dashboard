@@ -1,6 +1,6 @@
 'use client';
 import { cn } from "@/lib/utils";
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 
 import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';

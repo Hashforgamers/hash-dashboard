@@ -541,7 +541,7 @@ h6 {
 
 .dashboard-card {
   border: 1px solid var(--dash-module-surface-border);
-  background: linear-gradient(180deg, hsl(var(--muted) / 0.35) 0%, hsl(var(--muted) / 0.35) 100%);
+  background: hsl(var(--muted) / 0.35);
   border-radius: 0.75rem;
   box-shadow: 0 12px 28px rgba(2, 6, 23, 0.2);
   backdrop-filter: blur(14px);
@@ -643,7 +643,7 @@ h6 {
 
 .dashboard-table-shell {
   border: 1px solid var(--dash-module-surface-border);
-  background: linear-gradient(180deg, hsl(var(--muted) / 0.35) 0%, hsl(var(--muted) / 0.35) 100%);
+  background: hsl(var(--muted) / 0.35);
   border-radius: 0.75rem;
   box-shadow: 0 10px 24px hsl(220 20% 20% / 0.08);
   backdrop-filter: blur(14px);
@@ -1285,9 +1285,7 @@ h6 {
 /* Booking command center */
 .booking-command-header {
   border-color: hsl(var(--border));
-  background:
-    linear-gradient(180deg, rgba(28, 28, 30, 0.82), rgba(18, 18, 20, 0.76)),
-    radial-gradient(circle at 96% 16%, rgba(10, 132, 255, 0.12), transparent 24rem);
+  background: rgba(24, 24, 26, 0.8);
   box-shadow: inset 0 1px 0 hsl(var(--border));
 }
 
@@ -1892,8 +1890,7 @@ h6 {
 
 .slot-booking-modal {
   border-color: hsl(0 0% 100% / 0.13);
-  background:
-    linear-gradient(180deg, hsl(240 4% 15% / 0.98), hsl(240 5% 10% / 0.98));
+  background: hsl(240 4% 12% / 0.98);
   color: var(--slot-modal-text);
   border-radius: 0.85rem;
   box-shadow:
@@ -2255,11 +2252,7 @@ h6 {
 }
 
 .upcoming-filter-drawer {
-  background: linear-gradient(
-    180deg,
-    rgba(5, 10, 22, 0.97) 0%,
-    rgba(3, 7, 18, 0.98) 100%
-  ) !important;
+  background: rgba(4, 8, 20, 0.98) !important;
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
 }
@@ -2846,12 +2839,8 @@ h6 {
   border-color: #35353b;
 }
 .session-settlement-modal input { background: #18181b; font-variant-numeric: tabular-nums; }
-.session-settlement-modal [role="radio"] { min-height: 64px; }
-.session-settlement-modal [role="radio"][aria-checked="true"] {
-  background: #173b32;
-  border-color: #10b981;
-  box-shadow: none;
-}
+/* Compact segmented choices (play ended, payment method); selection styling comes from the component. */
+.session-settlement-modal [role="radio"] { min-height: 36px; }
 .session-settlement-modal .settlement-actions button { min-height: 40px; }
 .session-settlement-modal strong,
 .session-settlement-modal .font-bold { font-variant-numeric: tabular-nums; }
