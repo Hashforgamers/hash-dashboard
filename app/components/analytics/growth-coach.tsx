@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, Check, Clock3, Rocket, Sparkles, UserPlus, Users, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GrowthPlay } from "@/lib/analytics-api";
+import { SmartActionButton } from "@/app/components/smart-action-dialog";
 
 const GOALS = [
   { id: "new", label: "Get new gamers", icon: UserPlus },
@@ -60,7 +61,21 @@ export function GrowthCoach({ plays, vendorId }: { plays: GrowthPlay[]; vendorId
               <p className="mt-1 text-sm text-muted-foreground">{top.why}</p>
               {top.impact && <p className="mt-1 text-xs text-emerald-400">{top.impact}</p>}
             </div>
-            <Link href={top.cta.href} className="hidden shrink-0 items-center gap-1 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 sm:inline-flex">
+            <div className="hidden shrink-0 flex-col items-end gap-2 sm:flex">
+              <SmartActionButton action={top.action} title={top.title} size="md" />
+              <Link
+                href={top.cta.href}
+                className={top.action
+                  ? "inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+                  : "inline-flex items-center gap-1 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"}
+              >
+                {top.cta.label} <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-3 sm:hidden">
+            <SmartActionButton action={top.action} title={top.title} size="md" />
+            <Link href={top.cta.href} className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
               {top.cta.label} <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
@@ -127,9 +142,12 @@ export function GrowthCoach({ plays, vendorId }: { plays: GrowthPlay[]; vendorId
                   Show the {play.steps.length} steps
                 </button>
               )}
-              <Link href={play.cta.href} className="mt-3 flex w-fit items-center gap-1 text-sm font-medium text-primary hover:underline">
-                {play.cta.label} <ArrowRight className="h-4 w-4" />
-              </Link>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <SmartActionButton action={play.action} title={play.title} size="md" />
+                <Link href={play.cta.href} className="flex w-fit items-center gap-1 text-sm font-medium text-primary hover:underline">
+                  {play.action ? "Or set it up yourself" : play.cta.label} <ArrowRight className="h-4 w-4" />
+                </Link>
+              </div>
             </article>
           );
         })}

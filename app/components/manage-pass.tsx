@@ -4,7 +4,7 @@ import { buttonVariants } from "@/components/ui/button-variants";
 
 import { useActionFeedback } from "../hooks/use-action-feedback";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import axios from "axios";
 import { Input } from "@/components/ui/input";
 import {
@@ -31,6 +31,7 @@ import { PageHeader } from "./page-header";
 import { SmartInsights } from "@/app/components/smart-insights"
 import { EmptyState, FieldLabel, GhostIconButton, Pill, Segmented, StatChip, formatInr } from "./catalog/catalog-ui";
 import { DASHBOARD_URL } from "@/src/config/env";
+import { SMART_ACTION_EVENT } from "@/lib/smart-actions";
 import { useModuleCache } from "@/app/hooks/useModuleCache";
 import { useIsMobile } from "@/components/ui/use-mobile";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -201,6 +202,16 @@ export default function ManagePassesPage() {
     hydrate();
   }, [activeVendorId, cachedPassTypes, cachedPasses, refreshPassTypes, refreshPassesCache]);
 
+  // Offers/passes created from a Smart tip on this page show up straight away.
+  const refreshPassesRef = useRef<() => unknown>(() => undefined);
+  useEffect(() => {
+    const onCreated = (e: Event) => {
+      if ((e as CustomEvent<{ type: string }>).detail?.type === "pass") refreshPassesRef.current();
+    };
+    window.addEventListener(SMART_ACTION_EVENT, onCreated);
+    return () => window.removeEventListener(SMART_ACTION_EVENT, onCreated);
+  }, []);
+
   const refreshPasses = async () => {
     try {
       const list = await refreshPassesCache(true);
@@ -276,6 +287,7 @@ export default function ManagePassesPage() {
     );
   }
 
+  refreshPassesRef.current = refreshPasses;
   return (
     <>
       {feedback}
