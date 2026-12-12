@@ -25,12 +25,15 @@ import { useCheckIn } from "../dashboard/booking-actions"
 import { needsMove, walkInWindow } from "@/lib/station-move"
 import MealDetailsModal from "../mealsDetailmodal"
 import ExtraBookingOverlay from "../extraBookingOverlay"
+import { KioskSessionEndDialog, type KioskEndTarget } from "../kiosk-session-end"
 import { BookingQuickView } from "../booking-quick-view"
 import { calculateExtraAmount, calculateExtraTime, formatTime, normalizeLiveSlot, releaseSlot } from "../current-slot"
 import {
   applyLocalPositions, clearLocalLayout, readLocalLayout, saveFailureMessage, writeLocalLayout,
 } from "@/lib/station-map-storage"
 import { putStationMap, useStationLayout, zonesForCells } from "./station-picker"
+import { ConsoleActionRow, ConsoleSpecs, KioskLinkedBadge, OccupiedDetails, toConsoleItem, useConsoleActions, type ConsoleActions, type ConsoleItem } from "../console-actions"
+import { ConsoleLockBadge, useConsoleTvStations, type ConsoleTvStation } from "../console-lock-panel"
 import {
   LABEL_ROW_TRIM, MAP_CELL_H as CELL_H, MAP_CELL_W as CELL_W, MAP_COLUMNS, MAP_GAP as GAP, STATE_STYLE, StateDot, StationTile, mapCellPos, readableFit,
 } from "./station-tile"
@@ -56,7 +59,9 @@ export function focusStation(stationId: number) {
   window.dispatchEvent(new CustomEvent(FOCUS_STATION_EVENT, { detail: { stationId } }))
 }
 
-export function StationMapView({ embedded = false, actions, placing = null, onPlace, onCancelPlace, onTypeChange }: {
+export function StationMapView({ embedded = false, actions, placing = null, onPlace, onCancelPlace, onTypeChange, onEditConsole }: {
+  /** Gaming Stations: opens the same Edit console form as the List view. */
+  onEditConsole?: (console: ConsoleItem) => void
   /** The console type the map is showing, so "+ New session" opens on it. */
   onTypeChange?: (type: { type: string; gameId: number | null }) => void
   /** Dashboard overview: no Arrange (that stays in Gaming Stations), own zoom memory. */
@@ -73,6 +78,16 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   const { time: showClock } = useTimeFormat()
   const canBook = can("booking.manage")
   const canArrange = can("gaming.manage") && !embedded
+  // Same console details and Edit / Release / More actions as Gaming Stations > List.
+  const manageable = !embedded
+  const consoleById = useMemo(() => new Map((Array.isArray(consoles) ? consoles : []).map((c: any) => [Number(c.id), toConsoleItem(c)])), [consoles])
+  const { stations: tvStations, available: tvAvailable, refresh: refreshTv } = useConsoleTvStations(manageable ? vendorId : null)
+  const tvByStation = useMemo(() => new Map(tvStations.map(st => [st.stationId, st])), [tvStations])
+  const consoleActions = useConsoleActions({
+    vendorId,
+    onChanged: () => refreshConsoles(true),
+    onDeleted: () => { void refreshConsoles(true) },
+  })
 
   const [now, setNow] = useState(() => Date.now())
   // One console type at a time (remembered per vendor and view) so tiles stay readable.
@@ -97,6 +112,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   const [editingZone, setEditingZone] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
   const [endSlot, setEndSlot] = useState<any | null>(null)
+  const [endKiosk, setEndKiosk] = useState<KioskEndTarget | null>(null)
   const [details, setDetails] = useState<Station | null>(null)
   const [meals, setMeals] = useState<{ bookingId: string; name: string; station?: string } | null>(null)
   // The tile under the pointer while placing a booking (drag or tap).
@@ -348,9 +364,9 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
     checkIn.open(next.raw || { bookingId: next.bookingId, game_id: next.gameId ?? s.gameId, username: next.name }, s.id)
   }
   const endSession = (s: Station) => {
-    if (!s.liveSlot) return
-    setOpenId(null)
-    setEndSlot(normalizeLiveSlot(s.liveSlot))
+    if (s.liveSlot) { setOpenId(null); setEndSlot(normalizeLiveSlot(s.liveSlot)); return }
+    // Started on the PC (kid account, cafe wallet): no booking row, ends through the cafe session API.
+    if (s.qrSessionId) { setOpenId(null); setEndKiosk({ sessionId: s.qrSessionId, code: s.code, player: s.player }) }
   }
 
   const tileCaption = (s: Station) => {
@@ -508,6 +524,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
                     icon={s.icon}
                     state={s.state}
                     progress={s.progress}
+                    linked={!!consoleById.get(s.id)?.kioskLinked}
                     caption={arranging ? s.typeName : tileCaption(s)}
                     footnote={arranging ? null : tileFootnote(s)}
                     title={`${s.code} · ${s.fullName} · ${STATION_STATE_LABEL[s.state]}`}
@@ -558,11 +575,16 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
                     {arranging ? tile : (
                       <Popover open={openId === s.id} onOpenChange={open => setOpenId(open ? s.id : null)}>
                         <PopoverTrigger asChild>{tile}</PopoverTrigger>
-                        <PopoverContent side="right" align="start" sideOffset={8} collisionPadding={12} className="w-[320px] bg-popover p-0">
+                        <PopoverContent side="right" align="start" sideOffset={8} collisionPadding={12} className="max-h-[var(--radix-popover-content-available-height)] w-[320px] overflow-y-auto bg-popover p-0">
                           <StationPopover station={s} now={now} showClock={showClock} canBook={canBook}
                             onStart={() => startSession(s)} onCheckIn={() => checkInBooking(s)} onExtend={m => extend(s, m)} onEnd={() => endSession(s)}
                             onDetails={() => { setOpenId(null); setDetails(s) }} onClose={() => setOpenId(null)}
-                            onMeals={() => { setOpenId(null); if (s.bookingId) setMeals({ bookingId: String(s.bookingId), name: s.player || "Guest", station: s.code }) }} />
+                            onMeals={() => { setOpenId(null); if (s.bookingId) setMeals({ bookingId: String(s.bookingId), name: s.player || "Guest", station: s.code }) }}
+                            manage={manageable && consoleById.get(s.id) ? (
+                              <ConsoleManageSection console={consoleById.get(s.id)!} code={s.code} actions={consoleActions}
+                                tv={tvByStation.get(s.id)} tvAvailable={tvAvailable} onTvChanged={() => { void refreshTv() }}
+                                onEdit={onEditConsole} onBeforeAction={() => setOpenId(null)} />
+                            ) : null} />
                         </PopoverContent>
                       </Popover>
                     )}
@@ -599,6 +621,8 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
         document.body,
       )}
       {checkIn.dialog}
+      {endKiosk && <KioskSessionEndDialog vendorId={vendorId} target={endKiosk} onClose={() => setEndKiosk(null)} onDone={refreshAll} />}
+      {manageable && consoleActions.dialogs}
       {meals && <MealDetailsModal isOpen onClose={() => setMeals(null)} bookingId={meals.bookingId} customerName={meals.name} stationLabel={meals.station} initialMode="add" vendorId={vendorId ? String(vendorId) : undefined} />}
       {details && (
         <BookingDetailsDialog live vendorId={vendorId} onMeals={() => { const d = details; setDetails(null); if (d.bookingId) setMeals({ bookingId: String(d.bookingId), name: d.player || "Guest", station: d.code }) }} code={details.code} name={details.fullName}
@@ -612,7 +636,9 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   )
 }
 
-function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckIn, onExtend, onEnd, onDetails, onClose, onMeals }: {
+function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckIn, onExtend, onEnd, onDetails, onClose, onMeals, manage }: {
+  /** Console details and Edit / Release / More, as in the List view. */
+  manage?: React.ReactNode
   onMeals: () => void
   onCheckIn: () => void
   station: Station
@@ -675,7 +701,7 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
             className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-card text-sm font-medium text-foreground transition-colors hover:border-primary/60 hover:bg-primary/10 disabled:opacity-45">
             <UtensilsCrossed className="h-3.5 w-3.5" />Add meal / snacks
           </button>
-          {canBook && s.end !== null && (
+          {canBook && s.end !== null && !s.qrSessionId && (
             <div>
               <p className={label}>Extend</p>
               <div className="mt-1.5 grid grid-cols-3 gap-1.5">
@@ -719,15 +745,61 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
           </div>
         ) : s.state === "free" ? (
           <Button type="button" size="sm" className="h-9 flex-1 gap-1.5" disabled={!canBook} onClick={onStart}><Play className="h-3.5 w-3.5" />Start session{walkIn ? <span className="font-normal opacity-80">· {walkIn.label.toLowerCase()}</span> : null}</Button>
-        ) : live && s.liveSlot ? (
-          <Button type="button" size="sm" variant="soft-danger" className="h-9 flex-1 gap-1.5" disabled={!canBook} onClick={onEnd}><Power className="h-3.5 w-3.5" />End session</Button>
+        ) : live && (s.liveSlot || s.qrSessionId) ? (
+          <Button type="button" size="sm" variant="soft-danger" className="h-9 flex-1 gap-1.5" disabled={!canBook} onClick={onEnd}><Power className="h-3.5 w-3.5" />{s.qrSessionId && s.amountDue > 0 ? "End & collect" : "End session"}</Button>
         ) : live ? (
           <a href="/dashboard" className="inline-flex h-9 flex-1 items-center justify-center rounded-md border border-border text-xs text-muted-foreground hover:text-foreground">Open in Live sessions</a>
         ) : (
-          <p className="flex-1 text-xs text-muted-foreground">Under maintenance. Change it in the List view.</p>
+          <p className="flex-1 text-xs text-muted-foreground">Under maintenance. Use Edit below to change it.</p>
         )}
         {live && <Button type="button" size="sm" variant="ghost" className="h-9 gap-1.5" onClick={onDetails}><Eye className="h-3.5 w-3.5" />Details</Button>}
       </div>
+      {manage}
+    </div>
+  )
+}
+
+/** Linked kiosk / TV, machine name, hardware and the List view's Edit · Release · More actions. */
+function ConsoleManageSection({ console: c, code, actions, tv, tvAvailable, onTvChanged, onEdit, onBeforeAction }: {
+  console: ConsoleItem
+  code: string
+  actions: ConsoleActions
+  tv?: ConsoleTvStation
+  tvAvailable: boolean
+  onTvChanged: () => void
+  onEdit?: (console: ConsoleItem) => void
+  onBeforeAction: () => void
+}) {
+  const occupied = c.occupancyState === "occupied"
+  const maintenance = c.occupancyState !== "free" && !occupied
+  return (
+    <div className="space-y-2.5 border-t border-border bg-muted/20 px-4 py-3 text-xs">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="t-label">Device</p>
+          <p className="mt-0.5 truncate font-medium text-foreground" title={c.name}>{c.name}</p>
+        </div>
+        {c.type === "pc"
+          ? (c.kioskLinked ? <KioskLinkedBadge kioskId={c.kioskId} /> : <span className="shrink-0 rounded-full border border-border px-2 py-0.5 t-caption text-muted-foreground">Not linked</span>)
+          : <ConsoleLockBadge station={tv} />}
+      </div>
+      {c.type === "pc" && c.kioskLinked && c.kioskId && (
+        <p className="truncate text-muted-foreground" title={String(c.kioskId)}>Kiosk ID: <span className="text-foreground">{c.kioskId}</span></p>
+      )}
+      {(occupied || maintenance) && (
+        <div className={cn("rounded-md border px-2.5 py-2 leading-relaxed", occupied ? "border-amber-400/30 bg-amber-500/[0.06] text-amber-100" : "border-red-500/30 bg-red-500/[0.06] text-red-200")}>
+          {occupied ? <OccupiedDetails console={c} /> : <p>Under maintenance</p>}
+        </div>
+      )}
+      <details className="group rounded-md border border-border bg-card/60">
+        <summary className="flex cursor-pointer list-none items-center justify-between px-2.5 py-2 font-medium text-foreground [&::-webkit-details-marker]:hidden">
+          Hardware details<span aria-hidden className="text-muted-foreground transition-transform group-open:rotate-90">›</span>
+        </summary>
+        <ConsoleSpecs console={c} className="border-t border-border px-2.5 py-2.5" />
+      </details>
+      <ConsoleActionRow console={c} label={`${code} · ${c.name}`} actions={actions} onEdit={onEdit}
+        tvAvailable={tvAvailable} onTvChanged={onTvChanged} onBeforeAction={onBeforeAction}
+        className="flex items-center gap-2 [&>button:not(:last-child)]:flex-1" />
     </div>
   )
 }

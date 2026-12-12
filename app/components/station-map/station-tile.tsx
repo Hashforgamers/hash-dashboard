@@ -1,5 +1,6 @@
 "use client"
 import { forwardRef } from "react"
+import { Link2 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { resolveConsoleIcon } from "../console-catalog"
 import { STATION_STATE_LABEL, isLiveState, type StationState } from "@/lib/station-map"
@@ -56,11 +57,13 @@ type TileProps = {
   disabled?: boolean
   size?: "md" | "sm"
   dragging?: boolean
+  /** PC with its kiosk linked: a small link mark next to the console icon. */
+  linked?: boolean
 } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "title" | "type">
 
 /** Compact station tile: big short code, console icon, status accent, time-used bar. */
 export const StationTile = forwardRef<HTMLButtonElement, TileProps>(function StationTile(
-  { code, title, icon, consoleType, state, progress = 0, caption, footnote, selected, disabled, size = "md", dragging, className, ...rest },
+  { code, title, icon, consoleType, state, progress = 0, caption, footnote, selected, disabled, size = "md", dragging, linked, className, ...rest },
   ref,
 ) {
   const Icon = resolveConsoleIcon(icon, consoleType)
@@ -90,7 +93,15 @@ export const StationTile = forwardRef<HTMLButtonElement, TileProps>(function Sta
     >
       <span className="flex items-start justify-between gap-1">
         <span className={cn("font-semibold leading-none tracking-tight text-foreground tabular-nums", small ? "t-meta" : "text-base")}>{code}</span>
-        <Icon aria-hidden className={cn("shrink-0 text-muted-foreground", small ? "h-3.5 w-3.5" : "h-4 w-4")} />
+        <span className="flex shrink-0 items-center gap-1">
+          {linked && (
+            <span title="Kiosk linked" className="grid place-items-center rounded-full bg-emerald-500/15 p-0.5 text-emerald-400">
+              <Link2 aria-hidden className={small ? "h-2.5 w-2.5" : "h-3 w-3"} />
+              <span className="sr-only">Kiosk linked</span>
+            </span>
+          )}
+          <Icon aria-hidden className={cn("shrink-0 text-muted-foreground", small ? "h-3.5 w-3.5" : "h-4 w-4")} />
+        </span>
       </span>
       <span className="flex min-w-0 items-center gap-1.5">
         <StateDot state={state} className={cn(live && "animate-pulse", small && "h-1.5 w-1.5")} />
