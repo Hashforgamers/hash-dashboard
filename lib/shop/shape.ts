@@ -372,3 +372,18 @@ export function cafeStoreEmail(email: unknown, vendorId: number) {
   if (match) return `${match[1]}+hashcafe${vendorId}@${match[2]}`
   return `cafe-${vendorId}@buyers.hashforgamers.com`
 }
+
+export type SavedAddress = ShopAddress & { id: string }
+
+/** Saved Medusa customer addresses, newest first, as delivery form values. */
+export function savedAddresses(list: any[]): SavedAddress[] {
+  return (Array.isArray(list) ? list : [])
+    .filter((a) => a?.id && a.address_1 && a.postal_code)
+    .sort((x, y) => String(y.updated_at || y.created_at || "").localeCompare(String(x.updated_at || x.created_at || "")))
+    .slice(0, 8)
+    .map((a) => ({ id: String(a.id), ...(addressView(a) as ShopAddress) }))
+}
+
+/** True when an address has everything checkout needs. */
+export const addressComplete = (a: Partial<ShopAddress> | null | undefined) =>
+  Boolean(a && a.first_name && String(a.address_1 || "").trim().length >= 4 && a.city && a.province && /^[1-9][0-9]{5}$/.test(String(a.postal_code || "")) && /^\+?[0-9]{8,15}$/.test(String(a.phone || "").replace(/[^\d+]/g, "")))

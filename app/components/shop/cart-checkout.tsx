@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { shopCall } from "@/lib/shop/client"
-import { addressFromBuyer, type ShopAddress, type ShopCart } from "@/lib/shop/shape"
+import { addressFromBuyer, type SavedAddress, type ShopAddress, type ShopCart } from "@/lib/shop/shape"
 import { addressLines, addressReady, deliveryLabel, payButton, validateAddress, type AddressErrors, type PayStep } from "@/lib/shop/checkout-state"
 import { loadRazorpayScript } from "@/lib/razorpay"
 import { rupees } from "./shop-utils"
@@ -37,6 +37,11 @@ function payWithRazorpay(checkout: Checkout): Promise<"paid" | "dismissed" | "fa
   })
 }
 
+type Choice = { id: string; label: string; address: ShopAddress }
+
+const sameAddress = (a: ShopAddress, b: ShopAddress) =>
+  a.address_1.trim().toLowerCase() === b.address_1.trim().toLowerCase() && a.postal_code.trim() === b.postal_code.trim() && a.first_name.trim().toLowerCase() === b.first_name.trim().toLowerCase()
+
 type Props = {
   cart: ShopCart | null | undefined
   cartId: string
@@ -57,6 +62,8 @@ export function CartCheckout({ cart, cartId, onCart, onBrowse, onOrdered }: Prop
   const [error, setError] = useState("")
   const [placed, setPlaced] = useState<{ orderId: string; displayId: string | number } | null>(null)
   const [flash, setFlash] = useState(false)
+  // Address book: the cafe profile's address and ones saved on earlier orders.
+  const [choices, setChoices] = useState<Choice[]>([])
   const addressCard = useRef<HTMLDivElement>(null)
 
   // Start from the address already on the cart, else the cafe's own profile.
@@ -70,12 +77,27 @@ export function CartCheckout({ cart, cartId, onCart, onBrowse, onOrdered }: Prop
       return
     }
     setEditing(true)
-    shopCall<{ buyer: any }>("buyer").then(({ buyer }) => {
-      if (!buyer) return
-      setAddress((a) => (a.address_1 ? a : addressFromBuyer(buyer)))
-      setEmail((e) => e || buyer.email || "")
-    }).catch(() => undefined)
   }, [cart, prefilled])
+
+  // Load the address book once there is a cart; prefill the form from the cafe profile.
+  const booked = useRef(false)
+  useEffect(() => {
+    if (booked.current || !cart || !cart.items.length) return
+    booked.current = true
+    shopCall<{ buyer: any; saved: SavedAddress[] }>("addresses").catch(() => ({ buyer: null, saved: [] as SavedAddress[] })).then(({ buyer, saved }) => {
+      const list: Choice[] = []
+      const push = (id: string, label: string, a: ShopAddress) => {
+        if (a.address_1 && !list.some((c) => sameAddress(c.address, a))) list.push({ id, label, address: a })
+      }
+      if (buyer) push("cafe", "Cafe address", addressFromBuyer(buyer))
+      ;(saved || []).forEach((a) => push(a.id, "Saved", { ...EMPTY, ...a }))
+      setChoices(list)
+      if (buyer) {
+        setAddress((a) => (a.address_1 ? a : addressFromBuyer(buyer)))
+        setEmail((e) => e || buyer.email || "")
+      }
+    })
+  }, [cart])
 
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(false), 1600); return () => clearTimeout(t) }, [flash])
 
@@ -118,8 +140,8 @@ export function CartCheckout({ cart, cartId, onCart, onBrowse, onOrdered }: Prop
   const itemBusy = busy.startsWith("item:")
   const button = payButton({ cart, editing, busy: itemBusy ? "item" : (busy as "" | "prepare" | "pay" | "complete"), formatTotal: rupees })
 
-  const prepareWith = async (addr: ShopAddress, mail: string) => {
-    const data = await shopCall<{ cart: ShopCart; cartId: string; delivery: { payer: string; amount: number; vendorName: string } }>("checkout.prepare", { cartId, address: addr, email: mail })
+  const prepareWith = async (addr: ShopAddress, mail: string, save = false) => {
+    const data = await shopCall<{ cart: ShopCart; cartId: string; delivery: { payer: string; amount: number; vendorName: string } }>("checkout.prepare", { cartId, address: addr, email: mail, save })
     onCart(data.cart, data.cartId)
   }
 
@@ -153,7 +175,8 @@ export function CartCheckout({ cart, cartId, onCart, onBrowse, onOrdered }: Prop
     setError("")
     setBusy("prepare")
     try {
-      await prepareWith(address, email)
+      // A new address is remembered on the cafe's store account for next time.
+      await prepareWith(address, email, true)
       setEditing(false)
     } catch (err: any) {
       setError(err.message)
@@ -191,6 +214,25 @@ export function CartCheckout({ cart, cartId, onCart, onBrowse, onOrdered }: Prop
       } else {
         setError("Payment received. We're still confirming it with the bank, so check Orders in a minute. Don't pay again.")
       }
+    } catch (err: any) {
+      setError(err.message)
+    } finally {
+      setBusy("")
+    }
+  }
+
+  // Picking a saved address prices delivery at once: no separate save step.
+  const choose = async (choice: Choice) => {
+    const picked = { ...EMPTY, ...choice.address }
+    setAddress(picked)
+    const found = validateAddress(picked, email)
+    setErrors(found)
+    if (Object.keys(found).length) return
+    setError("")
+    setBusy("prepare")
+    try {
+      await prepareWith(picked, email)
+      setEditing(false)
     } catch (err: any) {
       setError(err.message)
     } finally {
@@ -304,6 +346,25 @@ export function CartCheckout({ cart, cartId, onCart, onBrowse, onOrdered }: Prop
               </div>
             ) : (
               <form onSubmit={save} noValidate className="space-y-3">
+                {choices.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-xs text-muted-foreground">Deliver to a saved address</p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {choices.map((c) => {
+                        const active = sameAddress(c.address, address)
+                        return (
+                          <button key={c.id} type="button" disabled={busy === "prepare"} onClick={() => void choose(c)} aria-pressed={active}
+                            className={cn("rounded-lg border px-3 py-2 text-left text-xs transition-colors disabled:opacity-60",
+                              active ? "border-primary/60 bg-primary/5" : "border-border hover:border-primary/40")}>
+                            <span className="mb-0.5 block font-medium text-foreground">{c.label}</span>
+                            {addressLines(c.address).slice(0, 3).map((line, i) => <span key={i} className="block truncate text-muted-foreground">{line}</span>)}
+                          </button>
+                        )
+                      })}
+                    </div>
+                    <p className="pt-1 text-xs text-muted-foreground">Or enter a new address</p>
+                  </div>
+                )}
                 <div className="grid gap-x-3 gap-y-2.5 sm:grid-cols-12">
                   {field("Receiver name", "first_name", { required: true, autoComplete: "given-name" }, "sm:col-span-4")}
                   {field("Last name", "last_name", { autoComplete: "family-name" }, "sm:col-span-4")}
