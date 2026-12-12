@@ -25,6 +25,7 @@ import { useCheckIn } from "../dashboard/booking-actions"
 import { needsMove, walkInWindow } from "@/lib/station-move"
 import MealDetailsModal from "../mealsDetailmodal"
 import ExtraBookingOverlay from "../extraBookingOverlay"
+import { KioskSessionEndDialog, type KioskEndTarget } from "../kiosk-session-end"
 import { BookingQuickView } from "../booking-quick-view"
 import { calculateExtraAmount, calculateExtraTime, formatTime, normalizeLiveSlot, releaseSlot } from "../current-slot"
 import {
@@ -96,6 +97,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   const [editingZone, setEditingZone] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
   const [endSlot, setEndSlot] = useState<any | null>(null)
+  const [endKiosk, setEndKiosk] = useState<KioskEndTarget | null>(null)
   const [details, setDetails] = useState<Station | null>(null)
   const [meals, setMeals] = useState<{ bookingId: string; name: string; station?: string } | null>(null)
   // The tile under the pointer while placing a booking (drag or tap).
@@ -347,9 +349,9 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
     checkIn.open(next.raw || { bookingId: next.bookingId, game_id: next.gameId ?? s.gameId, username: next.name }, s.id)
   }
   const endSession = (s: Station) => {
-    if (!s.liveSlot) return
-    setOpenId(null)
-    setEndSlot(normalizeLiveSlot(s.liveSlot))
+    if (s.liveSlot) { setOpenId(null); setEndSlot(normalizeLiveSlot(s.liveSlot)); return }
+    // Started on the PC (kid account, cafe wallet): no booking row, ends through the cafe session API.
+    if (s.qrSessionId) { setOpenId(null); setEndKiosk({ sessionId: s.qrSessionId, code: s.code, player: s.player }) }
   }
 
   const tileCaption = (s: Station) => {
@@ -598,6 +600,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
         document.body,
       )}
       {checkIn.dialog}
+      {endKiosk && <KioskSessionEndDialog vendorId={vendorId} target={endKiosk} onClose={() => setEndKiosk(null)} onDone={refreshAll} />}
       {meals && <MealDetailsModal isOpen onClose={() => setMeals(null)} bookingId={meals.bookingId} customerName={meals.name} stationLabel={meals.station} initialMode="add" vendorId={vendorId ? String(vendorId) : undefined} />}
       {details && (
         <BookingDetailsDialog live vendorId={vendorId} onMeals={() => { const d = details; setDetails(null); if (d.bookingId) setMeals({ bookingId: String(d.bookingId), name: d.player || "Guest", station: d.code }) }} code={details.code} name={details.fullName}
@@ -674,7 +677,7 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
             className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-card text-sm font-medium text-foreground transition-colors hover:border-primary/60 hover:bg-primary/10 disabled:opacity-45">
             <UtensilsCrossed className="h-3.5 w-3.5" />Add meal / snacks
           </button>
-          {canBook && s.end !== null && (
+          {canBook && s.end !== null && !s.qrSessionId && (
             <div>
               <p className={label}>Extend</p>
               <div className="mt-1.5 grid grid-cols-3 gap-1.5">
@@ -718,8 +721,8 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
           </div>
         ) : s.state === "free" ? (
           <Button type="button" size="sm" className="h-9 flex-1 gap-1.5" disabled={!canBook} onClick={onStart}><Play className="h-3.5 w-3.5" />Start session{walkIn ? <span className="font-normal opacity-80">· {walkIn.label.toLowerCase()}</span> : null}</Button>
-        ) : live && s.liveSlot ? (
-          <Button type="button" size="sm" variant="soft-danger" className="h-9 flex-1 gap-1.5" disabled={!canBook} onClick={onEnd}><Power className="h-3.5 w-3.5" />End session</Button>
+        ) : live && (s.liveSlot || s.qrSessionId) ? (
+          <Button type="button" size="sm" variant="soft-danger" className="h-9 flex-1 gap-1.5" disabled={!canBook} onClick={onEnd}><Power className="h-3.5 w-3.5" />{s.qrSessionId && s.amountDue > 0 ? "End & collect" : "End session"}</Button>
         ) : live ? (
           <a href="/dashboard" className="inline-flex h-9 flex-1 items-center justify-center rounded-md border border-border text-xs text-muted-foreground hover:text-foreground">Open in Live sessions</a>
         ) : (
