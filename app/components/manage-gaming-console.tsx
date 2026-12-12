@@ -128,6 +128,8 @@ export function ManageGamingConsole() {
     setEditingConsole(null);
     if (didUpdate) {
       setListRefreshKey((prev) => prev + 1);
+      // The map reloads consoles on this event, so an edit made from a map tile shows at once.
+      window.dispatchEvent(new Event("refresh-dashboard"));
     }
   };
 
@@ -180,7 +182,7 @@ export function ManageGamingConsole() {
           exit={{ opacity: 0, y: -12 }}
           className="h-full min-h-0 w-full"
         >
-          <StationMapView />
+          <StationMapView onEditConsole={handleEditConsole} />
         </motion.div>
       );
     }
