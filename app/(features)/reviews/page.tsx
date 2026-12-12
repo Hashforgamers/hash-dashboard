@@ -1,6 +1,7 @@
 "use client";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { PageHeader } from "@/app/components/page-header";
+import { SmartInsights } from "@/app/components/smart-insights";
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -224,6 +225,7 @@ function ReviewsPageContent() {
     <DashboardLayout contentScroll="contained">
       <div className="dashboard-module dashboard-page-shell h-full">
         <PageHeader title="Reviews" />
+        <SmartInsights page="reviews" className="mb-3" />
 
         <div className="reviews-summary grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <div className="gaming-panel rounded-lg border border-border bg-muted/45 p-3">

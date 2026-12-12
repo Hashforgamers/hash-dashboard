@@ -36,7 +36,7 @@ export function CommandPalette({ onRefresh }: { onRefresh: () => void }) {
   const run = (action: () => void) => () => { setOpen(false); action() }
   const go = (href: string) => run(() => router.push(href))
   // same rule as the sidebar: before a staff profile is active, show everything
-  const pages = navItems.filter((item) => !activeStaff || can(item.permission))
+  const pages = navItems.filter((item) => (!activeStaff || can(item.permission)) && !(item.ownerOnly && (activeStaff?.role || "owner") !== "owner"))
   const sections = Array.from(new Set(pages.map((item) => item.section)))
 
   return (
