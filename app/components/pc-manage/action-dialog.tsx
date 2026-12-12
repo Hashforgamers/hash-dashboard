@@ -13,7 +13,7 @@ import {
 import { LAUNCHER_LABELS } from "@/lib/kiosk-settings"
 import { sendAction } from "./shared"
 
-const HIDDEN = new Set(["screen_watch", "install_game", "update_game", "copy_game_lan", "verify_game", "uninstall_game"])
+const HIDDEN = new Set(["screen_watch", "rename_pc", "install_game", "update_game", "copy_game_lan", "verify_game", "uninstall_game"])
 const DURING: Record<string, string> = {
   allow: "Safe while a gamer plays.",
   idle: "If a gamer is playing, the PC waits and runs it when the session ends.",

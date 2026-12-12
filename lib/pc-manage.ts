@@ -201,5 +201,12 @@ export function describeCommand(c: Pick<Command, "label" | "params" | "action">)
   return c.label
 }
 
+/** Windows computer name from a station name, same rule as the server: "PC 08" -> "PC-08" (≤15, letters/digits/hyphens). */
+export function windowsName(name: string): string {
+  let v = name.replace(/[^A-Za-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").replace(/-{2,}/g, "-").slice(0, 15).replace(/^-+|-+$/g, "")
+  if (!v || /^\d+$/.test(v)) v = `PC-${v}`.slice(0, 15).replace(/-+$/g, "")
+  return v.toUpperCase()
+}
+
 /** Screen wall: who to watch now. Only online, linked PCs whose kiosk can stream. */
 export const watchablePcs = (items: Pc[]) => items.filter(p => p.online && p.linked && p.supports.includes("screen_watch"))

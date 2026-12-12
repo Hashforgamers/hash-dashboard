@@ -57,3 +57,7 @@ test('counts and watchable PCs',()=>{
  assert.deepEqual(m.watchablePcs(items).map(p=>p.console_id),[1,2])
  assert.equal(m.ago(new Date(Date.now()-120000).toISOString()),'2 min ago')
 })
+test('Windows computer name follows the server rule',()=>{
+ assert.equal(m.windowsName('PC 08'),'PC-08');assert.equal(m.windowsName('08'),'PC-08')
+ assert.equal(m.windowsName('Gaming PC #12 (VIP)'),'GAMING-PC-12-VI');assert.equal(m.windowsName('  '),'PC')
+})

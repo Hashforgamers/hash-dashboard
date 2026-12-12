@@ -4,12 +4,15 @@ import {
   Cpu, HardDrive, Loader2, Monitor, MonitorOff, MoreHorizontal, Power, RefreshCw, Send, Sparkles, Wifi, X,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { toast } from "sonner"
+import { useAccess } from "@/app/context/AccessContext"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { useSocket } from "@/app/context/SocketContext"
 import { cafeCall } from "@/lib/cafe-api"
 import { cn } from "@/lib/utils"
 import {
-  ago, describeCommand, fleetCounts, formatBytes, isOpen, lowestDisk, pcStatus,
+  ago, describeCommand, fleetCounts, formatBytes, isOpen, lowestDisk, pcStatus, roleAtLeast, windowsName,
   type Command, type FleetResponse, type Pc,
 } from "@/lib/pc-manage"
 import { ActionDialog } from "./action-dialog"
@@ -111,7 +114,7 @@ export function PcsPanel({ vendorId, onOpenScreens }: { vendorId: number; onOpen
         pcs={dialog.pcs} preset={dialog.preset} onSent={load} />}
       <PcDetail vendorId={vendorId} pc={items.find(p => p.console_id === detail) || null} onClose={() => setDetail(null)}
         onActions={pc => setDialog({ pcs: [pc] })} onPreset={(pc, action, params) => setDialog({ pcs: [pc], preset: { action, params } })}
-        onScreen={id => onOpenScreens(id)} />
+        onScreen={id => onOpenScreens(id)} onRenamed={load} />
     </div>
   )
 }
@@ -165,9 +168,49 @@ function PcCard({ pc, selected, onToggle, onOpen, onActions, onScreen }: {
   )
 }
 
-function PcDetail({ vendorId, pc, onClose, onActions, onPreset, onScreen }: {
+/** Rename a station: the name staff, bookings and the PC's lock screen show; optionally the Windows computer name too. */
+function RenamePc({ vendorId, pc, onRenamed }: { vendorId: number; pc: Pc; onRenamed: () => void }) {
+  const { activeStaff } = useAccess()
+  const canWindows = roleAtLeast(activeStaff?.role, "manager") && pc.supports.includes("rename_pc")
+  const [editing, setEditing] = useState(false)
+  const [name, setName] = useState(pc.console_name)
+  const [alsoWindows, setAlsoWindows] = useState(false)
+  const [saving, setSaving] = useState(false)
+  useEffect(() => { setName(pc.console_name); setEditing(false); setAlsoWindows(false) }, [pc.console_id, pc.console_name])
+  async function save() {
+    setSaving(true)
+    try {
+      const r = await cafeCall<{ console_name: string; windows: { error?: string } | null }>(`/${vendorId}/pc-fleet/${pc.console_id}/name`,
+        { name, windows_name: alsoWindows }, "PUT")
+      toast.success(`Renamed to ${r.console_name}`, { description: r.windows?.error ? `Windows name not changed: ${r.windows.error}`
+        : alsoWindows ? `Windows becomes ${windowsName(name)} after the PC's next restart (done when it's free).` : undefined })
+      setEditing(false); onRenamed()
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not rename") }
+    setSaving(false)
+  }
+  if (!editing) return <Button size="sm" variant="outline" onClick={() => setEditing(true)}>Rename</Button>
+  return (
+    <div className="mt-3 w-full space-y-2 rounded-lg border p-3">
+      <Input autoFocus maxLength={50} value={name} onChange={e => setName(e.target.value)} onKeyDown={e => e.key === "Enter" && save()} />
+      <p className="text-xs text-muted-foreground">Shown on the dashboard, in bookings and on this PC&apos;s lock screen and QR.</p>
+      {canWindows && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={alsoWindows} onChange={e => setAlsoWindows(e.target.checked)} />
+          Also rename the Windows computer to <span className="font-mono">{windowsName(name || "PC")}</span>
+        </label>
+      )}
+      <div className="flex gap-2">
+        <Button size="sm" disabled={saving || !name.trim() || name.trim() === pc.console_name && !alsoWindows} onClick={save}>
+          {saving && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}Save</Button>
+        <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+      </div>
+    </div>
+  )
+}
+
+function PcDetail({ vendorId, pc, onClose, onActions, onPreset, onScreen, onRenamed }: {
   vendorId: number; pc: Pc | null; onClose: () => void; onActions: (pc: Pc) => void
-  onPreset: (pc: Pc, action: string, params?: Record<string, unknown>) => void; onScreen: (id: number) => void
+  onPreset: (pc: Pc, action: string, params?: Record<string, unknown>) => void; onScreen: (id: number) => void; onRenamed: () => void
 }) {
   const [history, setHistory] = useState<Command[] | null>(null)
   const id = pc?.console_id
@@ -199,6 +242,7 @@ function PcDetail({ vendorId, pc, onClose, onActions, onPreset, onScreen }: {
               <Button size="sm" variant="outline" disabled={!pc.online} onClick={() => onScreen(pc.console_id)}>View screen</Button>
               {!pc.online && <Button size="sm" variant="outline" onClick={() => sendAction(vendorId, "wake_pc", [pc.console_id])}><Power className="mr-1.5 h-3.5 w-3.5" />Turn on</Button>}
               <Button size="sm" variant="outline" onClick={() => sendAction(vendorId, "send_report", [pc.console_id])}><RefreshCw className="mr-1.5 h-3.5 w-3.5" />Refresh</Button>
+              <RenamePc vendorId={vendorId} pc={pc} onRenamed={onRenamed} />
             </div>
             {pc.kiosk_update_needed && (
               <p className="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
