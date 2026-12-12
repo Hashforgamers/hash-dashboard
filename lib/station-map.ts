@@ -53,6 +53,8 @@ export type Station = {
   amountDue: number
   slotPrice: number | null
   liveSlot: any | null // landing currentSlots row for the End session flow (merged for a back-to-back visit)
+  /** A self-QR / kiosk session (cafe wallet, kid account, owner credit): ended through the cafe session API, not a booking. */
+  qrSessionId: string | null
   bookingIds: number[] // every booking of the running visit (2:00-3:00 + 3:00-4:00)
   followOnIds: number[] // upcoming bookings that start at its end and join it (no second check-in)
   upcoming: StationBooking[]
@@ -187,6 +189,14 @@ function bookingWindow(row: any): { start: number; end: number } | null {
   return istWindow(row?.date, row?.startTime ?? startClock, row?.endTime ?? endClock)
 }
 
+/** Exact window of a kiosk session (getConsoles sends it as UTC ISO). */
+function kioskWindow(c: any): { start: number; end: number } | null {
+  if (!c?.currentQrSessionId || c?.currentBookingId) return null
+  const start = Date.parse(c.currentSessionStartAt || "")
+  const end = Date.parse(c.currentSessionEndAt || "")
+  return Number.isFinite(start) && Number.isFinite(end) ? { start, end } : null
+}
+
 function idOf(value: unknown): number | null {
   const n = Number(value)
   return Number.isFinite(n) && n > 0 ? n : null
@@ -217,7 +227,7 @@ export function buildStations(consoles: any[], landing: any, now: number): Stati
       visit = live ? liveVisit(live, current, upcoming, id, bookingWindow) : null
       const fromLive = visit || (live ? bookingWindow(live) : null)
       const fromConsole = istWindow(c.currentDate || live?.date, c.currentStartTime, c.currentEndTime)
-      const window = fromLive || fromConsole
+      const window = fromLive || kioskWindow(c) || fromConsole
       if (window) { start = window.start; end = window.end }
       // The PC runtime's paid boundary wins, except that it may still sit at the
       // first slot's end until the next slot of the visit has been joined.
@@ -277,6 +287,7 @@ export function buildStations(consoles: any[], landing: any, now: number): Stati
       amountDue: Number(c.collectibleAmount || 0),
       slotPrice: live?.slot_price != null ? Number(live.slot_price) : null,
       liveSlot: occupied ? (visit?.row ?? live) : null,
+      qrSessionId: occupied && !live && c.currentQrSessionId ? String(c.currentQrSessionId) : null,
       bookingIds: occupied ? (visit?.bookingIds ?? (idOf(live?.bookId) ? [Number(live.bookId)] : [])) : [],
       followOnIds: occupied ? (visit?.followOnIds ?? []) : [],
       upcoming: next,

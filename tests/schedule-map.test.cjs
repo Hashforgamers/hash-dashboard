@@ -102,6 +102,9 @@ test('in-session actions follow what the live row allows',()=>{
   assert.equal(full.extend.enabled&&full.end.enabled&&full.meals.enabled,true);assert.equal(full.due,true)
   const bare=m.liveActions({end:null,bookingId:null,liveSlot:null,amountDue:0},false)
   assert.equal(bare.extend.reason,"Your role can't book sessions");assert.equal(bare.end.enabled,false);assert.equal(bare.meals.enabled,false)
+  // Started on the PC (kid account / cafe wallet): End works without a booking row; extend stays on the PC.
+  const kiosk=m.liveActions({end:ist(D,'16:00'),bookingId:null,liveSlot:null,qrSessionId:'qr-1',amountDue:40},true)
+  assert.equal(kiosk.end.enabled,true);assert.equal(kiosk.extend.enabled,false);assert.equal(kiosk.meals.enabled,false);assert.equal(kiosk.due,true)
 })
 
 test('extension starts at the booking end so its own booking never blocks it',()=>{
