@@ -442,7 +442,7 @@ export function DashboardContent() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                       <h1 className="premium-heading dashboard-hero-title leading-tight max-md:text-[1.1rem]">
-                        Dashboard
+                        Front Desk
                       </h1>
                     </div>
 
@@ -454,7 +454,7 @@ export function DashboardContent() {
                       className={activeDashboardTab === "live" ? "tab-active" : "tab-inactive"}
                     >
                       <MonitorPlay className="h-4 w-4" />
-                      <span>Overview</span>
+                      <span>Live floor</span>
                     </button>
                     <button
                       type="button"

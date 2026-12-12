@@ -31,7 +31,7 @@ const SERVICE_PERMISSION_MAP: Array<{
   permission: Permission;
   section: "Operations" | "Analytics" | "Admin";
 }> = [
-  { label: "Dashboard", permission: "dashboard.view", section: "Operations" },
+  { label: "Front Desk", permission: "dashboard.view", section: "Operations" },
   { label: "Manage Gaming Console", permission: "gaming.manage", section: "Operations" },
   { label: "Manage Booking", permission: "booking.manage", section: "Operations" },
   { label: "Extra Services", permission: "extras.manage", section: "Operations" },

@@ -83,6 +83,7 @@ export const NAV_PERMISSION_MAP: NavItemPermission[] = [
   { href: "/cafe-wallet", permission: "wallet.topup" },
   { href: "/dashboard", permission: "dashboard.view" },
   { href: "/gaming", permission: "gaming.manage" },
+  { href: "/pc-kiosk", permission: "gaming.manage" },
   { href: "/booking", permission: "booking.manage" },
   { href: "/booking-link", permission: "booking.manage" },
   { href: "/transaction", permission: "transactions.view" },
