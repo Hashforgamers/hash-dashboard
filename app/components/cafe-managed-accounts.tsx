@@ -100,7 +100,7 @@ export function DeskGamerSearch({cafeId, disabled, canManage, onSelect}:{cafeId:
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <Input ref={inputRef} aria-label="Find gamer" disabled={disabled} value={query} onChange={e => setQuery(e.target.value)}
           onKeyDown={e => { if(e.key === 'Enter' && rows.length === 1) choose(rows[0]); }}
-          className="h-11 pl-9 text-sm" autoComplete="off" placeholder="Search name, phone, email, PC username or Hash ID" />
+          className="h-11 pl-9 text-sm" autoComplete="off" placeholder="Name, phone or Hash ID" title="Search by name, phone, email, PC username or Hash ID" />
       </div>
       {canManage && <Button type="button" variant="outline" className="h-11 gap-1.5 whitespace-nowrap" disabled={disabled} onClick={() => setCreating(searchable(q) && !/^\d+$/.test(q) ? q : '')}>
         <Plus className="h-4 w-4" aria-hidden />Kid account</Button>}

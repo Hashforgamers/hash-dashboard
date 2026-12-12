@@ -220,7 +220,8 @@
 }
 .shell-cafe-trigger {
   display: inline-flex;
-  min-width: 0;
+  /* Never squeeze the café name down to its icon (1024px top bar). */
+  min-width: 132px;
   max-width: 260px;
   height: 32px;
   align-items: center;
