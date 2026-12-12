@@ -709,3 +709,6 @@ body {
 @media (prefers-reduced-motion: reduce) { .hash-loader-logo { animation-duration: 2.8s; } }
 .hfg-btn-spinner { animation: hfg-btn-spin 0.8s linear infinite; }
 @keyframes hfg-btn-spin { to { transform: rotate(360deg); } }
+/* Fields failing validation (see components/ui/field-error.tsx). */
+:is(input, textarea, select, button)[aria-invalid="true"] { border-color: rgb(239 68 68 / 0.7) !important; }
+:is(input, textarea, select)[aria-invalid="true"]:focus-visible { box-shadow: 0 0 0 2px rgb(239 68 68 / 0.35) !important; }

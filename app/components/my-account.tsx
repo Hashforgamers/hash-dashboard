@@ -52,6 +52,16 @@ import { CafeLocationEditor } from "@/app/components/cafe-location-editor";
 import { FlexBookingSettings } from "@/app/components/flex-booking-settings";
 import { UnusedTimeSettings } from "@/app/components/unused-time-settings";
 import { CafeBookingLink } from "@/app/components/cafe-booking-link";
+import { lengthError, nameError, phoneError, urlError } from "@/lib/validation";
+
+/** Checks for the editable business details on Settings. */
+const businessFieldError = (key: string, value: string) => {
+  if (key === "displayName") return nameError(value, { label: "Display name", required: false, max: 120 });
+  if (key === "phone") return phoneError(value, { required: false, landline: true });
+  if (key === "website") return urlError(value);
+  if (key === "address") return lengthError(value, { label: "Address", min: 10, max: 300, required: true });
+  return null;
+};
 
 // Grouped the way a cafe owner thinks about them. Labels double as ?section= slugs,
 // so keep them stable; PC Kiosk moved to its own page in the main nav.
@@ -2051,16 +2061,22 @@ const ToggleSwitch = ({
                       onChange={(e) => handleBusinessFieldChange(field.key, e.target.value)}
                       className="bg-input border-input text-foreground resize-none"
                       rows={3}
+                      maxLength={300}
+                      aria-invalid={Boolean(businessFieldError(field.key, businessFormData[field.key] || '')) || undefined}
                     />
                   ) : (
                     <Input
                       type={field.type}
-                      maxLength={field.key === "displayName" ? 120 : undefined}
+                      maxLength={field.key === "displayName" ? 120 : field.key === "phone" ? 16 : 200}
                       aria-label={field.label}
+                      aria-invalid={Boolean(businessFieldError(field.key, businessFormData[field.key] || '')) || undefined}
                       value={businessFormData[field.key] || ''}
                       onChange={(e) => handleBusinessFieldChange(field.key, e.target.value)}
                       className="bg-input border-input text-foreground"
                     />
+                  )}
+                  {businessFieldError(field.key, businessFormData[field.key] || '') && (
+                    <p role="alert" className="text-xs font-medium text-red-400">{businessFieldError(field.key, businessFormData[field.key] || '')}</p>
                   )}
                 </div>
               ) : (
@@ -2079,7 +2095,7 @@ const ToggleSwitch = ({
                     type="button"
                     size="sm"
                     onClick={() => handleSaveBusinessField(field.key)}
-                    disabled={savingBusinessField === field.key}>
+                    disabled={savingBusinessField === field.key || Boolean(businessFieldError(field.key, businessFormData[field.key] || ''))}>
                     {savingBusinessField === field.key ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
