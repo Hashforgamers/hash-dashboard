@@ -51,6 +51,7 @@ import { CafeKeyboardShortcuts } from "@/app/components/cafe-keyboard-shortcuts"
 import { CafeLocationEditor } from "@/app/components/cafe-location-editor";
 import { FlexBookingSettings } from "@/app/components/flex-booking-settings";
 import { UnusedTimeSettings } from "@/app/components/unused-time-settings";
+import { CafeBookingLink } from "@/app/components/cafe-booking-link";
 
 // Grouped the way a cafe owner thinks about them. Labels double as ?section= slugs,
 // so keep them stable; PC Kiosk moved to its own page in the main nav.
@@ -60,6 +61,7 @@ const ACCOUNT_NAV_GROUPS = [
     { icon: ImageIcon, label: "Cafe Gallery" },
     { icon: Clock, label: "Operating Hours" },
     { icon: FileCheck, label: "Verified Documents" },
+    { icon: QrCode, label: "Booking Link & QR" },
   ] },
   { title: "Bookings & sessions", items: [
     { icon: Clock, label: "Session Timing" },
@@ -1839,7 +1841,8 @@ const ToggleSwitch = ({
                       (item.label !== "Owner Security" || activeStaff?.role === "owner") &&
                       (item.label !== "Staff Activity" || can("transactions.view")) &&
                       (item.label !== "Self QR & Wallet" || can("account.manage")) &&
-                      (item.label !== "Session Timing" || can("booking.manage") || can("account.manage")));
+                      (item.label !== "Session Timing" || can("booking.manage") || can("account.manage")) &&
+                      (item.label !== "Booking Link & QR" || can("booking.manage") || can("account.manage")));
                     if (!items.length) return null;
                     return (
                       <div key={group.title} className="space-y-1">
@@ -1880,6 +1883,7 @@ const ToggleSwitch = ({
 
 {page === "Keyboard Shortcuts" && <CafeKeyboardShortcuts />}
 {page === "Time Format" && <TimeFormatSettings />}
+{page === "Booking Link & QR" && <CafeBookingLink />}
 {page === "Session Timing" && <><FlexBookingSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /><UnusedTimeSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /></>}
 
  {page === "Cafe Gallery" && (

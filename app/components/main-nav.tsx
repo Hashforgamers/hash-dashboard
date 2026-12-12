@@ -20,7 +20,6 @@ import {
   Settings,
   Wallet,
   Star,
-  QrCode,
   Baby,
   Instagram,
 } from "lucide-react";
@@ -59,7 +58,6 @@ export const navItems: NavItem[] = [
   {href:"/kid-accounts",icon:Baby,label:"Kid Accounts",permission:"wallet.topup",section:"Gamers"},
   {href:"/pass",icon:Ticket,label:"Passes & Memberships",permission:"passes.manage",section:"Gamers"},
   // Grow your café: bringing more gamers in.
-  {href:"/booking-link",icon:QrCode,label:"Booking Link & QR",permission:"booking.manage",section:"Grow your café"},
   {href:"/tournaments",icon:Trophy,label:"Tournaments",permission:"tournaments.manage",section:"Grow your café"},
   {href:"/reviews",icon:Star,label:"Reviews",permission:"reviews.manage",section:"Grow your café"},
   {href:"/instagram",icon:Instagram,label:"Instagram",permission:"account.manage",section:"Grow your café"},
