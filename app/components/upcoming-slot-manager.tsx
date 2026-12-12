@@ -6,6 +6,7 @@ import { useApiClient } from '@/app/hooks/useApiClient'
 import { useTimeFormat } from '@/app/hooks/useTimeFormat'
 import { BOOKING_URL } from '@/src/config/env'
 import { SlotBookingForm } from './newSlot'
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 type SavedSlot = { booking_id: number; slot_id: number; game_id: number; status: string; date: string; start_time: string; end_time: string }
 
@@ -76,7 +77,7 @@ export default function UpcomingSlotManager({ booking, vendorId, onRemove, onCha
 
   return <section className="space-y-3 border-t border-border pt-4" aria-label="Booking slots">
     <div className="flex items-center justify-between"><h3 className="font-semibold">Slots</h3><button type="button" disabled={loading || !slots.length || saving} onClick={() => open('add')} className={buttonVariants({ variant: "soft-info", size: "sm" })}>+ Add slot</button></div>
-    {loading && <p role="status">Loading slots…</p>}
+    {loading && <SectionSkeleton variant="slots" label="Loading slots" />}
     {error && <p role="alert" className="text-red-300">{error}</p>}
     {slots.map(slot => <div key={slot.booking_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-card p-3">
       <span>{slot.date} · {showClock(slot.start_time)}–{showClock(slot.end_time)}</span>

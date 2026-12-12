@@ -64,6 +64,7 @@ import {
   squadRowKey,
   toBackendPricingKey,
 } from "./console-pricing/utils";
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 export default function ConsolePricing() {
   const { reportError, confirmAction, feedback } = useActionFeedback();
@@ -1294,9 +1295,7 @@ export default function ConsolePricing() {
               }}>Retry</button>
             </div>
           ) : !vendorId || vendorId !== contextVendorId || catalogVendorId !== vendorId || pricesVendorId !== vendorId ? (
-            <div role="status" className="flex items-center gap-2 px-3 py-4 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" /> Loading pricing…
-            </div>
+            <SectionSkeleton variant="table" rows={4} className="px-3 py-4" label="Loading pricing" />
           ) : consoleTypes.length === 0 ? (
             <p className="px-3 py-4 text-sm text-muted-foreground">No consoles configured.</p>
           ) : (<>
@@ -1557,9 +1556,7 @@ export default function ConsolePricing() {
           <div className="min-h-0 flex-1 overflow-y-auto pr-1 space-y-3">
             <p className="text-xs text-muted-foreground">When friends book several stations together, each player pays less. Set the % off for each group size, or type what the whole group should pay. Bigger groups must get the same or more off.</p>
             {isLoadingSquadPricing ? (
-              <div className="dashboard-module-surface flex items-center justify-center rounded-lg p-6 text-muted-foreground">
-                <Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" /> Loading group discounts…
-              </div>
+              <SectionSkeleton variant="panel" rows={2} label="Loading group discounts" />
             ) : Object.keys(squadPricing).length === 0 ? (
               <div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">None of your devices are set up for group bookings yet.</div>
             ) : (
@@ -1654,9 +1651,7 @@ export default function ConsolePricing() {
           </div>
 
           {isLoadingTaxProfile ? (
-            <div className="flex-1 flex items-center justify-center">
-              <Loader2 className="w-8 h-8 animate-spin text-primary" />
-            </div>
+            <SectionSkeleton variant="panel" rows={4} className="flex-1" label="Loading tax profile" />
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto pr-1">
               <Card className="dashboard-module-surface rounded-lg">
@@ -1881,9 +1876,7 @@ export default function ConsolePricing() {
               </CardHeader>
               <CardContent className="min-h-0 space-y-3 overflow-y-auto p-4">
                 {isLoadingCredit ? (
-                  <div className="flex items-center justify-center py-8">
-                    <Loader2 className="w-6 h-6 animate-spin text-primary" />
-                  </div>
+                  <SectionSkeleton variant="list" rows={3} label="Loading credit accounts" />
                 ) : monthlyCreditAccounts.length === 0 ? (
                   <p className="body-text-muted">No monthly credit account configured yet.</p>
                 ) : (
@@ -1924,9 +1917,7 @@ export default function ConsolePricing() {
                   <div className="dashboard-module-surface rounded-lg p-3">
                     <h4 className="text-sm font-semibold text-foreground">Statement for User #{statementUserId}</h4>
                     {isLoadingStatement ? (
-                      <div className="py-4">
-                        <Loader2 className="w-5 h-5 animate-spin text-primary" />
-                      </div>
+                      <SectionSkeleton variant="lines" rows={4} className="py-4" label="Loading statement" />
                     ) : statementRows.length === 0 ? (
                       <p className="body-text-muted mt-2">No ledger entries.</p>
                     ) : (

@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { shopCall } from "@/lib/shop/client"
 import type { ShopOrderDetail } from "@/lib/shop/shape"
 import { rupees, stageLabel, stageVariant } from "./shop-utils"
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 const when = (at: string | null | undefined, pattern = "dd MMM yyyy, HH:mm") => {
   if (!at) return ""
@@ -104,7 +105,7 @@ export function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; o
           {error && !order ? (
             <div role="alert" className="dashboard-error-banner flex items-center gap-2 text-sm"><AlertCircle className="h-4 w-4 shrink-0" />{error}</div>
           ) : !order ? (
-            <div className="dashboard-empty-state"><Loader2 className="h-5 w-5 animate-spin" />Loading order…</div>
+            <SectionSkeleton variant="panel" rows={3} label="Loading order" />
           ) : (
             <>
               <ul className="divide-y divide-border rounded-lg border border-border">

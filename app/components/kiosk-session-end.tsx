@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input"
 import { useAccess } from "@/app/context/AccessContext"
 import { cafeCall, rupees } from "@/lib/cafe-api"
 import { afterEnd, duePaise, KIOSK_METHOD_LABEL, sessionKindLabel, settleKey, type KioskCollectMethod, type KioskSessionSnapshot } from "@/lib/kiosk-session-end"
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 export type KioskEndTarget = { sessionId: string; code: string; player: string | null; clock?: string }
 
@@ -111,7 +112,7 @@ export function KioskSessionEndDialog({ vendorId, target, onClose, onDone }: {
         </div>
         <div className="space-y-3 p-4 text-sm">
           {loading && !snap ? (
-            <p role="status" className="flex items-center gap-2 text-muted-foreground"><RefreshCw className="h-4 w-4 animate-spin" />Loading session…</p>
+            <SectionSkeleton variant="lines" rows={4} label="Loading session" />
           ) : (
             <>
               <div className="flex items-baseline justify-between gap-3">

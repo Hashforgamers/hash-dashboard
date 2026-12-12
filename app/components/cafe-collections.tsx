@@ -5,6 +5,7 @@ import {cafeCall,rupees} from '@/lib/cafe-api';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {useShift} from '@/app/context/ShiftContext';
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 type Summary={date:string;net:number;methods:Record<string,{received:number;returned:number;net:number}>};
 export function CafeCollections(){
@@ -29,7 +30,7 @@ export function CafeCollections(){
    {shift.enabled&&(shift.onShift?<Button size="sm" variant="outline" onClick={()=>shift.openEnd()}>End shift</Button>:<Button size="sm" variant="outline" onClick={shift.openStart}>Start shift</Button>)}
   </div></div>
   {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
-  {loading&&<p role="status" className="text-xs text-muted-foreground">Loading collections…</p>}
+  {loading&&<SectionSkeleton variant="list" rows={3} label="Loading collections"/>}
   {summary&&<div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
    {[["Cash received",summary.methods.cash?.received||0],["UPI received",summary.methods.cafe_upi?.received||0],["Money returned",(summary.methods.cash?.returned||0)+(summary.methods.cafe_upi?.returned||0)],["Net collected",summary.net]].map(([label,value])=><div key={label} className="rounded-md bg-muted/30 px-2.5 py-1.5"><p className="text-xs text-muted-foreground">{label}</p><p className="text-sm font-semibold tabular-nums">{rupees(Number(value))}</p></div>)}
   </div>}

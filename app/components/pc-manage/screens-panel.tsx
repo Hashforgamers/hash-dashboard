@@ -1,6 +1,6 @@
 "use client"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Eye, Loader2, Maximize2, MonitorOff, Pause, Play, X } from "lucide-react"
+import { Eye, Maximize2, MonitorOff, Pause, Play, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useSocket } from "@/app/context/SocketContext"
 import { DASHBOARD_URL } from "@/src/config/env"
@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils"
 import { ago, pcStatus, watchablePcs, type Pc } from "@/lib/pc-manage"
 import { usePcFleet } from "./pcs-panel"
 import { Empty, Tone, sendAction } from "./shared"
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 const WATCH_SECONDS = 60
 const RENEW_MS = 45_000
@@ -76,7 +77,7 @@ export function ScreensPanel({ vendorId, focusId, onFocus }: { vendorId: number;
     return () => clearInterval(t)
   }, [watchKey, paused, fetchImage])
 
-  if (!data) return <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading PCs…</div>
+  if (!data) return <SectionSkeleton variant="cards" className="p-6" label="Loading PCs" />
   const focus = pcs.find(p => p.console_id === focusId) || null
 
   return (

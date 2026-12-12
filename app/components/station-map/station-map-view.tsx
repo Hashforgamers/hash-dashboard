@@ -37,6 +37,7 @@ import { ConsoleLockBadge, useConsoleTvStations, type ConsoleTvStation } from ".
 import {
   LABEL_ROW_TRIM, MAP_CELL_H as CELL_H, MAP_CELL_W as CELL_W, MAP_COLUMNS, MAP_GAP as GAP, STATE_STYLE, StateDot, StationTile, mapCellPos, readableFit,
 } from "./station-tile"
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 const ZOOM_MIN = 0.5
 const ZOOM_MAX = 1.6
@@ -467,7 +468,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
       {/* Canvas */}
       <div ref={viewportRef} className="relative min-h-[420px] flex-1 overflow-auto rounded-lg border border-border bg-[radial-gradient(hsl(var(--foreground)/0.06)_1px,transparent_1px)] [background-size:18px_18px]">
         {loading ? (
-          <p role="status" className="p-6 text-sm text-muted-foreground">Loading stations…</p>
+          <SectionSkeleton variant="slots" rows={12} className="p-6" label="Loading stations" />
         ) : stations.length === 0 ? (
           <div className="grid h-full place-items-center p-8 text-center">
             <div><LayoutGrid className="mx-auto mb-2 h-8 w-8 text-muted-foreground" /><p className="text-sm font-medium text-foreground">No stations yet</p><p className="mt-1 text-xs text-muted-foreground">Add a console to see it on the floor map.</p></div>

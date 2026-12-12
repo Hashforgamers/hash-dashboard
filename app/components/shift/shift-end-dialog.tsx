@@ -8,6 +8,7 @@ import {rupees, Shift} from '@/lib/cafe-api';
 import {logoutStaff} from '@/app/components/log-out';
 import {useShift, requestSwitchUser} from '@/app/context/ShiftContext';
 import {CashInput, DifferenceBadge, Row, ShiftHeader, duration, errorBox, istTime, minutesSince, panel, toPaise} from './shift-ui';
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 /** End of shift: what should be in the drawer, the count, and the handover. */
 export function ShiftEndDialog({shift, byOther, onClose, onEnded, continueLabel}: {
@@ -78,7 +79,7 @@ export function ShiftEndDialog({shift, byOther, onClose, onEnded, continueLabel}
           <span className="inline-flex items-center gap-1.5"><Smartphone className="h-3.5 w-3.5" />UPI received (not in drawer)</span>
           <span className="tabular-nums">{rupees(t.upi_collected - t.upi_returned)}</span>
         </div>
-      </div> : <p className="text-[13px] text-muted-foreground">Loading drawer totals…</p>}
+      </div> : <SectionSkeleton variant="lines" rows={4} label="Loading drawer totals" />}
 
       <div className="space-y-1.5">
         <CashInput ref={input} id="shift-counted" value={cash} onChange={setCash} onEnter={submit} label="Cash counted in drawer" />
