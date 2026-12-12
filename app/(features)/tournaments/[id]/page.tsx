@@ -26,6 +26,8 @@ import { useDashboardData } from '@/app/context/DashboardDataContext';
 
 
 
+import { InlineSkeleton } from "@/components/ui/section-skeleton"
+
 // ─── Badge maps ───────────────────────────────────────────────────────────────
 const EVENT_STATUS_BADGE: Record<EventStatus, string> = {
   draft:     'bg-muted/20 text-muted-foreground border border-border',
@@ -539,7 +541,7 @@ export default function TournamentDetailPage() {
         <div className="mt-4">
           <div className="mb-3 flex items-center justify-between gap-3">
             <h4 className="text-sm font-semibold text-foreground">Bracket & Matches</h4>
-            <span className="text-xs text-muted-foreground">{loadingMatches ? 'Loading matches…' : `${matches.length} matches`}</span>
+            <span className="text-xs text-muted-foreground">{loadingMatches ? <InlineSkeleton className="w-20" label="Loading matches" /> : `${matches.length} matches`}</span>
           </div>
 
           {matches.length === 0 ? (

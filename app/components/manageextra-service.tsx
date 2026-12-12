@@ -37,6 +37,8 @@ import { useModuleCache } from "@/app/hooks/useModuleCache"
 import { useIsMobile } from "@/components/ui/use-mobile"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { readEnumParam, updateSearchParams } from "@/lib/deeplink"
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
+import { HashLoader } from "@/components/ui/hash-loader"
 
 /* ------------------------------------------------------------------ */
 /*                         TYPE DEFINITIONS                            */
@@ -608,9 +610,7 @@ export default function ManageExtraServices() {
   --------------------------------------------------------------- */
   if (!isClient) {
     return (
-      <div className="feature-page-content flex items-center justify-center py-12">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
+      <HashLoader label="Loading Food & Extras…" />
     )
   }
 
@@ -663,18 +663,12 @@ export default function ManageExtraServices() {
           )}
 
           {!vendorId && !error && (
-            <div className="flex items-center justify-center gap-3 py-12 text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin" />
-              <p className="text-sm">Loading your cafe…</p>
-            </div>
+            <SectionSkeleton variant="cards" rows={4} label="Loading your cafe" />
           )}
 
           {vendorId && (
             loading ? (
-              <div className="flex items-center justify-center gap-3 py-12 text-muted-foreground">
-                <Loader2 className="h-5 w-5 animate-spin" />
-                <p className="text-sm">Loading menu…</p>
-              </div>
+              <SectionSkeleton variant="cards" rows={4} label="Loading menu" />
             ) : !Array.isArray(categories) || categories.length === 0 ? (
               !error && (
                 <section className="gaming-panel rounded-xl border border-dashed border-border">

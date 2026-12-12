@@ -298,12 +298,7 @@ export function ConsoleList({ onEdit, refreshKey = 0 }: ConsoleListProps) {
   // Show loading screen while fetching data
   if (isLoading) {
     return (
-      <div className="flex min-h-[320px] items-center justify-center">
-        <div className="flex flex-col items-center gap-4">
-          <SectionSkeleton variant="cards" label="Loading consoles…" />
-          <p className="text-xs text-muted-foreground">Loading consoles…</p>
-        </div>
-      </div>
+      <SectionSkeleton variant="cards" label="Loading consoles…" />
     );
   }
 

@@ -19,6 +19,7 @@ import {
   pcHealthLine, settingsPatch, reportArrived, seconds, KIOSK_STATE_LABELS, LAUNCHER_LABELS,
   type KioskSettings, type PcReport, type KioskSettingsResponse, type LauncherKey, type PcHealth, type ScreensaverStyle,
 } from "@/lib/kiosk-settings"
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 export type KioskTab = "session" | "screensaver" | "launchers" | "games" | "troubleshoot" | "health"
 type Tab = KioskTab
@@ -256,7 +257,7 @@ export function KioskPcSettings({ vendorId, initialTab = "session" }: { vendorId
         ))}
       </div>
 
-      {loading && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading…</p>}
+      {loading && <SectionSkeleton variant="panel" rows={3} label="Loading kiosk settings" />}
 
       {!loading && tab === "session" && (
         <Panel icon={Timer} title="When a session's time runs out" description="Choose whether the PC locks on its own or your staff decide first.">
@@ -519,7 +520,7 @@ export function KioskPcHealth({ vendorId, health, onReload }: { vendorId: number
         )}
       </div>
       {error && <p role="alert" className="pt-2 text-sm text-red-400">{error}</p>}
-      {!health && <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading PCs…</p>}
+      {!health && <SectionSkeleton variant="table" rows={4} className="py-6" label="Loading PCs" />}
       {health && !items.length && <p className="py-6 text-sm text-muted-foreground">No PCs yet.</p>}
       <ul className="grid gap-2 py-3 md:grid-cols-2">
         {items.map(pc => {

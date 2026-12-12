@@ -16,6 +16,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import {
   ago, compact, igCall, IgComment, IgConversation, IgInsights, IgMedia, IgPost, IgPostKind, IgStatus, IgThread,
 } from "@/lib/instagram-api";
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 type Tab = "overview" | "posts" | "comments" | "messages";
 const TABS: { id: Tab; label: string; icon: typeof BarChart3 }[] = [
@@ -807,7 +808,7 @@ export function InstagramManager() {
         {!allowed ? (
           <Banner tone="warn">Ask the cafe owner for Settings access to manage Instagram.</Banner>
         ) : !vendorId || status === null ? (
-          <Spinner label={busy ? "Connecting Instagram…" : "Loading Instagram…"} />
+          (busy ? <Spinner label="Connecting Instagram…" /> : <SectionSkeleton variant="cards" rows={4} className="py-6" label="Loading Instagram" />)
         ) : (
           <>
             {notice && <Banner tone="ok">{notice}</Banner>}

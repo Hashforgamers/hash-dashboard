@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { DashboardLayout } from "../../(layout)/dashboard-layout";
 import { KioskPcSettings, type KioskTab } from "../../components/kiosk-pc-settings";
 import { useDashboardData } from "@/app/context/DashboardDataContext";
+import { HashLoader } from "@/components/ui/hash-loader"
 
 // PC Kiosk now lives in the main nav (it used to be Settings > PC Kiosk).
 // The PC management work replaces this page with tabs for PCs, Games and Screens;
@@ -23,7 +24,7 @@ export default function PcKioskPage() {
     <DashboardLayout contentScroll="page">
       <div className="feature-page-shell">
         <div className="feature-page-content feature-page-content-scroll gaming-panel">
-          <Suspense fallback={<p role="status" className="p-4 text-sm">Loading PC kiosk…</p>}>
+          <Suspense fallback={<HashLoader label="Loading PC kiosk…" />}>
             <PcKioskContent />
           </Suspense>
         </div>
