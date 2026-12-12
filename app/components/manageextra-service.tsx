@@ -31,6 +31,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { PageHeader } from "./page-header"
+import { SmartInsights } from "@/app/components/smart-insights"
 import { EmptyState, GhostIconButton, Pill, SearchField, Segmented, StatChip, formatInr } from "./catalog/catalog-ui"
 import { DASHBOARD_URL } from "@/src/config/env"
 import { useModuleCache } from "@/app/hooks/useModuleCache"
@@ -645,6 +646,7 @@ export default function ManageExtraServices() {
           </>
         }
       />
+      <SmartInsights page="manage-extraservice" className="mb-3" />
 
       <div className="feature-page-content feature-page-content-scroll">
         <div className="dashboard-module dashboard-typography flex w-full flex-col gap-3 pb-2">
