@@ -114,3 +114,25 @@ export function suggestedCardName({ screen, game, style, device }: { screen: num
 
 export const PREVIEW_MINUTES = [30, 60, 120, 180]
 export const PREVIEW_PLAYERS = [1, 2, 4]
+
+type StationCard = { game_id: number; profile: string; is_active: boolean; archived: boolean; definition: { console_ids?: number[]; screen_size_inches: number | null; game_variant: string } }
+
+/**
+ * Rate cards a station can be added to in one tap from the booking panel, best first (at most `limit`).
+ * Only on, non-archived cards for this device that don't already include the station, and standard cards
+ * unless `includeGameRates`. A card with a TV size only fits a station with that same TV size (the booking
+ * service refuses the link otherwise), so it is skipped when the station's size differs or is unknown.
+ * Order: same TV size, then "any TV" cards, then the card that already covers the most stations.
+ */
+export function bestCardsForStation<T extends StationCard>(cards: T[], { gameId, stationId, stationTv, includeGameRates = false, limit = 2 }: { gameId: number; stationId: number; stationTv: number | null; includeGameRates?: boolean; limit?: number }): T[] {
+  const rank = (card: T) => card.definition.screen_size_inches ? 0 : 1
+  return cards
+    .filter(card => card.game_id === gameId && card.is_active !== false && !card.archived)
+    .filter(card => includeGameRates || !card.definition.game_variant?.trim())
+    .filter(card => !(card.definition.console_ids || []).includes(stationId))
+    .filter(card => !card.definition.screen_size_inches || card.definition.screen_size_inches === stationTv)
+    .map((card, index) => ({ card, index }))
+    .sort((a, b) => rank(a.card) - rank(b.card) || (b.card.definition.console_ids?.length || 0) - (a.card.definition.console_ids?.length || 0) || a.index - b.index)
+    .slice(0, Math.max(0, limit))
+    .map(item => item.card)
+}
