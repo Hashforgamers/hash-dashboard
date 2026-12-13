@@ -12,6 +12,7 @@ import { creditAuthHeaders } from "@/lib/credit-auth";
 import { useAccess } from "@/app/context/AccessContext";
 import { BOOKING_URL } from "@/src/config/env";
 import { useModuleCache } from "@/app/hooks/useModuleCache";
+import { KidSessionDues } from "@/app/components/kid-session-dues";
 import { amountError, collectErrors, emailError, intError, lengthError, nameError, normalizeIndianMobile, phoneError, pincodeError, sanitizePhoneInput } from "@/lib/validation";
 
 /** Gamer Credit: one list, one search. Tap a gamer to see what they owe, collect a payment in two taps,
@@ -31,6 +32,9 @@ interface MonthlyCreditAccount {
   credit_limit: number;
   outstanding_amount: number;
   amount_due?: number;
+  /** Part of the balance owed for kid PC sessions; collected per session (below). */
+  kid_session_due?: number;
+  over_limit?: boolean;
   billing_cycle_day: number;
   grace_days: number;
   is_active: boolean;
@@ -273,7 +277,10 @@ export default function GamersCreditControl() {
   const openAccount = accounts.find((a) => a.user_id === openUserId) || null;
   const editingAccount = accounts.find((a) => a.user_id === Number(form.user_id)) || null;
 
-  const suggestedCollect = (a: MonthlyCreditAccount) => Number(a.amount_due || 0) > 0 ? Number(a.amount_due) : Number(a.outstanding_amount || 0);
+  // Kid PC-session dues are collected on their session lines, not in this box.
+  const suggestedCollect = (a: MonthlyCreditAccount) => Math.max(0, Math.min(
+    Number(a.amount_due || 0) > 0 ? Number(a.amount_due) : Number(a.outstanding_amount || 0),
+    Number(a.outstanding_amount || 0) - Number(a.kid_session_due || 0)));
 
   const openSheet = (a: MonthlyCreditAccount) => {
     setSheetError(null); setStatementRows([]); setShowAdjust(false); setAdjustAmount(""); setAdjustReason("");
@@ -290,6 +297,8 @@ export default function GamersCreditControl() {
     const amount = Number(settleAmount);
     if (!(amount > 0)) { setSheetError("Enter the amount received."); return; }
     if (amount > Number(account.outstanding_amount || 0) + 0.001) { setSheetError(`Amount is more than what ${accountName(account)} owes (${money(account.outstanding_amount)}).`); return; }
+    const kidDue = Number(account.kid_session_due || 0);
+    if (kidDue > 0 && amount > Number(account.outstanding_amount || 0) - kidDue + 0.001) { setSheetError(`${money(kidDue)} of this balance is for kid PC sessions. Collect those from the session lines above so the PC tab clears too.`); return; }
     if (!await confirmDialog(`Record ${money(amount)} received by ${settleMode} from ${accountName(account)}?`)) return;
 
     setIsSettling(true);
@@ -592,6 +601,7 @@ export default function GamersCreditControl() {
                   <span className="truncate text-sm font-medium">{accountName(a)}</span>
                   {!a.is_active && <Pill tone="muted">Paused</Pill>}
                   {due > 0 && <Pill tone="amber">Due {money(due)}</Pill>}
+                  {Number(a.kid_session_due || 0) > 0 && <Pill tone="amber">Kid PC sessions {money(Number(a.kid_session_due))}</Pill>}
                   {a.is_active && a.credit_limit > 0 && left === 0 && <Pill tone="red">Limit reached</Pill>}
                   {a.is_active && a.credit_limit > 0 && left > 0 && needsAttention(a) && <Pill tone="amber">Low credit</Pill>}
                 </span>
@@ -660,8 +670,13 @@ export default function GamersCreditControl() {
           <div className="space-y-5 px-5 py-4">
             {sheetError && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{sheetError}</p>}
 
+            {/* kid PC sessions: collected per session so the floor, kid account and this book clear together */}
+            {Number(openAccount.kid_session_due || 0) > 0 && vendorId &&
+              <KidSessionDues cafeId={vendorId} path={`/${vendorId}/kid-session-dues?user_id=${openAccount.user_id}`} canCollect={can("wallet.topup")}
+                onChanged={() => { void fetchUsersAndAccounts(true); void fetchStatement(openAccount.user_id); }} />}
+
             {/* collect */}
-            {Number(openAccount.outstanding_amount || 0) > 0
+            {Number(openAccount.outstanding_amount || 0) - Number(openAccount.kid_session_due || 0) > 0.001
               ? <section className="space-y-3 rounded-xl border bg-muted/10 p-4">
                 <p className="text-sm font-semibold">Collect payment</p>
                 <div className="relative">
@@ -680,6 +695,7 @@ export default function GamersCreditControl() {
                   {isSettling ? "Recording…" : collectValue > 0 ? `Collect ${money(collectValue)} by ${settleMode}` : "Enter amount"}
                 </Button>
               </section>
+              : Number(openAccount.kid_session_due || 0) > 0 ? null
               : <p className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.07] px-4 py-3 text-sm text-emerald-300"><Check className="h-4 w-4" aria-hidden />Nothing owed. {money(available(openAccount))} credit available.</p>}
 
             {/* adjust */}

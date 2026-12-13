@@ -14,6 +14,7 @@ export type KioskSessionSnapshot = {
   ends_at?: string | null
   payment_due?: number | null // paise
   billing?: string // "metered_extension" when the PC runtime meters it
+  kid_credit?: { open_paise: number; over_limit: boolean } | null // kid account: due is on Gamer credit
 }
 
 export const KIOSK_METHOD_LABEL: Record<KioskCollectMethod, string> = { cash: "Cash", cafe_upi: "UPI" }
