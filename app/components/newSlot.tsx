@@ -15,7 +15,9 @@ import { applyLocalPositions, zoomKey } from "@/lib/station-map-storage"
 import { bookingWindowOf, istAt, ownSessionBusy, windowAvailability, type WindowBooking } from "@/lib/schedule-map"
 import { EXTEND_SERVER_OUTDATED, extendBody, extendEndpointMissing, extendErrorText, extendUrl } from "@/lib/extend-booking"
 import { STATION_STATE_LABEL, buildStations, isLiveState, istClockOf } from "@/lib/station-map"
-import { deskSubtotal, rateLabel, resolveSessionRate, useDeskCards } from "./desk-rate-card"
+import { deskSubtotal, rateLabel, resolveSessionRate, useDeskCards, type DeskCard } from "./desk-rate-card"
+import { RateCardSheet } from "./rate-card-sheet"
+import { bestCardsForStation } from "@/lib/rate-card-builder"
 import { useFlexQuote, useFlexSettings } from "./booking/flex-start-picker"
 import { istClock, istDate } from "@/lib/flex-booking"
 import { controllerCharge, controllerLineLabel, controllerPricingEntry, normalizeChargeMode, type ChargeMode } from "@/lib/controller-charge"
@@ -1417,7 +1419,9 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     || resolveControllerPricingKey(squadPlatformRule.console_slug)
     || normalizeControllerType(selectedSlots[0]?.console_name)
   )
-  const { cards: deskCards, error: deskRateError, loading: deskRatesLoading } = useDeskCards(isOpen ? settingsVendorId : null)
+  // Bumped after staff fix a station's rate card from this panel, so the bill reprices at once.
+  const [deskRev, setDeskRev] = useState(0)
+  const { cards: deskCards, error: deskRateError, loading: deskRatesLoading } = useDeskCards(isOpen ? settingsVendorId : null, deskRev)
   const [deskChoice, setDeskChoice] = useState("")
   // The station the rate must fit: the one opened from the floor map, or the last tile tapped.
   const [rateStation, setRateStation] = useState<number | null>(null)
@@ -1453,6 +1457,44 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     : fittingDeskCards.find(card => card.profile === deskChoice)
       ?? [...fittingDeskCards].sort((a, b) => (deskSubtotal(a, sessionMinutes, isSquadMode ? squadPlayerCount : 1) ?? Infinity) - (deskSubtotal(b, sessionMinutes, isSquadMode ? squadPlayerCount : 1) ?? Infinity))[0]
   const effectiveDeskChoice = deskCard?.profile || ""
+  // The picked station is on no rate card that prices this session: offer a one-tap fix right here.
+  const stationOffCard = variantPricingRequired && matchingDeskCards.length > 0 && rateStation !== null && !fittingDeskCards.length
+  const canEditPricing = can("pricing.manage")
+  const [stationTvs, setStationTvs] = useState<Record<number, number | null>>({})
+  useEffect(() => {
+    const game = Number(activePickerConsole)
+    if (!isOpen || !stationOffCard || !canEditPricing || !settingsVendorId || !game) return
+    const abort = new AbortController()
+    fetch(`${BOOKING_URL}/api/vendor/${settingsVendorId}/desk-consoles/${game}`, { headers: creditAuthHeaders(), signal: abort.signal })
+      .then(async response => { const rows = await response.json().catch(() => []); if (response.ok && Array.isArray(rows) && !abort.signal.aborted) setStationTvs(Object.fromEntries(rows.map((row: { id: number; screen_size_inches: number | null }) => [row.id, row.screen_size_inches ?? null]))) })
+      .catch(() => {})
+    return () => abort.abort()
+  }, [isOpen, stationOffCard, canEditPricing, settingsVendorId, activePickerConsole, deskRev])
+  const rateStationTv = rateStation !== null ? stationTvs[rateStation] ?? null : null
+  const quickRateCards = stationOffCard && rateStation !== null
+    ? bestCardsForStation(matchingDeskCards, { gameId: Number(activePickerConsole), stationId: rateStation, stationTv: rateStationTv, includeGameRates: !!pricingGame })
+    : []
+  const [rateFixBusy, setRateFixBusy] = useState<string | null>(null)
+  const [rateFixNote, setRateFixNote] = useState<{ ok: boolean; text: string } | null>(null)
+  const [rateSheetOpen, setRateSheetOpen] = useState(false)
+  useEffect(() => { setRateFixNote(null); setRateSheetOpen(false) }, [isOpen, activePickerConsole, rateStation])
+  async function addStationToCard(card: DeskCard, code: string) {
+    if (rateStation === null) return
+    setRateFixBusy(card.profile); setRateFixNote(null)
+    try {
+      const ids = card.definition.console_ids || []
+      const response = await fetch(`${BOOKING_URL}/api/vendor/${settingsVendorId}/desk-rates`, {
+        method: "PUT", headers: creditAuthHeaders(),
+        body: JSON.stringify({ game_id: card.game_id, profile: card.profile, revision: card.revision, definition: { ...card.definition, console_ids: ids.includes(rateStation) ? ids : [...ids, rateStation] } }),
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) throw Error(result.error || "Could not update the rate card.")
+      setDeskChoice(card.profile); setDeskRev(n => n + 1)
+      setRateFixNote({ ok: true, text: `${code} added to “${rateLabel(card)}”. Price updated.` })
+    } catch (e) {
+      setRateFixNote({ ok: false, text: e instanceof Error ? e.message : "Could not update the rate card." })
+    } finally { setRateFixBusy(null) }
+  }
   const controllersIncluded = !!deskCard?.definition.controllers_included
   const supportsExtraController = !controllersIncluded && selectedControllerType !== null && hasControllerPricingConfigured
   const bookingFlowMode: "solo" | "squad" = isSquadMode ? "squad" : "solo"
@@ -2340,7 +2382,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
 
   // Escape closes the form from anywhere (focus may still be on the page behind it).
   const escapeState = useRef({ onClose, busy: false })
-  escapeState.current = { onClose, busy: isSubmitting || isMealSelectorOpen || showCreditAccountModal || isFieldConfigOpen || !!upiQrBooking }
+  escapeState.current = { onClose, busy: rateSheetOpen || isSubmitting || isMealSelectorOpen || showCreditAccountModal || isFieldConfigOpen || !!upiQrBooking }
   useEffect(() => {
     if (!isOpen) return
     const onKey = (event: KeyboardEvent) => {
@@ -2742,7 +2784,30 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                 {timeStatus && <p role="status" className="mt-2 text-xs text-amber-400">{timeStatus}{quoteUnverified && <> Price and stations are not confirmed. <button type="button" className="font-semibold underline" onClick={retryFlexQuote}>Retry</button></>}</p>}
                 {deskRateError && <p role="status" className="mt-2 text-xs text-amber-400">{deskRateError} Reopen to retry.</p>}
                 {variantPricingRequired && !matchingDeskCards.length && <p role="alert" className="mt-2 text-xs text-amber-400">No rate covers this time and player count.</p>}
-                {variantPricingRequired && matchingDeskCards.length > 0 && rateStation !== null && !fittingDeskCards.length && <p role="alert" className="mt-2 text-xs text-amber-400">No rate card includes {pickerStations.find(st => st.id === rateStation)?.code || "this station"}. Link it in Pricing, or tap Auto-assign.</p>}
+                {stationOffCard && (() => {
+                  const code = pickerStations.find(st => st.id === rateStation)?.code || "This station"
+                  const otherFree = pickerStations.some(st => st.available && st.id !== rateStation)
+                  const autoAssign = otherFree && <button type="button" className="font-medium text-amber-100 underline underline-offset-2" onClick={() => { setStationAuto(true); setStationIds([]); setPreferredStation(null); setRateStation(null) }}>Auto-assign a station that has a rate</button>
+                  return <div role="alert" className="mt-2 space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-200">
+                    <p><b className="font-semibold text-amber-100">{code} isn&apos;t on a rate card yet,</b> so it has no desk price.</p>
+                    {canEditPricing ? <>
+                      <div className="flex flex-wrap gap-2">
+                        {quickRateCards.map((card, i) => {
+                          const hour = deskSubtotal(card, 60, 1)
+                          return <button key={card.profile} type="button" disabled={!!rateFixBusy} onClick={() => addStationToCard(card, code)}
+                            className={cn("rounded-md px-2.5 py-1.5 font-medium disabled:opacity-60", i === 0 ? "bg-amber-400 text-black hover:bg-amber-300" : "border border-amber-400/50 text-amber-100 hover:bg-amber-500/20")}>
+                            {rateFixBusy === card.profile ? "Adding…" : <>Add {code} to “{rateLabel(card)}”{hour !== null && <span className="opacity-75"> (₹{hour}/hr)</span>}</>}
+                          </button>
+                        })}
+                        <button type="button" disabled={!!rateFixBusy} onClick={() => { setRateFixNote(null); setRateSheetOpen(true) }}
+                          className={cn("rounded-md px-2.5 py-1.5 font-medium disabled:opacity-60", quickRateCards.length ? "border border-amber-400/50 text-amber-100 hover:bg-amber-500/20" : "bg-amber-400 text-black hover:bg-amber-300")}>New rate card…</button>
+                      </div>
+                      {autoAssign && <p>Or {autoAssign}.</p>}
+                    </> : <p>Ask the owner to add {code} to a rate card.{autoAssign && <> Or {autoAssign}.</>}</p>}
+                    {rateFixNote && !rateFixNote.ok && <p className="text-red-300">{rateFixNote.text}</p>}
+                  </div>
+                })()}
+                {rateFixNote?.ok && !stationOffCard && <p role="status" className="mt-2 text-xs text-emerald-400">{rateFixNote.text}</p>}
               </FormSection>
 
               <FormSection label="Player">
@@ -3119,6 +3184,21 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
             if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('refresh-dashboard'))
           }}
         />
+      )}
+      {/* Rendered outside the booking form so its own form, Enter and Escape never reach the booking. */}
+      {canEditPricing && Number(activePickerConsole) > 0 && (
+        <RateCardSheet key="rate-card-sheet" vendor={settingsVendorId || null} gameId={Number(activePickerConsole)}
+          deviceName={pickerConsoleItem?.name || "this device"}
+          slotPrice={selectedSlots[0] ? (selectedSlots[0].base_price || selectedSlots[0].console_price) : (pickerConsoleItem?.price ?? undefined)}
+          slotMinutes={selectedSlots[0] ? slotMinutes(selectedSlots[0]) : null}
+          cards={deskCards.filter(card => card.game_id === Number(activePickerConsole))}
+          open={rateSheetOpen} onOpenChange={setRateSheetOpen} zIndex={overlayZIndex + 10}
+          initial={{ console_ids: rateStation !== null ? [rateStation] : [], screen_size_inches: rateStationTv }}
+          onSaved={saved => {
+            setDeskChoice(saved.profile); setDeskRev(n => n + 1)
+            const code = pickerStations.find(st => st.id === rateStation)?.code || "The station"
+            setRateFixNote({ ok: true, text: (saved.definition.console_ids || []).includes(rateStation ?? -1) ? `“${saved.definition.name}” saved with ${code}. Price updated.` : saved.message })
+          }} />
       )}
     </AnimatePresence>
     ,
