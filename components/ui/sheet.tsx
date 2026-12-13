@@ -51,14 +51,17 @@ const sheetVariants = cva(
 
 interface SheetContentProps
   extends React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content>,
-    VariantProps<typeof sheetVariants> {}
+    VariantProps<typeof sheetVariants> {
+  /** Style for the dimmed backdrop, e.g. a zIndex to stack above another overlay. */
+  overlayStyle?: React.CSSProperties
+}
 
 const SheetContent = React.forwardRef<
   React.ElementRef<typeof SheetPrimitive.Content>,
   SheetContentProps
->(({ side = "right", className, children, ...props }, ref) => (
+>(({ side = "right", className, children, overlayStyle, ...props }, ref) => (
   <SheetPortal>
-    <SheetOverlay />
+    <SheetOverlay style={overlayStyle} />
     <SheetPrimitive.Content
       ref={ref}
       className={cn(sheetVariants({ side }), className)}

@@ -36,3 +36,13 @@ test('suggested names',()=>{
   assert.equal(b.suggestedCardName({screen:null,game:'GTA 6',style:'hourly',device:'PC'}),'GTA 6')
   assert.equal(b.suggestedCardName({screen:null,game:'',style:'hourly',device:'PC'}),'PC standard')
 })
+test('bestCardsForStation: same TV size first, then any-TV cards that cover most stations; skips wrong TV, game rates, off cards',()=>{
+  const card=(profile,{size=null,ids=[],variant='',active=true,archived=false,game=7}={})=>({game_id:game,profile,is_active:active,archived,definition:{console_ids:ids,screen_size_inches:size,game_variant:variant}})
+  const cards=[card('any_small',{ids:[1]}),card('tv65',{size:65,ids:[1,2]}),card('tv55',{size:55,ids:[3]}),card('any_big',{ids:[1,3,4]}),card('gta',{variant:'GTA 6'}),card('off',{active:false}),card('old',{archived:true}),card('other',{game:8}),card('has',{ids:[9]})]
+  const pick=o=>b.bestCardsForStation(cards,{gameId:7,stationId:9,...o}).map(c=>c.profile)
+  assert.deepEqual(pick({stationTv:55}),['tv55','any_big'])
+  assert.deepEqual(pick({stationTv:55,limit:5}),['tv55','any_big','any_small'])
+  assert.deepEqual(pick({stationTv:null}),['any_big','any_small'])
+  assert.deepEqual(pick({stationTv:65,includeGameRates:true,limit:9}),['tv65','any_big','any_small','gta'])
+  assert.deepEqual(pick({stationTv:42,limit:0}),[])
+})
