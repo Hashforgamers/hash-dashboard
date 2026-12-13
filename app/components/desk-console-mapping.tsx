@@ -6,7 +6,7 @@ import { creditAuthHeaders } from "@/lib/credit-auth"
 import { rateLabel, useDeskCards } from "./desk-rate-card"
 import { useStationLabels } from "@/app/hooks/useStationLabels"
 export type PhysicalConsole = { id: number; name: string; screen_size_inches: number | null }
-export function ConsoleLinks({ vendor, game, screen, value, onChange }: {vendor:number|null;game:number;screen:number|null;value:number[];onChange:(ids:number[])=>void}) {
+export function ConsoleLinks({ vendor, game, screen, value, onChange, autoSelectAll=false }: {vendor:number|null;game:number;screen:number|null;value:number[];onChange:(ids:number[])=>void;autoSelectAll?:boolean}) {
   const [rows,setRows]=useState<PhysicalConsole[]>([]),[error,setError]=useState(""),[reload,setReload]=useState(0)
   const [sizeDraft,setSizeDraft]=useState<Record<number,string>>({}),[savingSize,setSavingSize]=useState<number|null>(null),[note,setNote]=useState("")
   // Standard station labels (PS 01, PC 02…) first; the machine name stays as secondary text.
@@ -46,6 +46,9 @@ export function ConsoleLinks({ vendor, game, screen, value, onChange }: {vendor:
     finally{setSavingSize(null)}
   }
   const missingSize=rows.filter(row=>!row.screen_size_inches).length
+  // New cards start with every matching station ticked, so nobody saves a card that no station can use.
+  const [autoDone,setAutoDone]=useState(false)
+  useEffect(()=>{if(autoSelectAll&&!autoDone&&rows.length&&!value.length&&eligibleIds.length){setAutoDone(true);onChange(eligibleIds)}},[autoSelectAll,autoDone,rows,value.length,eligibleIds,onChange])
 
   return <fieldset className="space-y-3 rounded-md border p-3"><legend className="px-1 text-sm font-medium">Which stations use this rate?</legend>
     <p className="text-xs text-muted-foreground">{screen?`Only stations with a ${screen}″ TV can use this card. Fix a station's TV size right here if it is wrong.`:"Tick the stations where staff can sell this rate. Leave TV size empty above to allow any TV."}</p>
