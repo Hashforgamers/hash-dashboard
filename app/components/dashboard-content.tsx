@@ -18,10 +18,11 @@ import { useSocket } from "../context/SocketContext"
 import { useSubscription } from "@/hooks/useSubscription"
 import { useRouter, useSearchParams } from "next/navigation"
 import { ProfileCompletion } from "./profile-completion"
+import { HashLoader } from "@/components/ui/hash-loader"
 
 const DashboardWallet = dynamic(
   () => import('./cafe-wallet-workspace').then(module => module.CafeWalletWorkspace),
-  { loading: () => <p role="status" className="p-3 text-xs text-muted-foreground">Loading wallet…</p> }
+  { loading: () => <HashLoader label="Loading wallet…" /> }
 )
 
 const TERMINAL_BOOKING_STATUSES = ["cancelled", "canceled", "rejected", "completed", "discarded", "no_show"];
@@ -442,7 +443,7 @@ export function DashboardContent() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                       <h1 className="premium-heading dashboard-hero-title leading-tight max-md:text-[1.1rem]">
-                        Dashboard
+                        Front Desk
                       </h1>
                     </div>
 
@@ -454,7 +455,7 @@ export function DashboardContent() {
                       className={activeDashboardTab === "live" ? "tab-active" : "tab-inactive"}
                     >
                       <MonitorPlay className="h-4 w-4" />
-                      <span>Overview</span>
+                      <span>Live floor</span>
                     </button>
                     <button
                       type="button"

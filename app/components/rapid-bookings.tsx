@@ -41,6 +41,7 @@ import { RESPONSE_LIMIT_DEFAULT } from "next/dist/server/api-utils";
 import { Console } from "console";
 import { createEmptyCacheNode } from "next/dist/client/components/app-router";
 import { BOOKING_URL, DASHBOARD_URL } from "@/src/config/env";
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 type Platform = "PS5" | "XBOX" | "VR" | "PC";
 type TimeSlot = {
@@ -872,7 +873,7 @@ function RapidBookings() {
                     <Label className="text-sm font-medium">Select Time Slots</Label>
                     <div className="grid grid-cols-3 gap-3">
                       {isLoadingSlots ? (
-                        <div className="col-span-3 text-center py-4 text-muted-foreground">Loading time slots…</div>
+                        <div className="col-span-3"><SectionSkeleton variant="slots" label="Loading time slots" /></div>
                       ) : (
                         timeSlots.map((slot, index) => (
                           <motion.button

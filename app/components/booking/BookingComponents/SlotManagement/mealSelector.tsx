@@ -16,6 +16,7 @@ import {
   Loader2
 } from 'lucide-react'
 import { BOOKING_URL, DASHBOARD_URL } from '../../../../../src/config/env'
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 interface MealImage {
   id: number
@@ -290,10 +291,7 @@ const MealSelector: React.FC<MealSelectorProps> = ({
             {/* Main content */}
             <section className="flex-1 overflow-auto p-4">
               {loading && (
-                <div className="flex flex-col items-center justify-center space-y-3 h-32">
-                  <Loader2 size={36} className="animate-spin text-emerald-600" />
-                  <p className="text-emerald-400 text-sm">Loading meals…</p>
-                </div>
+                <SectionSkeleton variant="cards" rows={4} label="Loading meals" />
               )}
               {error && !loading && (
                 <div className="flex flex-col items-center justify-center gap-4 text-red-600 h-32">

@@ -10,6 +10,7 @@ import {DASHBOARD_URL} from "@/src/config/env";
 import {Button} from "@/components/ui/button";
 import {Badge} from "@/components/ui/badge";
 import {confirmDialog} from "@/app/components/confirm-dialog";
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 type Cycle = "monthly" | "quarterly" | "yearly";
 type Tone = "success" | "warning" | "danger" | "neutral" | "info";
@@ -266,7 +267,7 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
   }
 
   if (!vendorId) return <p className="p-6 text-sm">Select a cafe to manage its subscription. <a className="underline" href="/select-cafe">Select cafe</a></p>;
-  if (loading) return <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading subscription…</div>;
+  if (loading) return <SectionSkeleton variant="panel" rows={3} className="p-6" label="Loading subscription" />;
 
   const terms = current?.commercial_terms;
   const autopay = current?.autopay || null;

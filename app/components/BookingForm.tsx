@@ -33,6 +33,7 @@ import { ConsoleType } from './types';
 import { BOOKING_URL, DASHBOARD_URL } from '@/src/config/env';
 import MealSelector from './mealSelector';
 import { normalizeBookedDate } from './booking/utils/dataHelpers';
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 interface BookingFormProps {
   selectedConsole: ConsoleType;
@@ -1283,10 +1284,7 @@ const [isPrivateMode, setIsPrivateMode] = useState<boolean>(false);
 
                 <div className="bg-transparent rounded p-2">
                   {isLoadingSlots ? (
-                    <div className="text-center py-6">
-                      <Loader2 className="w-6 h-6 mx-auto mb-2 animate-spin text-emerald-600" />
-                      <p className="text-xs text-muted-foreground">Loading time slots…</p>
-                    </div>
+                    <SectionSkeleton variant="slots" label="Loading time slots" />
                   ) : availableSlots.length === 0 ? (
                     <div className="text-center py-3 text-muted-foreground">
                       <Clock className="w-5 h-5 mx-auto mb-1 opacity-50" />

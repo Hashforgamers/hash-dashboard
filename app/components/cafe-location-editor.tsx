@@ -10,10 +10,11 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { DASHBOARD_URL } from "@/src/config/env"
 import { useApiClient } from "@/app/hooks/useApiClient"
+import { HashLoader } from "@/components/ui/hash-loader"
 
 const LocationMap = dynamic(() => import("./cafe-location-map"), {
   ssr: false,
-  loading: () => <div className="flex h-72 items-center justify-center rounded-lg border bg-muted/30 text-sm text-muted-foreground">Loading map…</div>,
+  loading: () => <HashLoader label="Loading map…" className="h-72 min-h-0 rounded-lg border" />,
 })
 
 type Point = { lat: number; lng: number }

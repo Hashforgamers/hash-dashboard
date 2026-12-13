@@ -3,6 +3,7 @@ import React, { memo } from 'react'
 import { Wallet, Minus, Plus } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 interface PricingSummaryProps {
   consoleTotal: number
@@ -135,7 +136,7 @@ export const PricingSummary = memo(({
             Controller Rules
           </p>
           {controllerPricingLoading ? (
-            <p className="text-xs text-muted-foreground mt-1">Loading pricing rules…</p>
+            <SectionSkeleton variant="lines" rows={2} className="mt-1" label="Loading pricing rules" />
           ) : (
             <div className="mt-1 space-y-1">
               <p className="text-xs text-muted-foreground">

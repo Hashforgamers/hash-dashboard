@@ -7,6 +7,7 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription} from '@/components/ui/dialog';
 import type {CafeGamer} from './cafe-gamer-search';
+import { lengthError, nameError, normalizeIndianMobile, phoneError, sanitizePhoneInput } from '@/lib/validation';
 
 /** One desk search for every player. Kids (or anyone without a phone, email or the Hash app) get a
  * cafe-managed account with a PC username and password, created in one step and topped up right away. */
@@ -16,6 +17,8 @@ export type ManagedAccount = {
   must_change_password:boolean; locked:boolean; locked_until:string|null; password_changed_at:string|null;
   last_login_at:string|null; created_by:string; created_at:string|null;
   balance:number; reserved:number; available_balance:number;
+  /** Paise owed for kid PC sessions ended without payment (also on Gamer credit). */
+  credit_due?:number|null;
 };
 export type DeskGamer = CafeGamer & {managed?:ManagedAccount; credentials?:{password:string; mustChange:boolean; reason:'created'|'reset'}};
 
@@ -100,7 +103,7 @@ export function DeskGamerSearch({cafeId, disabled, canManage, onSelect}:{cafeId:
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <Input ref={inputRef} aria-label="Find gamer" disabled={disabled} value={query} onChange={e => setQuery(e.target.value)}
           onKeyDown={e => { if(e.key === 'Enter' && rows.length === 1) choose(rows[0]); }}
-          className="h-11 pl-9 text-sm" autoComplete="off" placeholder="Search name, phone, email, PC username or Hash ID" />
+          className="h-11 pl-9 text-sm" autoComplete="off" placeholder="Name, phone or Hash ID" title="Search by name, phone, email, PC username or Hash ID" />
       </div>
       {canManage && <Button type="button" variant="outline" className="h-11 gap-1.5 whitespace-nowrap" disabled={disabled} onClick={() => setCreating(searchable(q) && !/^\d+$/.test(q) ? q : '')}>
         <Plus className="h-4 w-4" aria-hidden />Kid account</Button>}
@@ -157,9 +160,37 @@ function useSubmit() {
   return {busy, error, submit};
 }
 
-function Field({label, hint, children}:{label:string; hint?:React.ReactNode; children:React.ReactNode}) {
+function Field({label, hint, error, children}:{label:string; hint?:React.ReactNode; error?:string|null; children:React.ReactNode}) {
   return <label className="block space-y-1.5 text-xs font-medium">{label}{children}
-    {hint && <span className="block text-[11px] font-normal text-muted-foreground">{hint}</span>}</label>;
+    {error
+      ? <span role="alert" className="block text-[11px] font-medium text-red-400">{error}</span>
+      : hint && <span className="block text-[11px] font-normal text-muted-foreground">{hint}</span>}</label>;
+}
+
+/** PC username: 3-24 of a-z, 0-9, dot, dash or underscore, starting with a letter or digit. */
+export function usernameError(value:string) {
+  if(!value) return null;
+  return /^[a-z0-9][a-z0-9._-]{2,23}$/.test(value) ? null : 'Use 3-24 letters, digits, dot, dash or underscore';
+}
+
+/** Kid PC password: 6-64 characters, no spaces. */
+export function kidPasswordError(value:string) {
+  if(!value) return 'Enter a password';
+  if(/\s/.test(value)) return 'Password cannot contain spaces';
+  return value.length < 6 ? 'Password must be at least 6 characters' : value.length > 64 ? 'Password must be at most 64 characters' : null;
+}
+
+/** Errors for the kid create / edit forms. */
+function kidErrors(f:{name:string; guardian:string; guardianPhone:string; notes:string; username?:string; password?:string}) {
+  const errors = {
+    name: f.name.trim() ? nameError(f.name, {label:'Player name', max:80}) : null,
+    guardian: nameError(f.guardian, {label:'Guardian name', required:false, max:120}),
+    guardianPhone: phoneError(f.guardianPhone, {required:false}),
+    notes: lengthError(f.notes, {label:'Note', max:500}),
+    username: f.username === undefined ? null : usernameError(f.username),
+    password: f.password === undefined ? null : kidPasswordError(f.password),
+  };
+  return {errors, invalid:Object.values(errors).some(Boolean) || !f.name.trim() || (f.username !== undefined && f.username.length < 3)};
 }
 
 function PasswordInput({value, onChange}:{value:string; onChange:(v:string)=>void}) {
@@ -181,36 +212,40 @@ export function KidAccountForm({cafeId, initialName, onCreated, submitLabel = 'C
   const [isMinor,setIsMinor] = useState(true);
   const [mustChange,setMustChange] = useState(false);
   const [notes,setNotes] = useState('');
-  return <form className="space-y-4" onSubmit={e => { e.preventDefault(); void submit(async () => {
+  const check = kidErrors({name, guardian, guardianPhone, notes, username, password});
+  const fe = check.errors;
+  const hiddenError = !more && (fe.guardian || fe.guardianPhone || fe.notes);
+  return <form className="space-y-4" onSubmit={e => { e.preventDefault(); if(check.invalid) return; void submit(async () => {
     const result = await cafeCall<{account:ManagedAccount; temporary_password:string|null}>(`/${cafeId}/managed-accounts`, {
-      display_name:name.trim(), username, password, require_password_change:mustChange, is_minor:isMinor,
-      guardian_name:guardian || null, guardian_phone:guardianPhone || null, notes:notes || null});
+      display_name:name.trim().replace(/\s+/g, ' '), username, password, require_password_change:mustChange, is_minor:isMinor,
+      guardian_name:guardian.trim() || null, guardian_phone:normalizeIndianMobile(guardianPhone) || null, notes:notes.trim() || null});
     onCreated(result.account, result.temporary_password ?? password, mustChange);
   }); }}>
     <DialogHeader><DialogTitle className="flex items-center gap-2"><Baby className="h-5 w-5 text-violet-300" aria-hidden />New kid account</DialogTitle>
       <DialogDescription>For players without a phone or email. They sign in on this cafe&apos;s PCs with this username and password.</DialogDescription></DialogHeader>
-    <Field label="Player name"><Input autoFocus required maxLength={80} value={name} className="h-10"
+    <Field label="Player name" error={fe.name}><Input autoFocus required maxLength={80} aria-invalid={Boolean(fe.name) || undefined} value={name} className="h-10"
       onChange={e => { setName(e.target.value); if(!usernameEdited) setUsername(suggestUsername(e.target.value)); }} /></Field>
     <div className="grid gap-3 sm:grid-cols-2">
-      <Field label="PC username"><Input required minLength={3} maxLength={24} pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,23}" value={username}
+      <Field label="PC username" error={fe.username}><Input required aria-invalid={Boolean(fe.username) || undefined} minLength={3} maxLength={24} pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,23}" value={username}
         onChange={e => { setUsername(e.target.value.replace(/\s/g, '').toLowerCase()); setUsernameEdited(true); }}
         autoComplete="off" spellCheck={false} className="h-10 font-mono" /></Field>
-      <Field label="Password"><PasswordInput value={password} onChange={setPassword} /></Field>
+      <Field label="Password" error={fe.password}><PasswordInput value={password} onChange={setPassword} /></Field>
     </div>
     <button type="button" onClick={() => setMore(!more)} className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
       <ChevronDown className={`h-3.5 w-3.5 transition-transform ${more ? 'rotate-180' : ''}`} aria-hidden />Guardian and more (optional)</button>
     {more && <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Guardian name"><Input maxLength={120} value={guardian} onChange={e => setGuardian(e.target.value)} /></Field>
-        <Field label="Guardian phone"><Input inputMode="tel" maxLength={20} value={guardianPhone} onChange={e => setGuardianPhone(e.target.value)} /></Field>
+        <Field label="Guardian name" error={fe.guardian}><Input maxLength={120} aria-invalid={Boolean(fe.guardian) || undefined} value={guardian} onChange={e => setGuardian(e.target.value)} /></Field>
+        <Field label="Guardian phone" error={fe.guardianPhone}><Input inputMode="tel" maxLength={14} aria-invalid={Boolean(fe.guardianPhone) || undefined} value={guardianPhone} onChange={e => setGuardianPhone(sanitizePhoneInput(e.target.value))} /></Field>
       </div>
-      <Field label="Note for staff"><Input maxLength={500} value={notes} onChange={e => setNotes(e.target.value)} /></Field>
+      <Field label="Note for staff" error={fe.notes}><Input maxLength={500} value={notes} onChange={e => setNotes(e.target.value)} /></Field>
       <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={isMinor} onChange={e => setIsMinor(e.target.checked)} />Player is under 18</label>
       <label className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={mustChange} onChange={e => setMustChange(e.target.checked)} />
         <span>Ask them to set their own password at first PC sign-in<span className="block text-[11px] text-muted-foreground">Needs the kiosk update with password change.</span></span></label>
     </div>}
     {error && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p>}
-    <Button type="submit" disabled={busy || !name.trim() || username.length < 3 || password.length < 6} className="h-10 w-full">{busy ? 'Creating…' : submitLabel}</Button>
+    {hiddenError && <p className="text-xs text-red-400">Fix this first: {hiddenError}</p>}
+    <Button type="submit" disabled={busy || check.invalid} className="h-10 w-full">{busy ? 'Creating…' : submitLabel}</Button>
   </form>;
 }
 
@@ -277,11 +312,11 @@ export function ResetForm({cafeId, account, onDone}:{cafeId:string|number; accou
   }); }}>
     <DialogHeader><DialogTitle>Reset password</DialogTitle>
       <DialogDescription>{account.display_name} · <span className="font-mono">{account.username}</span>. The old password stops working and any lock is cleared.</DialogDescription></DialogHeader>
-    <Field label="New password"><PasswordInput value={password} onChange={setPassword} /></Field>
+    <Field label="New password" error={kidPasswordError(password)}><PasswordInput value={password} onChange={setPassword} /></Field>
     <label className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={mustChange} onChange={e => setMustChange(e.target.checked)} />
       <span>Ask them to set their own password at next PC sign-in<span className="block text-[11px] text-muted-foreground">Needs the kiosk update with password change.</span></span></label>
     {error && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p>}
-    <Button type="submit" disabled={busy || password.length < 6} className="h-10 w-full">{busy ? 'Resetting…' : 'Reset password'}</Button>
+    <Button type="submit" disabled={busy || Boolean(kidPasswordError(password))} className="h-10 w-full">{busy ? 'Resetting…' : 'Reset password'}</Button>
   </form>;
 }
 
@@ -293,27 +328,29 @@ export function EditForm({cafeId, account, onDone}:{cafeId:string|number; accoun
   const [notes,setNotes] = useState(account.notes ?? '');
   const [isMinor,setIsMinor] = useState(account.is_minor);
   const [active,setActive] = useState(account.status === 'active');
+  const check = kidErrors({name, guardian, guardianPhone, notes});
+  const fe = check.errors;
   const save = (extra:Record<string, unknown> = {}) => submit(async () => {
     const result = await cafeCall<{account:ManagedAccount}>(`/${cafeId}/managed-accounts/${account.user_id}`, {
-      display_name:name, guardian_name:guardian || null, guardian_phone:guardianPhone || null, notes:notes || null,
+      display_name:name.trim().replace(/\s+/g, ' '), guardian_name:guardian.trim() || null, guardian_phone:normalizeIndianMobile(guardianPhone) || null, notes:notes.trim() || null,
       is_minor:isMinor, status:active ? 'active' : 'disabled', ...extra}, 'PATCH');
     onDone(result.account);
   });
-  return <form className="space-y-4" onSubmit={e => { e.preventDefault(); void save(); }}>
+  return <form className="space-y-4" onSubmit={e => { e.preventDefault(); if(!check.invalid) void save(); }}>
     <DialogHeader><DialogTitle>Edit kid account</DialogTitle>
       <DialogDescription><span className="font-mono">{account.username}</span> · created by {account.created_by} on {when(account.created_at)}</DialogDescription></DialogHeader>
-    <Field label="Player name"><Input required maxLength={80} value={name} onChange={e => setName(e.target.value)} className="h-10" /></Field>
+    <Field label="Player name" error={fe.name}><Input required maxLength={80} aria-invalid={Boolean(fe.name) || undefined} value={name} onChange={e => setName(e.target.value)} className="h-10" /></Field>
     <div className="grid gap-3 sm:grid-cols-2">
-      <Field label="Guardian name"><Input maxLength={120} value={guardian} onChange={e => setGuardian(e.target.value)} /></Field>
-      <Field label="Guardian phone"><Input inputMode="tel" maxLength={20} value={guardianPhone} onChange={e => setGuardianPhone(e.target.value)} /></Field>
+      <Field label="Guardian name" error={fe.guardian}><Input maxLength={120} aria-invalid={Boolean(fe.guardian) || undefined} value={guardian} onChange={e => setGuardian(e.target.value)} /></Field>
+      <Field label="Guardian phone" error={fe.guardianPhone}><Input inputMode="tel" maxLength={14} aria-invalid={Boolean(fe.guardianPhone) || undefined} value={guardianPhone} onChange={e => setGuardianPhone(sanitizePhoneInput(e.target.value))} /></Field>
     </div>
-    <Field label="Note for staff"><Input maxLength={500} value={notes} onChange={e => setNotes(e.target.value)} /></Field>
+    <Field label="Note for staff" error={fe.notes}><Input maxLength={500} value={notes} onChange={e => setNotes(e.target.value)} /></Field>
     <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={isMinor} onChange={e => setIsMinor(e.target.checked)} />Player is under 18</label>
     <label className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={active} onChange={e => setActive(e.target.checked)} />
       <span>Allow PC sign-in<span className="block text-[11px] text-muted-foreground">Turn off to block sign-in. The balance is kept.</span></span></label>
     {error && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p>}
     <div className="flex gap-2">
-      <Button type="submit" disabled={busy} className="h-10 flex-1">{busy ? 'Saving…' : 'Save'}</Button>
+      <Button type="submit" disabled={busy || check.invalid} className="h-10 flex-1">{busy ? 'Saving…' : 'Save'}</Button>
       {account.locked && <Button type="button" variant="outline" className="h-10" disabled={busy} onClick={() => { void save({unlock:true}); }}><Lock className="mr-1.5 h-4 w-4" aria-hidden />Unlock</Button>}
     </div>
   </form>;

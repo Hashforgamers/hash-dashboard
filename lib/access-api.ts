@@ -7,6 +7,8 @@ export interface StaffDto {
   id: number;
   vendor_id: number;
   name: string;
+  phone?: string | null;
+  email?: string | null;
   role: Role;
   is_active: boolean;
   pin_code?: string | null;
@@ -68,7 +70,7 @@ export const accessApi = {
 
   listStaff: (vendorId: string, token: string) => accessCall<StaffDto[]>(vendorId, "/staff", token),
 
-  createStaff: (vendorId: string, token: string, payload: { name: string; role: Exclude<Role, "owner"> }) =>
+  createStaff: (vendorId: string, token: string, payload: { name: string; role: Exclude<Role, "owner">; phone?: string; email?: string }) =>
     accessCall<StaffDto>(vendorId, "/staff", token, {
       method: "POST",
       body: JSON.stringify(payload),
@@ -82,6 +84,8 @@ export const accessApi = {
       role?: Exclude<Role, "owner">;
       is_active?: boolean;
       name?: string;
+      phone?: string;
+      email?: string;
       pin?: string;
       regenerate_pin?: boolean;
     }

@@ -283,9 +283,12 @@ export function upcomingActions(b: Pick<WindowBooking, "start" | "end" | "bookin
 }
 
 /** In-session tile: extend needs a known end, end/meals need the live row. */
-export function liveActions(s: Pick<Station, "end" | "bookingId" | "liveSlot" | "amountDue">, canBook: boolean) {
-  const extend = !canBook ? no("Your role can't book sessions") : s.end === null ? no("Session end time unknown") : ok
-  const end = !s.liveSlot ? no("Live session details are still loading") : ok
+export function liveActions(s: Pick<Station, "end" | "bookingId" | "liveSlot" | "amountDue"> & { qrSessionId?: string | null }, canBook: boolean) {
+  // A session started on the PC (kid account, cafe wallet) extends from the PC
+  // and ends through the cafe session API (no booking row behind it).
+  const kiosk = !s.liveSlot && !!s.qrSessionId
+  const extend = !canBook ? no("Your role can't book sessions") : kiosk ? no("Started on the PC: extend from the PC") : s.end === null ? no("Session end time unknown") : ok
+  const end = !s.liveSlot && !kiosk ? no("Live session details are still loading") : ok
   const meals = !s.bookingId ? no("No booking linked to this session") : ok
   return { extend, end, meals, due: s.amountDue > 0 }
 }

@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { useTimeFormat } from "@/app/hooks/useTimeFormat";
 import { formatClock, type TimeFormat } from "@/lib/time-format";
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 export type ConsoleTvSession = {
   sessionId: string; status: "IDLE" | "ACTIVE" | "EXPIRING" | "EXPIRED" | "ENDED"; startedAt: string | null;
@@ -113,7 +114,7 @@ export default function ConsoleLockPanel({ vendorId, consoleId, onChanged }: { v
     run(commandType, () => axios.post(api(vendorId, `/${deviceId}/commands`), { commandType }), success);
 
   if (!available) return <p className="text-sm text-muted-foreground">Console Lock is not enabled on the server yet.</p>;
-  if (!station) return <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading station…</div>;
+  if (!station) return <SectionSkeleton variant="panel" rows={2} label="Loading station" />;
   if (station.consoleType === "PC") return <p className="text-sm text-muted-foreground">PC stations are controlled by the PC kiosk.</p>;
 
   const session = station.session;

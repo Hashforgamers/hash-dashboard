@@ -23,7 +23,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { motion } from "framer-motion"
 import {
   Plus, Trash2, Loader2, UtensilsCrossed, Coffee, CupSoda, Cookie,
-  LayoutGrid, List, IndianRupee, FolderPlus, MoreHorizontal, Package, Layers, AlertTriangle, ImageOff,
+  LayoutGrid, List, IndianRupee, FolderPlus, MoreHorizontal, Package, Layers, AlertTriangle, ImageOff, Pencil,
 } from 'lucide-react'
 import Image from "next/image"
 import { jwtDecode } from "jwt-decode"
@@ -31,12 +31,17 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { PageHeader } from "./page-header"
+import { SmartInsights } from "@/app/components/smart-insights"
 import { EmptyState, GhostIconButton, Pill, SearchField, Segmented, StatChip, formatInr } from "./catalog/catalog-ui"
 import { DASHBOARD_URL } from "@/src/config/env"
 import { useModuleCache } from "@/app/hooks/useModuleCache"
 import { useIsMobile } from "@/components/ui/use-mobile"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { readEnumParam, updateSearchParams } from "@/lib/deeplink"
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
+import { HashLoader } from "@/components/ui/hash-loader"
+import { FieldError } from "@/components/ui/field-error"
+import { amountError, intError, lengthError, nameError } from "@/lib/validation"
 
 /* ------------------------------------------------------------------ */
 /*                         TYPE DEFINITIONS                            */
@@ -246,6 +251,9 @@ export default function ManageExtraServices() {
   })
   const [activeCategoryId, setActiveCategoryId] = useState<number | null>(null)
   const [menuLoading, setMenuLoading] = useState(false)
+  /** The item being edited; null while the menu dialog is creating a new item. */
+  const [editingItem, setEditingItem] = useState<ExtraServiceMenu | null>(null)
+  const [removeImage, setRemoveImage] = useState(false)
   const [showInventoryDlg, setShowInventoryDlg] = useState(false)
   const [inventoryLoading, setInventoryLoading] = useState(false)
   const [inventoryCategoryId, setInventoryCategoryId] = useState<number | null>(null)
@@ -269,6 +277,8 @@ export default function ManageExtraServices() {
 
   const openMenuDialogForCategory = (categoryId: number) => {
     setActiveCategoryId(categoryId)
+    setEditingItem(null)
+    setRemoveImage(false)
     setMenuForm({
       name: "",
       description: "",
@@ -278,6 +288,23 @@ export default function ManageExtraServices() {
       low_stock_threshold: "0",
       imageFile: undefined,
       is_active: true,
+    })
+    setShowMenuDlg(true)
+  }
+
+  const openEditMenuDialog = (categoryId: number, item: ExtraServiceMenu) => {
+    setActiveCategoryId(categoryId)
+    setEditingItem(item)
+    setRemoveImage(false)
+    setMenuForm({
+      name: item.name,
+      description: item.description || "",
+      price: String(item.price ?? ""),
+      stock_quantity: item.stock_quantity == null ? "" : String(item.stock_quantity),
+      stock_unit: item.stock_unit || "units",
+      low_stock_threshold: String(item.low_stock_threshold ?? 0),
+      imageFile: undefined,
+      is_active: item.is_active,
     })
     setShowMenuDlg(true)
   }
@@ -303,13 +330,13 @@ export default function ManageExtraServices() {
      CRUD
   --------------------------------------------------------------- */
   const createCategory = async () => {
-    if (!categoryForm.name.trim() || !vendorId) return
+    if (categoryInvalid || !vendorId) return
     try {
       setCategoryLoading(true)
       const res = await fetch(`${API_BASE}/vendor/${vendorId}/extra-services/category`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: categoryForm.name.trim(), description: categoryForm.description.trim() }),
+        body: JSON.stringify({ name: categoryForm.name.trim().replace(/\s+/g, " "), description: categoryForm.description.trim() }),
       })
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`)
       setShowCategoryDlg(false)
@@ -336,8 +363,24 @@ export default function ManageExtraServices() {
     }
   }
 
+  // Inline checks for the category and menu item dialogs; Save stays disabled while any fails.
+  const categoryErrors = {
+    name: categoryForm.name.trim() ? nameError(categoryForm.name, { label: "Name", max: 50 }) : null,
+    description: lengthError(categoryForm.description, { label: "Description", max: 200 }),
+  }
+  const menuErrors = {
+    name: menuForm.name.trim() ? nameError(menuForm.name, { label: "Name", max: 80 }) : null,
+    description: lengthError(menuForm.description, { label: "Description", max: 500 }),
+    price: menuForm.price.trim() ? amountError(menuForm.price, { label: "Price", max: 100000 }) : null,
+    stock_quantity: intError(menuForm.stock_quantity, { label: "Stock", min: 0, max: 100000, required: false }),
+    stock_unit: lengthError(menuForm.stock_unit, { label: "Unit", max: 32 }),
+    low_stock_threshold: intError(menuForm.low_stock_threshold, { label: "Low stock alert", min: 0, max: 100000, required: false }),
+  }
+  const categoryInvalid = !categoryForm.name.trim() || Object.values(categoryErrors).some(Boolean)
+  const menuInvalid = !menuForm.name.trim() || !menuForm.price.trim() || Object.values(menuErrors).some(Boolean)
+
   const createMenuItem = async () => {
-    if (!menuForm.name.trim() || !menuForm.price.trim() || activeCategoryId == null || !vendorId) return
+    if (menuInvalid || activeCategoryId == null || !vendorId) return
     try {
       setMenuLoading(true)
       const form = new FormData()
@@ -369,6 +412,55 @@ export default function ManageExtraServices() {
       await fetchCategories(true)
     } catch (err) {
       reportError(err instanceof Error ? err.message : 'Failed to create menu item')
+    } finally {
+      setMenuLoading(false)
+    }
+  }
+
+  const updateMenuItem = async () => {
+    if (!editingItem || menuInvalid || activeCategoryId == null || !vendorId) return
+    const price = Number(menuForm.price)
+    if (!Number.isFinite(price) || price < 0) {
+      reportError("Price must be a non-negative number")
+      return
+    }
+    const stockText = menuForm.stock_quantity.trim()
+    const originalStock = editingItem.stock_quantity == null ? "" : String(editingItem.stock_quantity)
+    if (stockText !== "" && (!Number.isInteger(Number(stockText)) || Number(stockText) < 0)) {
+      reportError("Stock must be a whole number of 0 or more")
+      return
+    }
+    const threshold = Number(menuForm.low_stock_threshold || 0)
+    if (!Number.isInteger(threshold) || threshold < 0) {
+      reportError("Low stock alert must be a whole number of 0 or more")
+      return
+    }
+    try {
+      setMenuLoading(true)
+      const form = new FormData()
+      form.append("name", menuForm.name.trim())
+      form.append("price", menuForm.price.trim())
+      form.append("description", menuForm.description.trim())
+      form.append("stock_unit", menuForm.stock_unit.trim() || "units")
+      form.append("low_stock_threshold", String(threshold))
+      // Send stock only when it was changed here, so sales made while the dialog was open are not overwritten.
+      if (stockText !== "" && stockText !== originalStock) form.append("stock_quantity", stockText)
+      if (menuForm.imageFile) form.append("image", menuForm.imageFile)
+      else if (removeImage) form.append("remove_image", "true")
+      const res = await fetch(
+        `${API_BASE}/vendor/${vendorId}/extra-services/category/${activeCategoryId}/menu/${editingItem.id}`,
+        { method: "PUT", body: form }
+      )
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data?.success === false) {
+        throw new Error(data?.error || data?.message || `HTTP ${res.status}`)
+      }
+      setShowMenuDlg(false)
+      setEditingItem(null)
+      setRemoveImage(false)
+      await fetchCategories(true)
+    } catch (err) {
+      reportError(err instanceof Error ? err.message : "Failed to update menu item")
     } finally {
       setMenuLoading(false)
     }
@@ -418,6 +510,7 @@ export default function ManageExtraServices() {
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     setMenuForm(prev => ({ ...prev, imageFile: file }))
+    if (file) setRemoveImage(false)
   }
 
   const openInventoryDialog = (categoryId: number, item: ExtraServiceMenu) => {
@@ -536,9 +629,7 @@ export default function ManageExtraServices() {
   --------------------------------------------------------------- */
   if (!isClient) {
     return (
-      <div className="feature-page-content flex items-center justify-center py-12">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
+      <HashLoader label="Loading Food & Extras…" />
     )
   }
 
@@ -573,6 +664,7 @@ export default function ManageExtraServices() {
           </>
         }
       />
+      <SmartInsights page="manage-extraservice" className="mb-3" />
 
       <div className="feature-page-content feature-page-content-scroll">
         <div className="dashboard-module dashboard-typography flex w-full flex-col gap-3 pb-2">
@@ -591,18 +683,12 @@ export default function ManageExtraServices() {
           )}
 
           {!vendorId && !error && (
-            <div className="flex items-center justify-center gap-3 py-12 text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin" />
-              <p className="text-sm">Loading your cafe…</p>
-            </div>
+            <SectionSkeleton variant="cards" rows={4} label="Loading your cafe" />
           )}
 
           {vendorId && (
             loading ? (
-              <div className="flex items-center justify-center gap-3 py-12 text-muted-foreground">
-                <Loader2 className="h-5 w-5 animate-spin" />
-                <p className="text-sm">Loading menu…</p>
-              </div>
+              <SectionSkeleton variant="cards" rows={4} label="Loading menu" />
             ) : !Array.isArray(categories) || categories.length === 0 ? (
               !error && (
                 <section className="gaming-panel rounded-xl border border-dashed border-border">
@@ -689,6 +775,11 @@ export default function ManageExtraServices() {
                               <article key={item.id} className={cn("flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-muted/20 transition-colors hover:border-white/10", !item.is_active && "opacity-70")}>
                                 <div className="relative aspect-[4/3] w-full bg-muted/40">
                                   <ItemImage src={item.image} name={item.name} sizes="(max-width: 640px) 50vw, 240px" />
+                                  <GhostIconButton label={`Edit ${item.name}`}
+                                    onClick={() => openEditMenuDialog(cat.id, item)}
+                                    className="absolute right-11 top-2 h-7 w-7 bg-black/50 text-white/80 backdrop-blur hover:bg-black/70 hover:text-white">
+                                    <Pencil />
+                                  </GhostIconButton>
                                   <GhostIconButton danger label={`Delete ${item.name}`} disabled={isDeleting}
                                     onClick={() => deleteMenuItem(cat.id, item.id)}
                                     className="absolute right-2 top-2 h-7 w-7 bg-black/50 text-white/80 backdrop-blur hover:bg-red-500/80 hover:text-white">
@@ -727,7 +818,7 @@ export default function ManageExtraServices() {
                                 <th className="w-[110px] px-4 py-2.5 text-right text-xs font-medium text-muted-foreground">Price</th>
                                 <th className="w-[200px] px-4 py-2.5 text-xs font-medium text-muted-foreground">Inventory</th>
                                 <th className="w-[120px] px-4 py-2.5 text-xs font-medium text-muted-foreground">Status</th>
-                                <th className="w-[56px] px-4 py-2.5"><span className="sr-only">Actions</span></th>
+                                <th className="w-[96px] px-4 py-2.5"><span className="sr-only">Actions</span></th>
                               </tr>
                             </thead>
                             <tbody>
@@ -750,7 +841,10 @@ export default function ManageExtraServices() {
                                     <td className="px-4 py-2.5 text-right text-sm font-semibold tabular-nums text-foreground">{formatInr(item.price)}</td>
                                     <td className="px-4 py-2.5"><StockControl item={item} onAdjust={() => openInventoryDialog(cat.id, item)} /></td>
                                     <td className="px-4 py-2.5"><StatusToggle item={item} busy={togglingItemId === item.id} onToggle={() => toggleMenuItemStatus(cat.id, item)} /></td>
-                                    <td className="px-4 py-2.5 text-right">
+                                    <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                                      <GhostIconButton label={`Edit ${item.name}`} onClick={() => openEditMenuDialog(cat.id, item)}>
+                                        <Pencil />
+                                      </GhostIconButton>
                                       <GhostIconButton danger label={`Delete ${item.name}`} disabled={isDeleting} onClick={() => deleteMenuItem(cat.id, item.id)}>
                                         {isDeleting ? <Loader2 className="animate-spin" /> : <Trash2 />}
                                       </GhostIconButton>
@@ -793,9 +887,12 @@ export default function ManageExtraServices() {
                 value={categoryForm.name}
                 onChange={e => setCategoryForm({ ...categoryForm, name: e.target.value })}
                 placeholder="e.g. Food, Drinks, Snacks"
+                maxLength={50}
                 disabled={categoryLoading}
+                aria-invalid={Boolean(categoryErrors.name) || undefined}
                 className="ui-input-surface focus-visible:ring-primary/60"
               />
+              <FieldError message={categoryErrors.name} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-foreground">Description</label>
@@ -803,9 +900,11 @@ export default function ManageExtraServices() {
                 value={categoryForm.description}
                 onChange={e => setCategoryForm({ ...categoryForm, description: e.target.value })}
                 placeholder="Optional description"
+                maxLength={200}
                 disabled={categoryLoading}
                 className="ui-input-surface focus-visible:ring-primary/60"
               />
+              <FieldError message={categoryErrors.description} />
             </div>
           </div>
           <DialogFooter className="gap-2">
@@ -814,7 +913,7 @@ export default function ManageExtraServices() {
             </button>
             <button
               onClick={createCategory}
-              disabled={categoryLoading || !categoryForm.name.trim()}
+              disabled={categoryLoading || categoryInvalid}
               className={`${primaryButtonClass} flex-1`}
             >
               {categoryLoading ? <><Loader2 className="icon-md animate-spin" /> Creating…</> : 'Create category'}
@@ -824,18 +923,18 @@ export default function ManageExtraServices() {
       </Dialog>
 
       {/* ✅ Menu Item Dialog */}
-      <Dialog open={showMenuDlg} onOpenChange={setShowMenuDlg}>
+      <Dialog open={showMenuDlg} onOpenChange={open => { setShowMenuDlg(open); if (!open) { setEditingItem(null); setRemoveImage(false) } }}>
         <DialogContent className="ui-dialog-surface w-[95vw] rounded-lg shadow-xl sm:max-w-[500px]">
           {actionError && <p role="alert" className="text-sm text-red-300">{actionError}</p>}
           <DialogHeader>
             <DialogTitle className="ui-dialog-title flex items-center gap-2 font-semibold">
               <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-muted/60">
-                <UtensilsCrossed className="h-4 w-4 text-muted-foreground" />
+                {editingItem ? <Pencil className="h-4 w-4 text-muted-foreground" /> : <UtensilsCrossed className="h-4 w-4 text-muted-foreground" />}
               </span>
-              New menu item
+              {editingItem ? "Edit menu item" : "New menu item"}
             </DialogTitle>
             <DialogDescription className="ui-dialog-subtle text-sm">
-              Add a new item to your category.
+              {editingItem ? "Change the name, price, description, stock settings or image." : "Add a new item to your category."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2 max-h-[60vh] overflow-y-auto pr-1">
@@ -845,9 +944,12 @@ export default function ManageExtraServices() {
                 value={menuForm.name}
                 onChange={e => setMenuForm({ ...menuForm, name: e.target.value })}
                 placeholder="e.g. Burger, Coffee"
+                maxLength={80}
                 disabled={menuLoading}
+                aria-invalid={Boolean(menuErrors.name) || undefined}
                 className="ui-input-surface focus-visible:ring-primary/60"
               />
+              <FieldError message={menuErrors.name} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-foreground">Description</label>
@@ -857,8 +959,10 @@ export default function ManageExtraServices() {
                 placeholder="Optional description"
                 disabled={menuLoading}
                 rows={3}
+                maxLength={500}
                 className="ui-input-surface resize-none focus-visible:ring-primary/60"
               />
+              <FieldError message={menuErrors.description} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-foreground">Price (₹) *</label>
@@ -870,15 +974,18 @@ export default function ManageExtraServices() {
                   onChange={e => setMenuForm({ ...menuForm, price: e.target.value })}
                   placeholder="0"
                   min="0"
+                  max="100000"
                   step="0.01"
                   disabled={menuLoading}
+                  aria-invalid={Boolean(menuErrors.price) || undefined}
                   className="ui-input-surface pl-9 focus-visible:ring-primary/60"
                 />
               </div>
+              <FieldError message={menuErrors.price} />
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">Opening Stock</label>
+                <label className="text-xs font-medium text-foreground">{editingItem ? "Stock on hand" : "Opening Stock"}</label>
                 <Input
                   type="number"
                   value={menuForm.stock_quantity}
@@ -887,8 +994,10 @@ export default function ManageExtraServices() {
                   min="0"
                   step="1"
                   disabled={menuLoading}
+                  aria-invalid={Boolean(menuErrors.stock_quantity) || undefined}
                   className="ui-input-surface focus-visible:ring-primary/60"
                 />
+                <FieldError message={menuErrors.stock_quantity} />
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-foreground">Unit</label>
@@ -911,12 +1020,29 @@ export default function ManageExtraServices() {
                   min="0"
                   step="1"
                   disabled={menuLoading}
+                  aria-invalid={Boolean(menuErrors.low_stock_threshold) || undefined}
                   className="ui-input-surface focus-visible:ring-primary/60"
                 />
+                <FieldError message={menuErrors.low_stock_threshold} />
               </div>
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground">Image (optional)</label>
+              <label className="text-xs font-medium text-foreground">{editingItem?.image ? "Replace image (optional)" : "Image (optional)"}</label>
+              {editingItem?.image && !menuForm.imageFile && (
+                <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 p-2">
+                  <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-md bg-muted/40">
+                    {removeImage
+                      ? <div className="grid h-full w-full place-items-center text-muted-foreground"><ImageOff className="h-4 w-4" /></div>
+                      : <Image src={editingItem.image} alt={editingItem.name} fill sizes="48px" className="object-cover" />}
+                  </div>
+                  <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+                    {removeImage ? "The image will be removed when you save." : "Current image"}
+                  </p>
+                  <Button type="button" variant="ghost" className="h-8 px-2 text-xs" disabled={menuLoading} onClick={() => setRemoveImage(v => !v)}>
+                    {removeImage ? "Keep image" : "Remove image"}
+                  </Button>
+                </div>
+              )}
               <Input
                 type="file"
                 accept="image/*"
@@ -936,11 +1062,13 @@ export default function ManageExtraServices() {
               Cancel
             </button>
             <button
-              onClick={createMenuItem}
-              disabled={menuLoading || !menuForm.name.trim() || !menuForm.price.trim()}
+              onClick={editingItem ? updateMenuItem : createMenuItem}
+              disabled={menuLoading || menuInvalid}
               className={`${primaryButtonClass} flex-1`}
             >
-              {menuLoading ? <><Loader2 className="icon-md animate-spin" /> Creating…</> : 'Create item'}
+              {menuLoading
+                ? <><Loader2 className="icon-md animate-spin" /> {editingItem ? "Saving…" : "Creating…"}</>
+                : (editingItem ? "Save changes" : "Create item")}
             </button>
           </DialogFooter>
         </DialogContent>

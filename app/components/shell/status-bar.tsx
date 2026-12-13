@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { InlineSkeleton } from "@/components/ui/section-skeleton"
 
 export interface PlatformCount {
   type: string
@@ -21,7 +22,7 @@ export function StatusBar({ platforms, loading }: { platforms: PlatformCount[]; 
     <footer className="shell-statusbar" aria-label="Station status">
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <span className="shell-statusbar-label">Stations</span>
-        {loading && platforms.length === 0 && <span role="status" className="px-1.5">Loading consoles…</span>}
+        {loading && platforms.length === 0 && <InlineSkeleton className="mx-1.5 w-32" label="Loading consoles" />}
         {platforms.map((platform) => {
           const PlatformIcon = platform.icon
           const free = Math.max(0, platform.total - platform.used)

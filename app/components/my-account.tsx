@@ -51,27 +51,47 @@ import { CafeKeyboardShortcuts } from "@/app/components/cafe-keyboard-shortcuts"
 import { CafeLocationEditor } from "@/app/components/cafe-location-editor";
 import { FlexBookingSettings } from "@/app/components/flex-booking-settings";
 import { UnusedTimeSettings } from "@/app/components/unused-time-settings";
+import { CafeBookingLink } from "@/app/components/cafe-booking-link";
+import { lengthError, nameError, phoneError, urlError } from "@/lib/validation";
 
+/** Checks for the editable business details on Settings. */
+const businessFieldError = (key: string, value: string) => {
+  if (key === "displayName") return nameError(value, { label: "Display name", required: false, max: 120 });
+  if (key === "phone") return phoneError(value, { required: false, landline: true });
+  if (key === "website") return urlError(value);
+  if (key === "address") return lengthError(value, { label: "Address", min: 10, max: 300, required: true });
+  return null;
+};
+
+// Grouped the way a cafe owner thinks about them. Labels double as ?section= slugs,
+// so keep them stable; PC Kiosk moved to its own page in the main nav.
 const ACCOUNT_NAV_GROUPS = [
-  { title: "Cafe", items: [
-    { icon: ImageIcon, label: "Cafe Gallery" },
+  { title: "Café profile", items: [
     { icon: Building2, label: "Business Details" },
+    { icon: ImageIcon, label: "Cafe Gallery" },
     { icon: Clock, label: "Operating Hours" },
-    { icon: Clock, label: "Session Timing" },
     { icon: FileCheck, label: "Verified Documents" },
+    { icon: QrCode, label: "Booking Link & QR" },
+  ] },
+  { title: "Bookings & sessions", items: [
+    { icon: Clock, label: "Session Timing" },
+    { icon: QrCode, label: "Self QR & Wallet" },
   ] },
   { title: "Payments", items: [
     { icon: Settings, label: "Payment Methods" },
-    { icon: QrCode, label: "Self QR & Wallet" },
     { icon: DollarSign, label: "GST Setup" },
     { icon: CreditCard, label: "Bank Details" },
+  ] },
+  { title: "Payouts & billing", items: [
     { icon: Wallet, label: "Payout History" },
     { icon: Receipt, label: "Settlement Report" },
     { icon: Calendar, label: "Subscription Details" },
   ] },
-  { title: "Team & alerts", items: [
+  { title: "Team & security", items: [
     { icon: Shield, label: "Owner Security" },
     { icon: Activity, label: "Staff Activity" },
+  ] },
+  { title: "Preferences & help", items: [
     { icon: BellRing, label: "Notification Preferences" },
     { icon: Keyboard, label: "Keyboard Shortcuts" },
     { icon: Clock, label: "Time Format" },
@@ -93,12 +113,13 @@ export function MyAccount() {
   const { activeStaff, can } = useAccess();
   const isOwnerSession = (activeStaff?.role || "owner") === "owner";
   const [cafeImages, setCafeImages] = useState<string[]>([]);
-  const [page, setPage] = useState<string | null>("Cafe Gallery");
+  const [page, setPage] = useState<string | null>("Business Details");
   const [notificationTab, setNotificationTab] = useState("whatsapp");
   const linkedSectionRef = useRef<string | null>(null);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const linked = params.get("section");
+    if (linked === "pc-kiosk") { window.location.replace("/pc-kiosk?tab=settings"); return; }
     const match = linked ? ACCOUNT_SECTIONS.find(label => sectionSlug(label) === linked) : null;
     if (match) linkedSectionRef.current = match;
     else if (window.location.hash === "#subscription") linkedSectionRef.current = "Subscription Details";
@@ -1830,7 +1851,8 @@ const ToggleSwitch = ({
                       (item.label !== "Owner Security" || activeStaff?.role === "owner") &&
                       (item.label !== "Staff Activity" || can("transactions.view")) &&
                       (item.label !== "Self QR & Wallet" || can("account.manage")) &&
-                      (item.label !== "Session Timing" || can("booking.manage") || can("account.manage")));
+                      (item.label !== "Session Timing" || can("booking.manage") || can("account.manage")) &&
+                      (item.label !== "Booking Link & QR" || can("booking.manage") || can("account.manage")));
                     if (!items.length) return null;
                     return (
                       <div key={group.title} className="space-y-1">
@@ -1871,6 +1893,7 @@ const ToggleSwitch = ({
 
 {page === "Keyboard Shortcuts" && <CafeKeyboardShortcuts />}
 {page === "Time Format" && <TimeFormatSettings />}
+{page === "Booking Link & QR" && <CafeBookingLink />}
 {page === "Session Timing" && <><FlexBookingSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /><UnusedTimeSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /></>}
 
  {page === "Cafe Gallery" && (
@@ -2038,16 +2061,22 @@ const ToggleSwitch = ({
                       onChange={(e) => handleBusinessFieldChange(field.key, e.target.value)}
                       className="bg-input border-input text-foreground resize-none"
                       rows={3}
+                      maxLength={300}
+                      aria-invalid={Boolean(businessFieldError(field.key, businessFormData[field.key] || '')) || undefined}
                     />
                   ) : (
                     <Input
                       type={field.type}
-                      maxLength={field.key === "displayName" ? 120 : undefined}
+                      maxLength={field.key === "displayName" ? 120 : field.key === "phone" ? 16 : 200}
                       aria-label={field.label}
+                      aria-invalid={Boolean(businessFieldError(field.key, businessFormData[field.key] || '')) || undefined}
                       value={businessFormData[field.key] || ''}
                       onChange={(e) => handleBusinessFieldChange(field.key, e.target.value)}
                       className="bg-input border-input text-foreground"
                     />
+                  )}
+                  {businessFieldError(field.key, businessFormData[field.key] || '') && (
+                    <p role="alert" className="text-xs font-medium text-red-400">{businessFieldError(field.key, businessFormData[field.key] || '')}</p>
                   )}
                 </div>
               ) : (
@@ -2066,7 +2095,7 @@ const ToggleSwitch = ({
                     type="button"
                     size="sm"
                     onClick={() => handleSaveBusinessField(field.key)}
-                    disabled={savingBusinessField === field.key}>
+                    disabled={savingBusinessField === field.key || Boolean(businessFieldError(field.key, businessFormData[field.key] || ''))}>
                     {savingBusinessField === field.key ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
@@ -2287,9 +2316,7 @@ const ToggleSwitch = ({
       )}
 
       {loadingGst ? (
-        <div className="flex items-center justify-center py-8">
-          <Loader2 className="h-6 w-6 animate-spin text-primary" />
-        </div>
+        <SectionSkeleton variant="panel" rows={3} label="Loading GST details" />
       ) : (
         <>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -2607,10 +2634,7 @@ const ToggleSwitch = ({
       </CardHeader>
       <CardContent className="content-card-padding">
         {loadingBank ? (
-          <div className="flex items-center justify-center py-8">
-            <Loader2 className="icon-xl animate-spin text-primary" />
-            <span className="body-text-muted ml-2">Loading payment details…</span>
-          </div>
+          <SectionSkeleton variant="panel" rows={3} label="Loading payment details" />
         ) : editingBank ? (
           // EDIT FORM
           <div className="space-y-4">
@@ -2827,10 +2851,7 @@ const ToggleSwitch = ({
       </CardHeader>
       <CardContent className="content-card-padding">
         {loadingBankHistory ? (
-          <div className="flex items-center justify-center py-8">
-            <Loader2 className="icon-xl animate-spin text-primary" />
-            <span className="body-text-muted ml-2">Loading history…</span>
-          </div>
+          <SectionSkeleton variant="list" rows={3} label="Loading history" />
         ) : bankDetailsHistory.length ? (
           <div className="dashboard-table-shell">
             <div className="dashboard-table-wrap">
@@ -2940,10 +2961,9 @@ const ToggleSwitch = ({
 
         {/* Loading State */}
         {loadingPaymentMethods ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="flex flex-col items-center gap-3">
-              <Loader2 className="icon-xl animate-spin text-primary" />
-              <span className="body-text-small">Loading payment methods…</span>
+          <div>
+            <div>
+              <SectionSkeleton variant="list" rows={3} label="Loading payment methods" />
             </div>
           </div>
         ) : (
@@ -3184,10 +3204,7 @@ const ToggleSwitch = ({
     </CardHeader>
     <CardContent className="content-card-padding">
       {loadingPayouts ? (
-        <div className="flex items-center justify-center py-8">
-          <Loader2 className="icon-xl animate-spin text-primary" />
-          <span className="body-text-muted ml-2">Loading payout history…</span>
-        </div>
+        <SectionSkeleton variant="list" rows={3} label="Loading payout history" />
       ) : Array.isArray(payouts) && payouts.length > 0 ? (
         <div className="space-y-4">
           <div className="dashboard-table-shell">
@@ -3315,9 +3332,7 @@ const ToggleSwitch = ({
     </CardHeader>
     <CardContent className="space-y-4">
       {loadingNotificationPrefs ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading notification settings…
-        </div>
+        <SectionSkeleton variant="lines" rows={4} label="Loading notification settings" />
       ) : (
         <>
           {[
@@ -3356,9 +3371,7 @@ const ToggleSwitch = ({
               </p>
             </div>
             {loadingPayAtCafeAutomation ? (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" /> Loading auto settings…
-              </div>
+              <SectionSkeleton variant="lines" rows={3} label="Loading auto settings" />
             ) : (
               <>
                 <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">

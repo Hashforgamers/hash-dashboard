@@ -12,6 +12,8 @@ export interface StaffProfile {
   id: string;
   cafeId: string;
   name: string;
+  phone?: string | null;
+  email?: string | null;
   role: StaffRole;
   isActive: boolean;
   pinCode?: string | null;
@@ -29,6 +31,8 @@ interface ActiveStaff {
 interface CreateStaffInput {
   name: string;
   role: StaffRole;
+  phone?: string;
+  email?: string;
 }
 
 interface CreateStaffResult {
@@ -52,6 +56,7 @@ interface AccessContextValue {
   setRolePermission: (role: StaffRole, permission: Permission, enabled: boolean) => Promise<void>;
   resetRolePermissions: () => Promise<void>;
   updateStaffPin: (staffId: string, pin: string) => Promise<{ ok: boolean; message: string; pin?: string }>;
+  updateStaffContact: (staffId: string, contact: { phone: string; email: string }) => Promise<{ ok: boolean; message: string }>;
   toggleStaffActive: (staffId: string) => Promise<void>;
   removeStaff: (staffId: string) => Promise<void>;
   clearAccessSession: () => void;
@@ -265,6 +270,8 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
             id: String(s.id),
             cafeId,
             name: s.name,
+            phone: s.phone ?? null,
+            email: s.email ?? null,
             role: toRole(s.role) as StaffRole,
             isActive: s.is_active,
             pinCode: s.pin_code ?? null,
@@ -357,6 +364,11 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
     if (!input.name.trim()) {
       return { ok: false, message: "Name is required" };
     }
+    const phone = (input.phone || "").trim();
+    const email = (input.email || "").trim();
+    if (!phone && !email) {
+      return { ok: false, message: "Add a phone number or email for this employee" };
+    }
 
     const token = await ensureRbacToken(selectedCafeId);
     if (!token) {
@@ -368,6 +380,8 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
       const created = await accessApi.createStaff(selectedCafeId, token, {
         name: input.name.trim(),
         role: toRole(input.role) as "manager" | "staff",
+        ...(phone ? { phone } : {}),
+        ...(email ? { email } : {}),
       });
 
       setStaffProfiles((prev) => [
@@ -376,6 +390,8 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
           id: String(created.id),
           cafeId: selectedCafeId,
           name: created.name,
+          phone: created.phone ?? null,
+          email: created.email ?? null,
           role: toRole(created.role) as StaffRole,
           isActive: created.is_active,
           pinCode: created.pin_code ?? created.generated_pin ?? null,
@@ -579,6 +595,33 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const updateStaffContact = async (staffId: string, contact: { phone: string; email: string }) => {
+    if (!selectedCafeId) {
+      return { ok: false, message: "No cafe selected" };
+    }
+    const phone = contact.phone.trim();
+    const email = contact.email.trim();
+    if (!phone && !email) {
+      return { ok: false, message: "Add a phone number or email for this employee" };
+    }
+    const token = await ensureRbacToken(selectedCafeId);
+    if (!token) {
+      return { ok: false, message: "RBAC session missing. Re-unlock cafe with PIN." };
+    }
+
+    try {
+      const updated = await accessApi.updateStaff(selectedCafeId, token, staffId, { phone, email });
+      setStaffProfiles((prev) =>
+        prev.map((s) =>
+          s.id === staffId ? { ...s, phone: updated.phone ?? null, email: updated.email ?? null } : s
+        )
+      );
+      return { ok: true, message: "Contact updated" };
+    } catch (e: any) {
+      return { ok: false, message: e?.message || "Failed to update contact" };
+    }
+  };
+
   const toggleStaffActive = async (staffId: string) => {
     if (!selectedCafeId) {
       throw new Error("No cafe selected");
@@ -645,6 +688,7 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
         setRolePermission,
         resetRolePermissions,
         updateStaffPin,
+        updateStaffContact,
         toggleStaffActive,
         removeStaff,
         clearAccessSession,

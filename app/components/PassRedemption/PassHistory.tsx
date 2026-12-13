@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { History, Clock, Calendar, User, AlertCircle } from 'lucide-react';
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 interface RedemptionLog {
   id: number;
@@ -35,7 +36,7 @@ const PassHistory: React.FC<{ userPassId: number }> = ({ userPassId }) => {
   };
 
   if (loading) {
-    return <div className="text-center py-8">Loading history…</div>;
+    return <SectionSkeleton variant="list" rows={4} label="Loading history" />;
   }
 
   return (

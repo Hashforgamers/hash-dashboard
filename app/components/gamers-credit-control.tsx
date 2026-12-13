@@ -12,6 +12,8 @@ import { creditAuthHeaders } from "@/lib/credit-auth";
 import { useAccess } from "@/app/context/AccessContext";
 import { BOOKING_URL } from "@/src/config/env";
 import { useModuleCache } from "@/app/hooks/useModuleCache";
+import { KidSessionDues } from "@/app/components/kid-session-dues";
+import { amountError, collectErrors, emailError, intError, lengthError, nameError, normalizeIndianMobile, phoneError, pincodeError, sanitizePhoneInput } from "@/lib/validation";
 
 /** Gamer Credit: one list, one search. Tap a gamer to see what they owe, collect a payment in two taps,
  * or change their limit. Every API call and payload is the same as before. */
@@ -30,6 +32,9 @@ interface MonthlyCreditAccount {
   credit_limit: number;
   outstanding_amount: number;
   amount_due?: number;
+  /** Part of the balance owed for kid PC sessions; collected per session (below). */
+  kid_session_due?: number;
+  over_limit?: boolean;
   billing_cycle_day: number;
   grace_days: number;
   is_active: boolean;
@@ -123,9 +128,18 @@ function UsageBar({ account }: { account: MonthlyCreditAccount }) {
   return <span className="block h-1 w-full overflow-hidden rounded-full bg-muted"><span className={`block h-full rounded-full ${color}`} style={{ width: `${pct}%` }} /></span>;
 }
 
-function Field({ label, hint, children }: { label: string; hint?: React.ReactNode; children: React.ReactNode }) {
-  return <label className="block space-y-1.5 text-xs font-medium">{label}{children}
-    {hint && <span className="block text-[11px] font-normal text-muted-foreground">{hint}</span>}</label>;
+function Field({ label, hint, error, children }: { label: string; hint?: React.ReactNode; error?: string | null; children: React.ReactNode }) {
+  return <label className="block space-y-1.5 text-xs font-medium" data-invalid={error ? "true" : undefined}>{label}{children}
+    {error
+      ? <span role="alert" className="block text-[11px] font-medium text-red-400">{error}</span>
+      : hint && <span className="block text-[11px] font-normal text-muted-foreground">{hint}</span>}</label>;
+}
+
+/** A balance correction: + or - up to ₹1,00,000, two decimals, not zero. */
+function adjustAmountError(value: string) {
+  const raw = value.trim().replace(/^\+/, "");
+  if (raw.startsWith("-")) return amountError(raw.slice(1), { label: "Amount", allowZero: false });
+  return amountError(raw, { label: "Amount", allowZero: false });
 }
 
 function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: readonly T[]; onChange: (v: T) => void; label: string }) {
@@ -263,7 +277,10 @@ export default function GamersCreditControl() {
   const openAccount = accounts.find((a) => a.user_id === openUserId) || null;
   const editingAccount = accounts.find((a) => a.user_id === Number(form.user_id)) || null;
 
-  const suggestedCollect = (a: MonthlyCreditAccount) => Number(a.amount_due || 0) > 0 ? Number(a.amount_due) : Number(a.outstanding_amount || 0);
+  // Kid PC-session dues are collected on their session lines, not in this box.
+  const suggestedCollect = (a: MonthlyCreditAccount) => Math.max(0, Math.min(
+    Number(a.amount_due || 0) > 0 ? Number(a.amount_due) : Number(a.outstanding_amount || 0),
+    Number(a.outstanding_amount || 0) - Number(a.kid_session_due || 0)));
 
   const openSheet = (a: MonthlyCreditAccount) => {
     setSheetError(null); setStatementRows([]); setShowAdjust(false); setAdjustAmount(""); setAdjustReason("");
@@ -280,6 +297,8 @@ export default function GamersCreditControl() {
     const amount = Number(settleAmount);
     if (!(amount > 0)) { setSheetError("Enter the amount received."); return; }
     if (amount > Number(account.outstanding_amount || 0) + 0.001) { setSheetError(`Amount is more than what ${accountName(account)} owes (${money(account.outstanding_amount)}).`); return; }
+    const kidDue = Number(account.kid_session_due || 0);
+    if (kidDue > 0 && amount > Number(account.outstanding_amount || 0) - kidDue + 0.001) { setSheetError(`${money(kidDue)} of this balance is for kid PC sessions. Collect those from the session lines above so the PC tab clears too.`); return; }
     if (!await confirmDialog(`Record ${money(amount)} received by ${settleMode} from ${accountName(account)}?`)) return;
 
     setIsSettling(true);
@@ -385,6 +404,7 @@ export default function GamersCreditControl() {
 
   const saveAccount = async () => {
     if (!vendorId) return;
+    if (formCheck.hasErrors) { setEditorError(formCheck.firstError); return; }
     const limit = Number(form.credit_limit);
     if (!form.credit_limit || !Number.isFinite(limit) || limit < 0) { setEditorError("Enter a credit limit."); return; }
     if (limit < Number(editingAccount?.outstanding_amount || 0)) { setEditorError(`Limit can't be below what they owe now (${money(editingAccount!.outstanding_amount)}).`); return; }
@@ -409,9 +429,9 @@ export default function GamersCreditControl() {
           headers: creditAuthHeaders(),
           body: JSON.stringify({
             name: form.customer_name.trim(),
-            phone: form.phone_number.trim() || form.whatsapp_number.trim() || null,
-            email: form.email.trim() || null,
-            whatsapp_number: form.whatsapp_number.trim() || null,
+            phone: normalizeIndianMobile(form.phone_number) || normalizeIndianMobile(form.whatsapp_number) || null,
+            email: form.email.trim().toLowerCase() || null,
+            whatsapp_number: normalizeIndianMobile(form.whatsapp_number) || null,
             address: [form.address_line1, form.address_line2, form.city, form.state, form.pincode]
               .filter(Boolean)
               .join(", "),
@@ -437,9 +457,9 @@ export default function GamersCreditControl() {
         body: JSON.stringify({
           user_id: targetUserId,
           customer_name: form.customer_name || null,
-          whatsapp_number: form.whatsapp_number || null,
-          phone_number: form.phone_number || null,
-          email: form.email || null,
+          whatsapp_number: normalizeIndianMobile(form.whatsapp_number) || null,
+          phone_number: normalizeIndianMobile(form.phone_number) || null,
+          email: form.email.trim().toLowerCase() || null,
           ...(can("staff.manage") ? { address_line1: form.address_line1 || null,
           address_line2: form.address_line2 || null,
           city: form.city || null,
@@ -504,6 +524,21 @@ export default function GamersCreditControl() {
   const collectValue = Number(settleAmount || 0);
   const chosenGamer = Boolean(form.user_id) || isCreatingUser;
   const limitChanged = editingAccount && Number(form.credit_limit) !== Number(editingAccount.credit_limit);
+  // Shown as soon as a field has something wrong in it; Save stays disabled until all are clear.
+  const formCheck = collectErrors({
+    customer_name: isCreatingUser || form.customer_name.trim() ? (form.customer_name.trim() ? nameError(form.customer_name, { label: "Player name", max: 80 }) : null) : null,
+    phone_number: phoneError(form.phone_number, { required: false }),
+    whatsapp_number: phoneError(form.whatsapp_number, { required: false }),
+    email: emailError(form.email, { required: false }),
+    credit_limit: form.credit_limit === "" ? null : amountError(form.credit_limit, { label: "Credit limit", max: 1000000 }),
+    billing_cycle_day: intError(form.billing_cycle_day, { label: "Billing day", min: 1, max: 28, required: false }),
+    grace_days: intError(form.grace_days, { label: "Grace days", min: 0, max: 90, required: false }),
+    notes: lengthError(form.notes, { label: "Note", max: 255 }),
+    id_proof_number: form.id_proof_number.trim() && !/^[A-Za-z0-9 -]{4,30}$/.test(form.id_proof_number.trim()) ? "ID number must be 4-30 letters or digits" : null,
+    pincode: pincodeError(form.pincode),
+    contact: isCreatingUser && form.customer_name.trim() && !form.phone_number.trim() && !form.email.trim() && !form.whatsapp_number.trim() ? "Add a mobile number or email" : null,
+  });
+  const fe = formCheck.errors;
 
   return <div className="flex min-h-0 flex-col gap-4 overflow-y-auto p-1">
     {/* ---------- summary + primary action */}
@@ -566,6 +601,7 @@ export default function GamersCreditControl() {
                   <span className="truncate text-sm font-medium">{accountName(a)}</span>
                   {!a.is_active && <Pill tone="muted">Paused</Pill>}
                   {due > 0 && <Pill tone="amber">Due {money(due)}</Pill>}
+                  {Number(a.kid_session_due || 0) > 0 && <Pill tone="amber">Kid PC sessions {money(Number(a.kid_session_due))}</Pill>}
                   {a.is_active && a.credit_limit > 0 && left === 0 && <Pill tone="red">Limit reached</Pill>}
                   {a.is_active && a.credit_limit > 0 && left > 0 && needsAttention(a) && <Pill tone="amber">Low credit</Pill>}
                 </span>
@@ -634,8 +670,13 @@ export default function GamersCreditControl() {
           <div className="space-y-5 px-5 py-4">
             {sheetError && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{sheetError}</p>}
 
+            {/* kid PC sessions: collected per session so the floor, kid account and this book clear together */}
+            {Number(openAccount.kid_session_due || 0) > 0 && vendorId &&
+              <KidSessionDues cafeId={vendorId} path={`/${vendorId}/kid-session-dues?user_id=${openAccount.user_id}`} canCollect={can("wallet.topup")}
+                onChanged={() => { void fetchUsersAndAccounts(true); void fetchStatement(openAccount.user_id); }} />}
+
             {/* collect */}
-            {Number(openAccount.outstanding_amount || 0) > 0
+            {Number(openAccount.outstanding_amount || 0) - Number(openAccount.kid_session_due || 0) > 0.001
               ? <section className="space-y-3 rounded-xl border bg-muted/10 p-4">
                 <p className="text-sm font-semibold">Collect payment</p>
                 <div className="relative">
@@ -654,6 +695,7 @@ export default function GamersCreditControl() {
                   {isSettling ? "Recording…" : collectValue > 0 ? `Collect ${money(collectValue)} by ${settleMode}` : "Enter amount"}
                 </Button>
               </section>
+              : Number(openAccount.kid_session_due || 0) > 0 ? null
               : <p className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.07] px-4 py-3 text-sm text-emerald-300"><Check className="h-4 w-4" aria-hidden />Nothing owed. {money(available(openAccount))} credit available.</p>}
 
             {/* adjust */}
@@ -662,11 +704,11 @@ export default function GamersCreditControl() {
                 <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />Correct the balance<ChevronDown className={`h-3.5 w-3.5 transition-transform ${showAdjust ? "rotate-180" : ""}`} aria-hidden /></button>
               {showAdjust && <div className="mt-3 space-y-3 rounded-lg border bg-muted/20 p-3">
                 <div className="grid grid-cols-[110px_1fr] gap-2">
-                  <Field label="Amount (₹)"><Input type="number" step="0.01" placeholder="+50 or -50" value={adjustAmount} onChange={(e) => setAdjustAmount(e.target.value)} className="h-9" /></Field>
+                  <Field label="Amount (₹)" error={adjustAmount ? adjustAmountError(adjustAmount) : null}><Input type="number" step="0.01" placeholder="+50 or -50" aria-invalid={Boolean(adjustAmount && adjustAmountError(adjustAmount)) || undefined} value={adjustAmount} onChange={(e) => setAdjustAmount(e.target.value)} className="h-9" /></Field>
                   <Field label="Reason"><Input maxLength={200} placeholder="e.g. Wrong charge on 28 Nov" value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} className="h-9" /></Field>
                 </div>
                 <p className="text-[11px] text-muted-foreground">Plus adds to what they owe, minus reduces it. This is not a payment.</p>
-                <Button size="sm" variant="outline" disabled={isAdjusting || !adjustAmount || adjustReason.trim().length < 5} onClick={() => adjustBalance(openAccount)}>{isAdjusting ? "Saving…" : "Save correction"}</Button>
+                <Button size="sm" variant="outline" disabled={isAdjusting || !adjustAmount || Boolean(adjustAmountError(adjustAmount)) || adjustReason.trim().length < 5} onClick={() => adjustBalance(openAccount)}>{isAdjusting ? "Saving…" : "Save correction"}</Button>
               </div>}
             </div>
 
@@ -727,10 +769,10 @@ export default function GamersCreditControl() {
               ? <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
                 <div className="flex items-center justify-between"><p className="text-xs font-semibold">New gamer</p>
                   <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => { setIsCreatingUser(false); setForm(EMPTY_FORM); }}>Change</button></div>
-                <Field label="Player name"><Input autoFocus required maxLength={80} value={form.customer_name} onChange={(e) => setForm((p) => ({ ...p, customer_name: e.target.value }))} className="h-10" /></Field>
+                <Field label="Player name" error={fe.customer_name}><Input autoFocus required maxLength={80} aria-invalid={Boolean(fe.customer_name) || undefined} value={form.customer_name} onChange={(e) => setForm((p) => ({ ...p, customer_name: e.target.value }))} className="h-10" /></Field>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Mobile number"><Input inputMode="tel" maxLength={20} value={form.phone_number} onChange={(e) => setForm((p) => ({ ...p, phone_number: e.target.value }))} className="h-10" /></Field>
-                  <Field label="Email (optional)"><Input type="email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} className="h-10" /></Field>
+                  <Field label="Mobile number" error={fe.phone_number || fe.contact}><Input inputMode="tel" maxLength={14} aria-invalid={Boolean(fe.phone_number) || undefined} value={form.phone_number} onChange={(e) => setForm((p) => ({ ...p, phone_number: sanitizePhoneInput(e.target.value) }))} className="h-10" /></Field>
+                  <Field label="Email (optional)" error={fe.email}><Input type="email" maxLength={254} aria-invalid={Boolean(fe.email) || undefined} value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} className="h-10" /></Field>
                 </div>
               </div>
               : <div className="flex items-center gap-3 rounded-lg border bg-muted/20 px-3 py-2">
@@ -742,10 +784,10 @@ export default function GamersCreditControl() {
 
           {chosenGamer && <>
             {/* how much */}
-            <Field label="Credit limit" hint={editingAccount && Number(editingAccount.outstanding_amount) > 0 ? `Must be at least ${money(editingAccount.outstanding_amount)} (what they owe).` : undefined}>
+            <Field label="Credit limit" error={fe.credit_limit} hint={editingAccount && Number(editingAccount.outstanding_amount) > 0 ? `Must be at least ${money(editingAccount.outstanding_amount)} (what they owe).` : undefined}>
               <div className="relative">
                 <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg text-muted-foreground">₹</span>
-                <Input autoFocus={!isCreatingUser} required type="number" inputMode="decimal" min={0} max={99999999} step="0.01" value={form.credit_limit}
+                <Input autoFocus={!isCreatingUser} required type="number" inputMode="decimal" min={0} max={1000000} step="0.01" aria-invalid={Boolean(fe.credit_limit) || undefined} value={form.credit_limit}
                   onChange={(e) => setForm((p) => ({ ...p, credit_limit: e.target.value }))} className="h-12 pl-8 text-lg font-semibold tabular-nums" />
               </div>
             </Field>
@@ -762,37 +804,38 @@ export default function GamersCreditControl() {
               <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showMore ? "rotate-180" : ""}`} aria-hidden />Billing day, contact and notes (optional)</button>
             {showMore && <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Billing day" hint="Day of month, 1–28"><Input type="number" min={1} max={28} value={form.billing_cycle_day} onChange={(e) => setForm((p) => ({ ...p, billing_cycle_day: e.target.value }))} className="h-9" /></Field>
-                <Field label="Grace days" hint="Before it counts as due"><Input type="number" min={0} max={90} value={form.grace_days} onChange={(e) => setForm((p) => ({ ...p, grace_days: e.target.value }))} className="h-9" /></Field>
+                <Field label="Billing day" hint="Day of month, 1–28" error={fe.billing_cycle_day}><Input aria-invalid={Boolean(fe.billing_cycle_day) || undefined} type="number" min={1} max={28} value={form.billing_cycle_day} onChange={(e) => setForm((p) => ({ ...p, billing_cycle_day: e.target.value }))} className="h-9" /></Field>
+                <Field label="Grace days" hint="Before it counts as due" error={fe.grace_days}><Input aria-invalid={Boolean(fe.grace_days) || undefined} type="number" min={0} max={90} value={form.grace_days} onChange={(e) => setForm((p) => ({ ...p, grace_days: e.target.value }))} className="h-9" /></Field>
               </div>
               {!isCreatingUser && <div className="grid grid-cols-2 gap-3">
-                <Field label="Player name"><Input value={form.customer_name} onChange={(e) => setForm((p) => ({ ...p, customer_name: e.target.value }))} className="h-9" /></Field>
-                <Field label="Mobile number"><Input inputMode="tel" value={form.phone_number} onChange={(e) => setForm((p) => ({ ...p, phone_number: e.target.value }))} className="h-9" /></Field>
+                <Field label="Player name" error={fe.customer_name}><Input maxLength={80} aria-invalid={Boolean(fe.customer_name) || undefined} value={form.customer_name} onChange={(e) => setForm((p) => ({ ...p, customer_name: e.target.value }))} className="h-9" /></Field>
+                <Field label="Mobile number" error={fe.phone_number}><Input inputMode="tel" maxLength={14} aria-invalid={Boolean(fe.phone_number) || undefined} value={form.phone_number} onChange={(e) => setForm((p) => ({ ...p, phone_number: sanitizePhoneInput(e.target.value) }))} className="h-9" /></Field>
               </div>}
               <div className="grid grid-cols-2 gap-3">
-                <Field label="WhatsApp"><Input inputMode="tel" value={form.whatsapp_number} onChange={(e) => setForm((p) => ({ ...p, whatsapp_number: e.target.value }))} className="h-9" /></Field>
-                {!isCreatingUser && <Field label="Email"><Input type="email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} className="h-9" /></Field>}
+                <Field label="WhatsApp" error={fe.whatsapp_number}><Input inputMode="tel" maxLength={14} aria-invalid={Boolean(fe.whatsapp_number) || undefined} value={form.whatsapp_number} onChange={(e) => setForm((p) => ({ ...p, whatsapp_number: sanitizePhoneInput(e.target.value) }))} className="h-9" /></Field>
+                {!isCreatingUser && <Field label="Email" error={fe.email}><Input type="email" maxLength={254} aria-invalid={Boolean(fe.email) || undefined} value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} className="h-9" /></Field>}
               </div>
-              <Field label="Note for staff"><Input maxLength={500} value={form.notes} onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))} className="h-9" /></Field>
+              <Field label="Note for staff" error={fe.notes}><Input maxLength={255} value={form.notes} onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))} className="h-9" /></Field>
               {can("staff.manage") && <>
                 <p className="pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">ID and address (admin)</p>
                 <div className="grid grid-cols-2 gap-3">
                   <Field label="ID type"><Input placeholder="Aadhaar, PAN…" value={form.id_proof_type} onChange={(e) => setForm((p) => ({ ...p, id_proof_type: e.target.value }))} className="h-9" /></Field>
-                  <Field label="ID number"><Input value={form.id_proof_number} onChange={(e) => setForm((p) => ({ ...p, id_proof_number: e.target.value }))} className="h-9" /></Field>
+                  <Field label="ID number" error={fe.id_proof_number}><Input maxLength={30} aria-invalid={Boolean(fe.id_proof_number) || undefined} value={form.id_proof_number} onChange={(e) => setForm((p) => ({ ...p, id_proof_number: e.target.value }))} className="h-9" /></Field>
                 </div>
-                <Field label="Address"><Input value={form.address_line1} onChange={(e) => setForm((p) => ({ ...p, address_line1: e.target.value }))} className="h-9" /></Field>
-                <Field label="Address line 2"><Input value={form.address_line2} onChange={(e) => setForm((p) => ({ ...p, address_line2: e.target.value }))} className="h-9" /></Field>
+                <Field label="Address"><Input maxLength={200} value={form.address_line1} onChange={(e) => setForm((p) => ({ ...p, address_line1: e.target.value }))} className="h-9" /></Field>
+                <Field label="Address line 2"><Input maxLength={200} value={form.address_line2} onChange={(e) => setForm((p) => ({ ...p, address_line2: e.target.value }))} className="h-9" /></Field>
                 <div className="grid grid-cols-3 gap-3">
-                  <Field label="City"><Input value={form.city} onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))} className="h-9" /></Field>
-                  <Field label="State"><Input value={form.state} onChange={(e) => setForm((p) => ({ ...p, state: e.target.value }))} className="h-9" /></Field>
-                  <Field label="PIN code"><Input value={form.pincode} onChange={(e) => setForm((p) => ({ ...p, pincode: e.target.value }))} className="h-9" /></Field>
+                  <Field label="City"><Input maxLength={60} value={form.city} onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))} className="h-9" /></Field>
+                  <Field label="State"><Input maxLength={60} value={form.state} onChange={(e) => setForm((p) => ({ ...p, state: e.target.value }))} className="h-9" /></Field>
+                  <Field label="PIN code" error={fe.pincode}><Input inputMode="numeric" maxLength={6} aria-invalid={Boolean(fe.pincode) || undefined} value={form.pincode} onChange={(e) => setForm((p) => ({ ...p, pincode: e.target.value.replace(/\D/g, "") }))} className="h-9" /></Field>
                 </div>
               </>}
             </div>}
 
             {limitChanged && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><AlertTriangle className="h-3.5 w-3.5 text-amber-400" aria-hidden />Limit {money(editingAccount!.credit_limit)} → <span className="font-semibold text-foreground">{money(Number(form.credit_limit || 0))}</span></p>}
             {editorError && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{editorError}</p>}
-            <Button type="submit" className="h-11 w-full" disabled={isSavingAccount || !form.credit_limit}>
+            {!editorError && formCheck.hasErrors && !showMore && <p className="text-xs text-red-400">Fix this first: {formCheck.firstError}</p>}
+            <Button type="submit" className="h-11 w-full" disabled={isSavingAccount || !form.credit_limit || formCheck.hasErrors}>
               {isSavingAccount ? "Saving…" : editingAccount ? "Save changes" : isCreatingUser ? `Add gamer and give ${money(Number(form.credit_limit || 0))}` : `Give ${money(Number(form.credit_limit || 0))} credit`}
             </Button>
           </>}

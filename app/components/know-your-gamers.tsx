@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge"
 import GamerCampaignDialog from "@/app/components/gamer-campaign-dialog"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { readEnumParam, readStringParam, updateSearchParams } from "@/lib/deeplink"
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 // Define icon mapping
 const iconMap = {
@@ -232,9 +233,7 @@ export function KnowYourGamers() {
       {/* Data Table */}
       <div className="md:hidden space-y-3">
         {loading ? (
-          <MobileCompactCard className="p-4 text-sm text-muted-foreground">
-            Loading gamers…
-          </MobileCompactCard>
+          <SectionSkeleton variant="list" rows={5} label="Loading gamers" />
         ) : filteredData.length === 0 ? (
           <MobileCompactCard className="p-4 text-sm text-muted-foreground">
             No gamers found for this filter.
@@ -307,8 +306,8 @@ export function KnowYourGamers() {
             <tbody className="dashboard-module-table-body">
               {loading ? (
                 <tr>
-                  <td className="px-4 py-8 text-center text-sm text-muted-foreground" colSpan={12}>
-                    Loading gamers…
+                  <td className="px-4 py-4" colSpan={12}>
+                    <SectionSkeleton variant="lines" rows={8} label="Loading gamers" />
                   </td>
                 </tr>
               ) : filteredData.length === 0 ? (

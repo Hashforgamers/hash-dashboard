@@ -16,6 +16,7 @@ import {
   saveCafeShortcuts,
   type CafeShortcutMap,
 } from "@/app/lib/cafe-shortcuts"
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 export function CafeKeyboardShortcuts() {
   const { selectedCafeId, activeStaff, can } = useAccess()
@@ -78,7 +79,7 @@ export function CafeKeyboardShortcuts() {
       </CardHeader>
       <CardContent className="space-y-4">
         {!selectedCafeId ? <p className="text-sm text-muted-foreground">Select a café to configure shortcuts.</p>
-          : types.length === 0 ? <p className="text-sm text-muted-foreground">{consolesLoading ? "Loading your consoles…" : "Add consoles to this café to get booking shortcuts."}</p>
+          : types.length === 0 ? (consolesLoading ? <SectionSkeleton variant="lines" rows={3} label="Loading your consoles" /> : <p className="text-sm text-muted-foreground">Add consoles to this café to get booking shortcuts.</p>)
           : <>
           <div className="grid gap-3 sm:grid-cols-2">
             {types.map(({ type, name }) => (

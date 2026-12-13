@@ -5,6 +5,7 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {cafeCall, rupees, Shift} from '@/lib/cafe-api';
 import {DifferenceBadge, duration, istDateTime, minutesSince} from './shift-ui';
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 const istDay = (offset = 0) => new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Kolkata'}).format(new Date(Date.now() + offset * 86400000));
 const csvCell = (value: unknown) => {
@@ -98,7 +99,7 @@ export default function ShiftReport({vendorId}: {vendorId: number}) {
             <td className="max-w-56 px-3 py-3 text-xs"><p>{r.handover_from_name ? `From ${r.handover_from_name}` : 'Fresh start'}{r.handover_to_name ? ` → to ${r.handover_to_name}` : ''}</p>{r.closed_by_name && r.closed_by_name !== r.actor_name && <p className="text-muted-foreground">Closed by {r.closed_by_name}</p>}{r.closing_note && <p className="mt-1 text-muted-foreground">“{r.closing_note}”</p>}</td>
           </tr>)}
           {rows && !rows.length && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">No shifts in this date range.</td></tr>}
-          {!rows && loading && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">Loading shifts…</td></tr>}
+          {!rows && loading && <tr><td colSpan={9} className="p-4"><SectionSkeleton variant="lines" rows={6} label="Loading shifts" /></td></tr>}
         </tbody>
       </table>
     </div>

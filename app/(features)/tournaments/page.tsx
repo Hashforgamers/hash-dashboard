@@ -2,6 +2,7 @@
 import { HashLoader } from "@/components/ui/hash-loader";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { PageHeader } from "@/app/components/page-header";
+import { SmartInsights } from "@/app/components/smart-insights";
 import { Button } from "@/components/ui/button";
 
 import { useState, useEffect } from 'react';
@@ -123,6 +124,7 @@ export default function TournamentsPage() {
           <Plus className="h-4 w-4" /> Create tournament
         </Button>
       } />
+      <SmartInsights page="tournaments" className="mb-3" />
 
       <div className="min-h-0 flex-1 overflow-y-auto pr-1 space-y-3 sm:space-y-3">
         {/* ── Filters ──────────────────────────────────── */}

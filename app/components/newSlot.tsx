@@ -183,6 +183,7 @@ import {
   resolveConsoleIcon as resolveCatalogIcon,
   type ConsoleCatalogItem,
 } from "./console-catalog"
+import { InlineSkeleton, SectionSkeleton } from "@/components/ui/section-skeleton"
 
 interface SelectedMeal {
   menu_item_id: number
@@ -1622,26 +1623,20 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
   const suggestedExtraControllerQty = isSquadMode && selectedControllerType
     ? Math.max(0, squadPlayerCount - includedControllers)
     : 0
-  const maxQuickMembers = Math.max(1, squadPlayerCount - 1)
 
-  const setBookingModeQuick = (mode: "solo" | "squad") => {
-    if (mode === "solo") {
+  // One "Players" stepper replaces the old Individual / Squad toggle:
+  // 1 player books exactly like Individual did, 2+ books exactly like Squad did.
+  const playerCount = isSquadMode ? squadPlayerCount : 1
+  const maxPlayers = squadSupported ? Math.max(1, squadMaxPlayers) : 1
+  const [showPlayerDetails, setShowPlayerDetails] = useState(false)
+  const setPlayers = (next: number) => {
+    const n = Math.max(1, Math.min(maxPlayers, Math.round(next)))
+    if (n <= 1) {
       setIsSquadMode(false)
       return
     }
-    if (!squadSupported) return
     setIsSquadMode(true)
-  }
-
-  const addSquadMemberRow = () => {
-    if (!isSquadMode) return
-    setSquadPlayerCount((prev) => Math.min(squadMaxPlayers, prev + 1))
-  }
-
-  const removeSquadMemberRow = (memberId: string) => {
-    if (!isSquadMode) return
-    setSquadMembers((prev) => prev.filter((m) => m.id !== memberId))
-    setSquadPlayerCount((prev) => Math.max(2, prev - 1))
+    setSquadPlayerCount(n)
   }
 
   const updateSquadMemberRow = (memberId: string, field: "name" | "phone", value: string) => {
@@ -1924,7 +1919,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
               )}
             </div>
             {creditAccountLoading ? (
-              <p className="mt-2 text-xs text-muted-foreground">Loading credit account…</p>
+              <InlineSkeleton className="mt-2 w-40" label="Loading credit account" />
             ) : creditAccount?.is_active ? (
               <div className="mt-2 grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 xl:grid-cols-3">
                 <div className="min-w-0 rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-3 py-2">
@@ -2134,27 +2129,16 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     if (!paymentType) newErrors.payment = 'Please select a payment method'
     if (isSquadMode) {
       if (!squadSupported) {
-        newErrors.squad = 'Squad mode is not supported for this console type'
-      } else if (squadPlayerCount < 2) {
-        newErrors.squad = 'Squad booking requires at least 2 players'
+        newErrors.squad = 'Only 1 player can be booked on this console type'
       } else if (squadPlayerCount > squadMaxPlayers) {
         newErrors.squad = `Maximum ${squadMaxPlayers} players allowed for this console type`
       }
-      const squadPhoneRequired = bookingFieldConfig.phone.visible && bookingFieldConfig.phone.required
-      const hasInvalidMember = squadMembers.some((m) => {
-        const hasName = Boolean(m.name.trim())
-        const hasPhone = Boolean(m.phone.trim())
-        if (!hasName && !hasPhone) return false
-        if (!hasName) return true
-        return squadPhoneRequired && !hasPhone
-      })
+      // Extra-player details are optional. Only a mistyped mobile number blocks;
+      // a row with just a name or just a number is simply not saved.
       const badMemberPhone = squadMembers.find((m) => m.phone.trim() && phoneError(m.phone))
       if (badMemberPhone) {
-        newErrors.squad_members = `${badMemberPhone.name.trim() || 'Squad member'}: ${phoneError(badMemberPhone.phone)}`
-      } else if (hasInvalidMember) {
-        newErrors.squad_members = squadPhoneRequired
-          ? 'Fill both name and phone for squad members, or leave both empty'
-          : 'Add a name for each squad member, or leave the row empty'
+        newErrors.squad_members = `${badMemberPhone.name.trim() || 'Player'}: ${phoneError(badMemberPhone.phone)}`
+        setShowPlayerDetails(true)
       }
     }
 
@@ -2259,7 +2243,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
           pricingMode: squadPlatformRule.pricing_mode,
           members: isSquadMode
             ? squadMembers
-                .filter((m) => m.name.trim() && (m.phone.trim() || !(bookingFieldConfig.phone.visible && bookingFieldConfig.phone.required)))
+                .filter((m) => m.name.trim() && m.phone.trim())
                 .map((m) => ({ name: m.name.trim(), phone: normalizePhone(m.phone) || m.phone.trim() }))
             : [],
         }
@@ -2526,8 +2510,9 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
       <motion.div
         initial={false}
         style={{ zIndex: overlayZIndex }}
-        className="fixed inset-0 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm"
+        className="fixed inset-0 flex items-stretch justify-end bg-black/60 backdrop-blur-sm animate-in fade-in-0 duration-500"
       >
+        {/* Same slide-in as the gamer profile panel (components/ui/sheet.tsx side="right"). */}
         <motion.div
           initial={false}
           role="dialog"
@@ -2535,7 +2520,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
           aria-modal="true"
           aria-label="New Gaming Session"
           onKeyDown={confirmOnEnter}
-          className="slot-booking-modal slot-booking-wide flex h-[94vh] w-full max-w-[1600px] flex-col overflow-hidden rounded-lg border shadow-xl sm:h-[88vh] sm:w-[92vw]"
+          className="slot-booking-modal slot-booking-wide slot-booking-drawer flex h-full w-full flex-col overflow-hidden border-l bg-card shadow-[0_24px_64px_rgba(0,0,0,0.5)] animate-in slide-in-from-right duration-500 ease-in-out sm:w-[94vw]"
         >
           <div className="slot-booking-modal-header relative flex items-center justify-between gap-3 border-b px-5 py-3.5">
             <div className="min-w-0">
@@ -2760,7 +2745,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                 {variantPricingRequired && matchingDeskCards.length > 0 && rateStation !== null && !fittingDeskCards.length && <p role="alert" className="mt-2 text-xs text-amber-400">No rate card includes {pickerStations.find(st => st.id === rateStation)?.code || "this station"}. Link it in Pricing, or tap Auto-assign.</p>}
               </FormSection>
 
-              <FormSection label={isSquadMode ? "Captain" : "Player"}>
+              <FormSection label="Player">
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div className="relative">
                         <input
@@ -2770,7 +2755,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                           onFocus={handleNameFocus}
                           onBlur={handleBlur}
                           autoComplete="off"
-                          placeholder={isSquadMode ? "Captain Name" : "Player Name"}
+                          placeholder="Player Name"
                           className={cn(
                             "h-10 w-full rounded-lg border bg-background pl-10 pr-4 text-sm transition-colors duration-150",
                             errors.name
@@ -2825,7 +2810,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                             onFocus={handlePhoneFocus}
                             onBlur={handleBlur}
                             autoComplete="off"
-                            placeholder={isSquadMode ? "Captain Mobile Number" : "Mobile Number"}
+                            placeholder="Mobile Number"
                             className={cn(
                               "h-10 w-full rounded-lg border bg-background pl-10 pr-4 text-sm transition-colors duration-150",
                               errors.phone
@@ -2881,7 +2866,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                             onFocus={handleEmailFocus}
                             onBlur={handleBlur}
                             autoComplete="off"
-                            placeholder={isSquadMode ? "Captain email" : "Email"}
+                            placeholder="Email"
                             className={cn(
                               "h-10 w-full rounded-lg border bg-background pl-10 pr-4 text-sm transition-colors duration-150",
                               errors.email
@@ -2940,27 +2925,81 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
               )}
               </FormSection>
 
-              <FormSection label="Booking for">
+              <FormSection label="Players">
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className={segGroup} role="radiogroup" aria-label="Booking for">
-                    <button type="button" role="radio" aria-checked={!isSquadMode} disabled={isSubmitting}
-                      onClick={() => setBookingModeQuick("solo")} className={cn(segItem(!isSquadMode), "gap-1.5 px-4")}>
-                      <User className="h-3.5 w-3.5" />Individual
+                  <span className="inline-flex h-10 items-center overflow-hidden rounded-lg border border-border bg-muted/40" role="group" aria-label="Players">
+                    <button type="button" aria-label="One player less" className="grid h-full w-10 place-items-center text-muted-foreground hover:bg-white/[0.06] hover:text-foreground disabled:opacity-40" disabled={isSubmitting || playerCount <= 1} onClick={() => setPlayers(playerCount - 1)}>−</button>
+                    <span className="inline-flex min-w-[6.5rem] items-center justify-center gap-1.5 px-1 text-center text-sm font-medium tabular-nums">
+                      {playerCount > 1 ? <Users className="h-3.5 w-3.5" /> : <User className="h-3.5 w-3.5" />}
+                      {playerCount} {playerCount === 1 ? "player" : "players"}
+                    </span>
+                    <button type="button" aria-label="One player more" className="grid h-full w-10 place-items-center text-muted-foreground hover:bg-white/[0.06] hover:text-foreground disabled:opacity-40" disabled={isSubmitting || playerCount >= maxPlayers}
+                      title={squadPolicyState === "loading" ? "Loading" : maxPlayers <= 1 ? "1 player only on this console" : `Up to ${maxPlayers} players`}
+                      onClick={() => setPlayers(playerCount + 1)}>+</button>
+                  </span>
+                  {playerCount > 1 && (
+                    <button type="button" onClick={() => setShowPlayerDetails(v => !v)} aria-expanded={showPlayerDetails}
+                      className="text-xs font-medium text-primary hover:underline">
+                      {showPlayerDetails ? "Hide player details" : "Add details (optional)"}
                     </button>
-                    <button type="button" role="radio" aria-checked={isSquadMode} disabled={isSubmitting || !squadSupported}
-                      title={squadPolicyState === "loading" ? "Loading" : !squadSupported ? "This console is solo only" : "Book for a group"}
-                      onClick={() => setBookingModeQuick("squad")} className={cn(segItem(isSquadMode), "gap-1.5 px-4")}>
-                      <Users className="h-3.5 w-3.5" />Squad
-                    </button>
-                  </div>
-                  {isSquadMode && <span className="inline-flex h-10 items-center overflow-hidden rounded-lg border border-border bg-muted/40" aria-label="Players">
-                    <button type="button" aria-label="One player less" className="grid h-full w-9 place-items-center text-muted-foreground hover:bg-white/[0.06] hover:text-foreground disabled:opacity-40" disabled={squadPlayerCount <= 2} onClick={() => setSquadPlayerCount((prev) => Math.max(2, prev - 1))}>−</button>
-                    <span className="min-w-[5.5rem] px-1 text-center text-sm font-medium tabular-nums">{squadPlayerCount} players</span>
-                    <button type="button" aria-label="One player more" className="grid h-full w-9 place-items-center text-muted-foreground hover:bg-white/[0.06] hover:text-foreground disabled:opacity-40" disabled={squadPlayerCount >= squadMaxPlayers} onClick={() => setSquadPlayerCount((prev) => Math.min(squadMaxPlayers, prev + 1))}>+</button>
-                  </span>}
-                  {!squadSupported && squadPolicyState !== "loading" && <span className="text-xs text-muted-foreground">Solo only for this console</span>}
+                  )}
+                  {maxPlayers <= 1 && squadPolicyState !== "loading" && <span className="text-xs text-muted-foreground">1 player only on this console</span>}
                 </div>
                 {errors.squad && <p className="mt-2 text-xs text-red-500">{errors.squad}</p>}
+                {playerCount > 1 && showPlayerDetails && (
+                  <div className="mt-3 space-y-2">
+                    {squadMembers.map((member, idx) => {
+                      const partial = Boolean(member.name.trim()) !== Boolean(member.phone.trim())
+                      return (
+                        <div key={member.id}>
+                          <div className="grid grid-cols-[4.5rem_1fr_1fr] items-center gap-2">
+                            <span className="text-xs text-muted-foreground">Player {idx + 2}</span>
+                            <input
+                              type="text"
+                              aria-label={`Player ${idx + 2} name`}
+                              placeholder="Name"
+                              value={member.name}
+                              onFocus={() => handleSquadMemberFocus(member.id, member.name)}
+                              onBlur={() => handleSquadMemberBlur(member.id)}
+                              onChange={(e) => updateSquadMemberRow(member.id, "name", e.target.value)}
+                              className="h-9 rounded-md border border-border bg-muted px-3 text-xs"
+                            />
+                            <input
+                              type="tel"
+                              inputMode="numeric"
+                              aria-label={`Player ${idx + 2} mobile`}
+                              placeholder="Mobile"
+                              value={member.phone}
+                              onFocus={() => handleSquadMemberFocus(member.id, member.phone)}
+                              onBlur={() => handleSquadMemberBlur(member.id)}
+                              onChange={(e) => updateSquadMemberRow(member.id, "phone", e.target.value)}
+                              className="h-9 rounded-md border border-border bg-muted px-3 text-xs"
+                            />
+                          </div>
+                          {partial && <p className="mt-1 pl-[5rem] text-[11px] text-muted-foreground">Add both name and mobile to save this player, or leave it empty.</p>}
+                          {focusedSquadMemberId === member.id &&
+                            Array.isArray(squadMemberSuggestions[member.id]) &&
+                            squadMemberSuggestions[member.id].length > 0 && (
+                              <div className="mt-1 ml-[5rem] max-h-36 overflow-auto rounded border border-border bg-card">
+                                {squadMemberSuggestions[member.id].map((suggested, suggestionIdx) => (
+                                  <button
+                                    key={`${member.id}-sg-${suggestionIdx}`}
+                                    type="button"
+                                    onMouseDown={() => handleSquadMemberSuggestionPick(member.id, suggested)}
+                                    className="flex w-full items-center justify-between border-b px-2 py-1.5 text-left text-xs last:border-b-0 border-border hover:bg-muted"
+                                  >
+                                    <span className="font-medium text-foreground">{suggested.name}</span>
+                                    <span className="text-muted-foreground">{suggested.phone}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+                {errors.squad_members && <p className="mt-2 text-xs text-red-500">{errors.squad_members}</p>}
               </FormSection>
 
               <FormSection label="Extras">
@@ -2987,85 +3026,6 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                     onChange={(e) => setWaiveOffAmount(Math.max(0, Math.min(gamingNet, Number(e.target.value) || 0)))}
                     className="h-8 w-24 rounded-md border border-border bg-background px-2 text-right text-sm" />}
                 </div>
-                    <AnimatePresence>
-                      {isSquadMode && (
-                        <motion.div
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          exit={{ opacity: 0, height: 0 }}
-                          className="mt-3 rounded-lg border p-3 border-border"
-                        >
-                          <div className="mb-2 flex items-center justify-between">
-                            <p className="text-xs font-semibold text-muted-foreground">
-                              Squad Player Details (Optional)
-                            </p>
-                            <button
-                              type="button"
-                              onClick={addSquadMemberRow}
-                              disabled={squadMembers.length >= maxQuickMembers}
-                              className="rounded border px-2 py-1 text-xs disabled:opacity-50 border-border text-muted-foreground"
-                            >
-                              Add Player
-                            </button>
-                          </div>
-                            <div className="space-y-2">
-                              {squadMembers.map((member, idx) => (
-                                <div key={member.id} className="rounded-md border p-2 border-border">
-                                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
-                                    <input
-                                      type="text"
-                                      placeholder={`Player ${idx + 2} name`}
-                                      value={member.name}
-                                      onFocus={() => handleSquadMemberFocus(member.id, member.name)}
-                                      onBlur={() => handleSquadMemberBlur(member.id)}
-                                      onChange={(e) => updateSquadMemberRow(member.id, "name", e.target.value)}
-                                      className="rounded border px-3 py-2 text-xs border-border bg-muted"
-                                    />
-                                    <input
-                                      type="tel"
-                                      placeholder={`Player ${idx + 2} phone${bookingFieldConfig.phone.required ? '' : ' (optional)'}`}
-                                      value={member.phone}
-                                      onFocus={() => handleSquadMemberFocus(member.id, member.phone)}
-                                      onBlur={() => handleSquadMemberBlur(member.id)}
-                                      onChange={(e) => updateSquadMemberRow(member.id, "phone", e.target.value)}
-                                      className="rounded border px-3 py-2 text-xs border-border bg-muted"
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => removeSquadMemberRow(member.id)}
-                                      className={buttonVariants({ variant: "soft-danger", size: "sm" })}
-                                    >
-                                      Remove
-                                    </button>
-                                  </div>
-                                  {focusedSquadMemberId === member.id &&
-                                    Array.isArray(squadMemberSuggestions[member.id]) &&
-                                    squadMemberSuggestions[member.id].length > 0 && (
-                                      <div className="mt-2 max-h-36 overflow-auto rounded border border-border bg-card">
-                                        {squadMemberSuggestions[member.id].map((suggested, suggestionIdx) => (
-                                          <button
-                                            key={`${member.id}-sg-${suggestionIdx}`}
-                                            type="button"
-                                            onMouseDown={() => handleSquadMemberSuggestionPick(member.id, suggested)}
-                                            className="flex w-full items-center justify-between border-b px-2 py-1.5 text-left text-xs last:border-b-0 border-border hover:bg-muted"
-                                          >
-                                            <span className="font-medium text-foreground">
-                                              {suggested.name}
-                                            </span>
-                                            <span className="text-muted-foreground">
-                                              {suggested.phone}
-                                            </span>
-                                          </button>
-                                        ))}
-                                      </div>
-                                    )}
-                                </div>
-                              ))}
-                            </div>
-                          {errors.squad_members && <p className="mt-2 text-red-500 text-xs">{errors.squad_members}</p>}
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
               </FormSection>
 
               {paymentDetails && (
@@ -3711,12 +3671,7 @@ function ScheduleGrid({
   if (isLoading) {
     return (
       <Card className="booking-schedule-card overflow-hidden rounded-lg border">
-        <div className="flex items-center justify-center py-12">
-          <div className="text-center">
-            <Loader2 className="w-8 h-8 animate-spin text-primary mx-auto mb-3" />
-            <p className="text-muted-foreground">Loading available slots…</p>
-          </div>
-        </div>
+        <SectionSkeleton variant="slots" rows={12} className="p-4" label="Loading available slots" />
       </Card>
     )
   }
@@ -3964,10 +3919,7 @@ function RecentBookings({
   if (isLoading) {
     return (
       <Card className={cn("booking-detail-card mt-2 p-3", fixedCard && "h-full min-h-0")}>
-        <div className="flex items-center justify-center py-8">
-          <Loader2 className="w-6 h-6 animate-spin text-emerald-500" />
-          <span className="booking-contrast-muted ml-2">Loading bookings…</span>
-        </div>
+        <SectionSkeleton variant="list" rows={3} label="Loading bookings" />
       </Card>
     )
   }

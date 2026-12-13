@@ -18,13 +18,14 @@ import {
 import {
   Avatar, CredentialCard, EditForm, KidAccountForm, KidBadge, ManagedAccount, ResetForm, when,
 } from './cafe-managed-accounts';
+import {KidSessionDues} from './kid-session-dues';
 
 /** Every kid account created at this cafe, in one list: find one, see their balance and last PC sign-in,
  * and manage them (top up, reset password, edit, sign-in on or off, unlock, delete). */
 
 type Filter = 'all'|'active'|'disabled'|'locked';
 type Sort = 'name'|'recent'|'last_login'|'balance';
-type Page = {items:ManagedAccount[]; total:number; counts:Record<Filter, number>; total_balance:number};
+type Page = {items:ManagedAccount[]; total:number; counts:Record<Filter, number>; total_balance:number; total_credit_due?:number};
 type Credentials = {userId:number; password:string; mustChange:boolean; reason:'created'|'reset'};
 type Dialogs = {kind:'create'} | {kind:'edit'|'reset'|'delete'; account:ManagedAccount};
 
@@ -140,6 +141,7 @@ export function KidAccountsManager() {
     <div className="flex flex-wrap items-stretch gap-3">
       <Tile label="Kid accounts" value={counts.all} hint={`${counts.active} can sign in`} active={filter === 'all'} onClick={() => setFilter('all')} />
       <Tile label="Balance held" value={rupees(page.total_balance)} hint="In kids' wallets here" onClick={() => setSort('balance')} active={sort === 'balance' && filter === 'all'} />
+      {(page.total_credit_due ?? 0) > 0 && <Tile label="Unpaid PC time" value={rupees(page.total_credit_due ?? 0)} hint="On kids' Gamer credit" tone="text-amber-300" onClick={() => router.push('/gamers-credit')} />}
       <Tile label="Locked" value={counts.locked} hint="Too many wrong passwords" tone={counts.locked ? 'text-amber-300' : ''} active={filter === 'locked'} onClick={() => setFilter('locked')} />
       <Tile label="Sign-in off" value={counts.disabled} hint="Blocked by staff" active={filter === 'disabled'} onClick={() => setFilter('disabled')} />
       <Button className="h-11 gap-1.5 self-center px-5" onClick={() => setDialog({kind:'create'})}><Plus className="h-4 w-4" aria-hidden />New kid account</Button>
@@ -199,6 +201,7 @@ export function KidAccountsManager() {
               <span className="shrink-0 text-right">
                 <span className={`block text-sm font-semibold tabular-nums ${account.available_balance > 0 ? '' : 'text-muted-foreground'}`}>{rupees(account.available_balance)}</span>
                 <span className="block text-[10px] text-muted-foreground">{account.reserved > 0 ? `${rupees(account.reserved)} in use` : 'balance'}</span>
+                {(account.credit_due ?? 0) > 0 && <span className="block text-[10px] font-medium tabular-nums text-amber-300">{rupees(account.credit_due ?? 0)} due</span>}
               </span>
             </button>
             <span className="flex shrink-0 items-center gap-1">
@@ -234,6 +237,7 @@ export function KidAccountsManager() {
       <SheetContent className="w-full overflow-y-auto sm:max-w-md">
         {viewing && <KidDetails cafeId={selectedCafeId} account={viewing} busy={busyId === viewing.user_id} canTopUp={can('wallet.topup')}
           credentials={credentials?.userId === viewing.user_id ? credentials : null} onHideCredentials={() => setCredentials(null)}
+          onDuesChanged={() => { void load(); }}
           onTopUp={() => topUp(viewing)} onEdit={() => setDialog({kind:'edit', account:viewing})} onReset={() => setDialog({kind:'reset', account:viewing})}
           onToggle={() => { void toggleSignIn(viewing); }} onUnlock={() => { void unlock(viewing); }} onDelete={() => setDialog({kind:'delete', account:viewing})} />}
       </SheetContent>
@@ -288,8 +292,8 @@ function Detail({label, children}:{label:string; children:React.ReactNode}) {
   return <div className="min-w-0"><dt className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</dt><dd className="mt-0.5 truncate text-sm">{children}</dd></div>;
 }
 
-function KidDetails({cafeId, account, busy, canTopUp, credentials, onHideCredentials, onTopUp, onEdit, onReset, onToggle, onUnlock, onDelete}:{
-  cafeId:string|number; account:ManagedAccount; busy:boolean; canTopUp:boolean; credentials:Credentials|null; onHideCredentials:()=>void;
+function KidDetails({cafeId, account, busy, canTopUp, credentials, onHideCredentials, onDuesChanged, onTopUp, onEdit, onReset, onToggle, onUnlock, onDelete}:{
+  cafeId:string|number; account:ManagedAccount; busy:boolean; canTopUp:boolean; credentials:Credentials|null; onHideCredentials:()=>void; onDuesChanged?:()=>void;
 } & Actions) {
   const [ledger,setLedger] = useState<LedgerEntry[]|null>(null);
   const [ledgerError,setLedgerError] = useState('');
@@ -325,6 +329,8 @@ function KidDetails({cafeId, account, busy, canTopUp, credentials, onHideCredent
         {canTopUp && <Button className="gap-1.5" disabled={busy} onClick={onTopUp}><Wallet className="h-4 w-4" aria-hidden />Top up</Button>}
       </div>
     </div>
+
+    <KidSessionDues cafeId={cafeId} path={`/${cafeId}/managed-accounts/${account.user_id}/dues`} canCollect={canTopUp} onChanged={onDuesChanged} />
 
     <div className="grid grid-cols-2 gap-2">
       <Button variant="outline" className="justify-start gap-2" disabled={busy} onClick={onReset}><KeyRound className="h-4 w-4" aria-hidden />Reset password</Button>

@@ -237,3 +237,16 @@ test('bottom station bar: hidden where the floor map shows availability, same co
   assert.match(layout,/current\.used \+= t\.inUse/)
   assert.match(layout,/stationBarVisible\(pathname\) && <StatusBar/)
 })
+
+test('a session started on the PC (kid / wallet) can be ended from the floor',()=>{
+  // Kiosk sessions have no booking row and no currentSlots entry: getConsoles
+  // sends the cafe session id and its exact UTC window instead.
+  const kiosk=[{id:9,number:9,type:'pc',occupancyState:'occupied',currentQrSessionId:'qr-1',currentUserId:44,currentUsername:'Kiosk Test Kid',
+    currentSessionStartAt:'2026-11-27T09:00:00Z',currentSessionEndAt:'2026-11-27T10:00:00Z',currentStartTime:'02:30 PM',currentEndTime:'03:30 PM',collectibleAmount:0,gameId:7}]
+  const s=m.buildStations(kiosk,{currentSlots:[],upcomingBookings:[]},now)[0]
+  assert.equal(s.qrSessionId,'qr-1');assert.equal(s.liveSlot,null);assert.equal(s.bookingId,null)
+  assert.equal(s.start,ist('2026-11-27','14:30'));assert.equal(s.end,ist('2026-11-27','15:30'))
+  assert.equal(s.state,'busy');assert.equal(s.player,'Kiosk Test Kid')
+  // A booking session on the same shape never gets a kiosk id.
+  assert.equal(m.buildStations(consoles,landing,now)[0].qrSessionId,null)
+})

@@ -14,12 +14,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Copy, KeyRound, RefreshCw, Shield, Sparkles, UserCog, Users } from "lucide-react";
+import { Copy, KeyRound, Mail, Phone, RefreshCw, Shield, Sparkles, UserCog, Users } from "lucide-react";
 import { toast } from "sonner";
+import { FieldError, invalidProps } from "@/components/ui/field-error";
+import { emailError, nameError, normalizeIndianMobile, phoneError, pinError, sanitizePhoneInput } from "@/lib/validation";
 
 const ROLE_ORDER: StaffRole[] = ["owner", "manager", "staff"];
-const STAFF_ACTION_LABELS: Record<"role" | "toggle" | "remove" | "pin", string> = {
+const STAFF_ACTION_LABELS: Record<"role" | "toggle" | "remove" | "pin" | "contact", string> = {
   role: "Updating role…",
+  contact: "Saving contact…",
   toggle: "Updating…",
   remove: "Removing…",
   pin: "Saving PIN…",
@@ -30,7 +33,7 @@ const SERVICE_PERMISSION_MAP: Array<{
   permission: Permission;
   section: "Operations" | "Analytics" | "Admin";
 }> = [
-  { label: "Dashboard", permission: "dashboard.view", section: "Operations" },
+  { label: "Front Desk", permission: "dashboard.view", section: "Operations" },
   { label: "Manage Gaming Console", permission: "gaming.manage", section: "Operations" },
   { label: "Manage Booking", permission: "booking.manage", section: "Operations" },
   { label: "Extra Services", permission: "extras.manage", section: "Operations" },
@@ -41,7 +44,7 @@ const SERVICE_PERMISSION_MAP: Array<{
   { label: "Know Your Gamers", permission: "gamers.view", section: "Analytics" },
   { label: "Reviews", permission: "reviews.manage", section: "Analytics" },
   { label: "Transaction Report", permission: "transactions.view", section: "Analytics" },
-  { label: "Console Pricing", permission: "pricing.manage", section: "Admin" },
+  { label: "Pricing & Offers", permission: "pricing.manage", section: "Admin" },
   { label: "Cafe Wallet Top-ups & Shifts", permission: "wallet.topup", section: "Operations" },
   { label: "Cafe Wallet Reversals", permission: "wallet.refund", section: "Admin" },
   { label: "Cafe Wallet Adjustments", permission: "wallet.adjust", section: "Admin" },
@@ -67,16 +70,32 @@ export default function EmployeeAccessPage() {
     setRolePermission,
     resetRolePermissions,
     updateStaffPin,
+    updateStaffContact,
   } = useAccess();
 
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [editingContact, setEditingContact] = useState<string | null>(null);
+  const [contactPhone, setContactPhone] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
   const [role, setRoleState] = useState<StaffRole>("staff");
   const [lastCreatedPin, setLastCreatedPin] = useState<string | null>(null);
   const [lastCreatedName, setLastCreatedName] = useState<string>("");
   const [isCreating, setIsCreating] = useState(false);
   const [isResettingPermissions, setIsResettingPermissions] = useState(false);
   const [pendingPermissionKey, setPendingPermissionKey] = useState<string | null>(null);
-  const [pendingStaffAction, setPendingStaffAction] = useState<Record<string, "role" | "toggle" | "remove" | "pin">>({});
+  const [pendingStaffAction, setPendingStaffAction] = useState<Record<string, "role" | "toggle" | "remove" | "pin" | "contact">>({});
+  const hasContact = Boolean(phone.trim() || email.trim());
+  // Format errors show as soon as something is typed; empty required fields only keep Add disabled.
+  const nameErr = name.trim() ? nameError(name, { label: "Name" }) : null;
+  const phoneErr = phoneError(phone, { required: false });
+  const emailErr = emailError(email, { required: false });
+  const canCreate = Boolean(name.trim()) && hasContact && !nameErr && !phoneErr && !emailErr;
+  const contactPhoneErr = phoneError(contactPhone, { required: false });
+  const contactEmailErr = emailError(contactEmail, { required: false });
+  const canSaveContact = Boolean(contactPhone.trim() || contactEmail.trim()) && !contactPhoneErr && !contactEmailErr;
+  const newPinErr = newPin.length === 4 ? pinError(newPin) : null;
 
   const serviceSections = useMemo(() => {
     return {
@@ -89,7 +108,8 @@ export default function EmployeeAccessPage() {
   const handleCreate = async () => {
     setIsCreating(true);
     try {
-      const result = await createStaff({ name, role });
+      if (!canCreate) return;
+      const result = await createStaff({ name: name.trim().replace(/\s+/g, " "), role, phone: phone.trim() ? normalizeIndianMobile(phone) || "" : "", email: email.trim().toLowerCase() });
       if (!result.ok) {
         toast.error(result.message);
         return;
@@ -99,6 +119,8 @@ export default function EmployeeAccessPage() {
       setLastCreatedName(name.trim());
       toast.success("Employee added. Use Show to view their PIN.");
       setName("");
+      setPhone("");
+      setEmail("");
       setRoleState("staff");
     } finally {
       setIsCreating(false);
@@ -168,8 +190,9 @@ export default function EmployeeAccessPage() {
   const handleChangePin = async (staffId: string, entered: string) => {
     if (!entered) return;
     const pin = entered.trim();
-    if (!/^\d{4}$/.test(pin)) {
-      toast.error("PIN must be 4 digits");
+    const pinProblem = pinError(pin);
+    if (pinProblem) {
+      toast.error(pinProblem);
       return;
     }
     const duplicateStaff = staffProfiles.find(
@@ -206,6 +229,64 @@ export default function EmployeeAccessPage() {
         return next;
       });
     }
+  };
+
+  const openContactEditor = (staffId: string) => {
+    const staff = staffProfiles.find((s) => s.id === staffId);
+    setContactPhone(staff?.phone || "");
+    setContactEmail(staff?.email || "");
+    setEditingContact(staffId);
+  };
+
+  const closeContactEditor = () => {
+    setEditingContact(null);
+    setContactPhone("");
+    setContactEmail("");
+  };
+
+  const handleSaveContact = async (staffId: string) => {
+    setPendingStaffAction((prev) => ({ ...prev, [staffId]: "contact" }));
+    try {
+      if (!canSaveContact) return;
+      const result = await updateStaffContact(staffId, {
+        phone: contactPhone.trim() ? normalizeIndianMobile(contactPhone) || "" : "",
+        email: contactEmail.trim().toLowerCase(),
+      });
+      if (!result.ok) {
+        toast.error(result.message);
+        return;
+      }
+      toast.success("Contact updated");
+      closeContactEditor();
+    } finally {
+      setPendingStaffAction((prev) => {
+        const next = { ...prev };
+        delete next[staffId];
+        return next;
+      });
+    }
+  };
+
+  const renderContact = (staff: { phone?: string | null; email?: string | null }) => {
+    if (!staff.phone && !staff.email) {
+      return <span className="text-xs font-normal text-amber-300/90">No phone or email yet</span>;
+    }
+    return (
+      <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs font-normal text-muted-foreground">
+        {staff.phone && (
+          <span className="inline-flex items-center gap-1">
+            <Phone className="h-3 w-3 shrink-0" />
+            {staff.phone}
+          </span>
+        )}
+        {staff.email && (
+          <span className="inline-flex min-w-0 items-center gap-1">
+            <Mail className="h-3 w-3 shrink-0" />
+            <span className="truncate">{staff.email}</span>
+          </span>
+        )}
+      </span>
+    );
   };
 
   const handleSetRolePermission = async (roleKey: StaffRole, permission: Permission, enabled: boolean) => {
@@ -275,19 +356,54 @@ export default function EmployeeAccessPage() {
           >
             <div className="gaming-panel rounded-lg p-4">
               <h2 className="dash-title !text-sm">Add Employee</h2>
-              <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-5">
-                <div className="space-y-1 md:col-span-3">
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-12">
+                <div className="space-y-1 xl:col-span-3">
                   <Label htmlFor="staff-name">Employee Name</Label>
                   <Input
                     id="staff-name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. Akash"
+                    maxLength={60}
                     disabled={isCreating}
                     className="border-border bg-card"
+                    {...invalidProps(nameErr, "staff-name-error")}
                   />
+                  <FieldError id="staff-name-error" message={nameErr} />
                 </div>
-                <div className="space-y-1 md:col-span-1">
+                <div className="space-y-1 xl:col-span-3">
+                  <Label htmlFor="staff-phone">Phone Number</Label>
+                  <Input
+                    id="staff-phone"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="off"
+                    value={phone}
+                    onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
+                    placeholder="e.g. 98765 43210"
+                    disabled={isCreating}
+                    className="border-border bg-card"
+                    {...invalidProps(phoneErr, "staff-phone-error")}
+                  />
+                  <FieldError id="staff-phone-error" message={phoneErr} />
+                </div>
+                <div className="space-y-1 xl:col-span-3">
+                  <Label htmlFor="staff-email">Email</Label>
+                  <Input
+                    id="staff-email"
+                    type="email"
+                    autoComplete="off"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="e.g. akash@gmail.com"
+                    maxLength={254}
+                    disabled={isCreating}
+                    className="border-border bg-card"
+                    {...invalidProps(emailErr, "staff-email-error")}
+                  />
+                  <FieldError id="staff-email-error" message={emailErr} />
+                </div>
+                <div className="space-y-1 xl:col-span-2">
                   <Label>Role</Label>
                   <Select value={role} onValueChange={(value: StaffRole) => setRoleState(value)} disabled={isCreating}>
                     <SelectTrigger className="border-border bg-card">
@@ -299,8 +415,8 @@ export default function EmployeeAccessPage() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="flex items-end md:col-span-1">
-                  <Button className="w-full" onClick={() => handleCreate()} disabled={!name.trim() || isCreating}>
+                <div className="flex items-end xl:col-span-1">
+                  <Button className="w-full" onClick={() => handleCreate()} disabled={!canCreate || isCreating}>
                     {isCreating ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> : <UserCog className="mr-2 h-4 w-4" />}
                     {isCreating ? "Adding…" : "Add"}
                   </Button>
@@ -311,6 +427,10 @@ export default function EmployeeAccessPage() {
                 <div className="flex items-center gap-2">
                   <KeyRound className="h-3.5 w-3.5 text-primary" />
                   PIN is auto-generated in the background when an employee is created.
+                </div>
+                <div className="mt-1 flex items-center gap-2">
+                  <Phone className="h-3.5 w-3.5 text-primary" />
+                  Add a phone number or email (at least one) so employees with the same name can be told apart.
                 </div>
               </div>
 
@@ -328,12 +448,12 @@ export default function EmployeeAccessPage() {
             </div>
 
             <div className="dashboard-table-shell min-h-0 flex-1 overflow-hidden rounded-lg">
-              <div className="hidden grid-cols-12 border-b border-white/10 px-3 py-2 text-xs font-semibold text-muted-foreground md:grid">
-                <div className="col-span-4">Employee</div>
+              <div className="hidden grid-cols-12 border-b border-white/10 px-3 py-2 text-xs font-semibold text-muted-foreground xl:grid">
+                <div className="col-span-3">Employee</div>
                 <div className="col-span-2">Role</div>
-                <div className="col-span-2">Status</div>
+                <div className="col-span-1">Status</div>
                 <div className="col-span-2">PIN</div>
-                <div className="col-span-2 text-right">Actions</div>
+                <div className="col-span-4 text-right">Actions</div>
               </div>
 
               <div className="h-full overflow-y-auto">
@@ -341,20 +461,26 @@ export default function EmployeeAccessPage() {
                   <div className="px-3 py-6 text-sm text-muted-foreground">No employees added for this cafe yet.</div>
                 ) : (
                   staffProfiles.map((staff) => (
-                    <div key={staff.id} className="border-b border-border p-3 text-sm text-foreground md:px-3 md:py-2">
-                      <div className="flex items-center gap-2 truncate font-medium md:hidden">
-                        <Users className="h-4 w-4 shrink-0 text-primary" />
-                        <span className="truncate">{staff.name}</span>
+                    <div key={staff.id} className="border-b border-border p-3 text-sm text-foreground xl:px-3 xl:py-2">
+                      <div className="flex items-start gap-2 font-medium xl:hidden">
+                        <Users className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                        <div className="min-w-0">
+                          <div className="truncate">{staff.name}</div>
+                          {renderContact(staff)}
+                        </div>
                       </div>
 
-                      <div className="mt-3 grid grid-cols-1 gap-3 md:mt-0 md:grid-cols-12 md:items-center">
-                        <div className="hidden md:col-span-4 md:flex md:items-center md:gap-2 md:truncate md:font-medium">
-                          <Users className="h-4 w-4 text-primary" />
-                          <span className="truncate">{staff.name}</span>
+                      <div className="mt-3 grid grid-cols-1 gap-3 xl:mt-0 xl:grid-cols-12 xl:items-center">
+                        <div className="hidden min-w-0 xl:col-span-3 xl:flex xl:items-start xl:gap-2 xl:font-medium">
+                          <Users className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                          <div className="min-w-0">
+                            <div className="truncate">{staff.name}</div>
+                            {renderContact(staff)}
+                          </div>
                         </div>
 
-                        <div className="md:col-span-2">
-                          <p className="mb-1 text-xs uppercase tracking-wide text-muted-foreground md:hidden">Role</p>
+                        <div className="xl:col-span-2">
+                          <p className="mb-1 text-xs uppercase tracking-wide text-muted-foreground xl:hidden">Role</p>
                           <Select
                             value={staff.role}
                             onValueChange={(value: StaffRole) => void handleSetRole(staff.id, value)}
@@ -370,8 +496,8 @@ export default function EmployeeAccessPage() {
                           </Select>
                         </div>
 
-                        <div className="md:col-span-2">
-                          <p className="mb-1 text-xs uppercase tracking-wide text-muted-foreground md:hidden">Status</p>
+                        <div className="min-w-0 xl:col-span-1">
+                          <p className="mb-1 text-xs uppercase tracking-wide text-muted-foreground xl:hidden">Status</p>
                           <Badge
                             className={staff.isActive ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-200" : "border-red-400/30 bg-red-500/10 text-red-200"}
                           >
@@ -379,14 +505,14 @@ export default function EmployeeAccessPage() {
                           </Badge>
                         </div>
 
-                        <div className="md:col-span-2">
-                          <p className="mb-1 text-xs uppercase tracking-wide text-muted-foreground md:hidden">PIN</p>
-                          <div className="flex items-center gap-2 tracking-wider text-foreground">
+                        <div className="xl:col-span-2">
+                          <p className="mb-1 text-xs uppercase tracking-wide text-muted-foreground xl:hidden">PIN</p>
+                          <div className="flex min-w-0 items-center gap-1 tracking-wider text-foreground">
                             {staff.pinCode ? <PrivatePin key={`${staff.id}:${staff.pinCode}`} value={staff.pinCode}/> : "Not set"}
                             {staff.pinCode && (
                               <button
                                 type="button"
-                                className="text-muted-foreground transition-colors hover:text-primary"
+                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/5 hover:text-primary"
                                 aria-label={`Copy PIN for ${staff.name}`}
                                 onClick={() => copyPin(staff.pinCode as string)}
                                 disabled={Boolean(pendingStaffAction[staff.id])}
@@ -397,11 +523,11 @@ export default function EmployeeAccessPage() {
                           </div>
                         </div>
 
-                        <div className="md:col-span-2">
+                        <div className="min-w-0 xl:col-span-4">
                           {pendingStaffAction[staff.id] && (
                             <span className="mb-2 inline-block text-xs text-primary">{STAFF_ACTION_LABELS[pendingStaffAction[staff.id]]}</span>
                           )}
-                          <div className="grid grid-cols-2 gap-2 md:flex md:items-center md:justify-end">
+                          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center xl:justify-end">
                             <Button
                               variant="outline"
                               size="sm"
@@ -421,9 +547,16 @@ export default function EmployeeAccessPage() {
                             <Button
                               variant="secondary"
                               size="sm"
+                              onClick={() => openContactEditor(staff.id)}
+                              disabled={Boolean(pendingStaffAction[staff.id])}
+                            >
+                              {pendingStaffAction[staff.id] === "contact" ? "Saving…" : "Edit contact"}
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="sm"
                               onClick={() => {setEditingPin(staff.id);setNewPin("");}}
                               disabled={Boolean(pendingStaffAction[staff.id])}
-                              className="col-span-2 md:col-span-1"
                             >
                               {pendingStaffAction[staff.id] === "pin" ? (
                                 <>
@@ -512,7 +645,38 @@ export default function EmployeeAccessPage() {
         </Tabs>
       </div>
       <Dialog open={Boolean(editingPin)} onOpenChange={open=>{if(!open){setEditingPin(null);setNewPin('');}}}>
-        <DialogContent className="sm:max-w-sm"><DialogHeader><DialogTitle>Change staff PIN</DialogTitle></DialogHeader><p className="text-sm text-muted-foreground">Choose a unique 4-digit PIN for this staff member.</p><PrivatePin value={newPin} onChange={setNewPin}/><div className="flex justify-end gap-2"><Button variant="outline" onClick={()=>{setEditingPin(null);setNewPin('');}}>Cancel</Button><Button disabled={newPin.length!==4||Boolean(editingPin&&pendingStaffAction[editingPin])} onClick={()=>{if(editingPin)void handleChangePin(editingPin,newPin);}}>Save PIN</Button></div></DialogContent>
+        <DialogContent className="sm:max-w-sm"><DialogHeader><DialogTitle>Change staff PIN</DialogTitle></DialogHeader><p className="text-sm text-muted-foreground">Choose a unique 4-digit PIN for this staff member.</p><PrivatePin value={newPin} onChange={setNewPin}/><FieldError message={newPinErr}/><div className="flex justify-end gap-2"><Button variant="outline" onClick={()=>{setEditingPin(null);setNewPin('');}}>Cancel</Button><Button disabled={newPin.length!==4||Boolean(newPinErr)||Boolean(editingPin&&pendingStaffAction[editingPin])} onClick={()=>{if(editingPin)void handleChangePin(editingPin,newPin);}}>Save PIN</Button></div></DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(editingContact)} onOpenChange={(open) => { if (!open) closeContactEditor(); }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Edit contact</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {staffProfiles.find((s) => s.id === editingContact)?.name || "Employee"} needs a phone number or email (at least one).
+          </p>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label htmlFor="contact-phone">Phone Number</Label>
+              <Input id="contact-phone" type="tel" inputMode="tel" value={contactPhone} onChange={(e) => setContactPhone(sanitizePhoneInput(e.target.value))} placeholder="e.g. 98765 43210" className="border-border bg-card" {...invalidProps(contactPhoneErr, "contact-phone-error")} />
+              <FieldError id="contact-phone-error" message={contactPhoneErr} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="contact-email">Email</Label>
+              <Input id="contact-email" type="email" maxLength={254} value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} placeholder="e.g. akash@gmail.com" className="border-border bg-card" {...invalidProps(contactEmailErr, "contact-email-error")} />
+              <FieldError id="contact-email-error" message={contactEmailErr} />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={closeContactEditor}>Cancel</Button>
+            <Button
+              disabled={!canSaveContact || Boolean(editingContact && pendingStaffAction[editingContact])}
+              onClick={() => { if (editingContact) void handleSaveContact(editingContact); }}
+            >
+              Save contact
+            </Button>
+          </div>
+        </DialogContent>
       </Dialog>
     </DashboardLayout>
   );

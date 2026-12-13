@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Pencil, Trash2, PlusCircle, Utensils, Pizza, Loader2 } from "lucide-react";
 import { DASHBOARD_URL } from "@/src/config/env";
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 // UTIL LOADER ICON
 function Loader() {
@@ -173,9 +174,7 @@ export default function ManageExtrasPageContent() {
       </header>
 
       {loading ? (
-        <div className="flex w-full justify-center py-16">
-          <Loader />
-        </div>
+        <SectionSkeleton variant="cards" rows={4} label="Loading extras" />
       ) : categories.length === 0 ? (
         <div className="p-4 rounded-lg border border-dashed border-border bg-muted text-muted-foreground text-center">
           No categories found. Add one to get started.

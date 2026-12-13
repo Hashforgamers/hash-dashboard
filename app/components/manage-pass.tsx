@@ -4,7 +4,7 @@ import { buttonVariants } from "@/components/ui/button-variants";
 
 import { useActionFeedback } from "../hooks/use-action-feedback";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import axios from "axios";
 import { Input } from "@/components/ui/input";
 import {
@@ -28,13 +28,19 @@ import {
   IndianRupee,
 } from "lucide-react";
 import { PageHeader } from "./page-header";
+import { SmartInsights } from "@/app/components/smart-insights"
 import { EmptyState, FieldLabel, GhostIconButton, Pill, Segmented, StatChip, formatInr } from "./catalog/catalog-ui";
 import { DASHBOARD_URL } from "@/src/config/env";
+import { SMART_ACTION_EVENT } from "@/lib/smart-actions";
 import { useModuleCache } from "@/app/hooks/useModuleCache";
 import { useIsMobile } from "@/components/ui/use-mobile";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { readEnumParam, updateSearchParams } from "@/lib/deeplink";
 import { jwtDecode } from "jwt-decode";
+import { SectionSkeleton } from "@/components/ui/section-skeleton"
+import { HashLoader } from "@/components/ui/hash-loader"
+import { FieldError } from "@/components/ui/field-error";
+import { amountError, intError, lengthError, nameError } from "@/lib/validation";
 
 /* ------------------------------------------------------------------ */
 /*                          TYPE DEFINITIONS                           */
@@ -61,6 +67,9 @@ type CafePass = {
 /* ------------------------------------------------------------------ */
 /*                          MAIN COMPONENT                             */
 /* ------------------------------------------------------------------ */
+/** An unexpected response shape must not crash the page (passes.filter). */
+const listOf = (data: any): CafePass[] => Array.isArray(data?.passes) ? data.passes : Array.isArray(data) ? data : [];
+
 export default function ManagePassesPage() {
   const { reportError, confirmAction, feedback } = useActionFeedback();
   const [passes, setPasses] = useState<CafePass[]>([]);
@@ -127,7 +136,7 @@ export default function ManagePassesPage() {
     passTypesKey,
     async () => {
       const res = await axios.get(`${DASHBOARD_URL}/api/pass_types`);
-      return res.data || [];
+      return Array.isArray(res.data) ? res.data : [];
     },
     600000,
     passesKey, Boolean(activeVendorId)
@@ -138,12 +147,12 @@ export default function ManagePassesPage() {
     async () => {
       try {
         const res = await axios.get(passBasePath);
-        return res.data?.passes || res.data || [];
+        return listOf(res.data);
       } catch (error: any) {
         if (error?.response?.status === 404) {
           try {
             const fallback = await axios.get(`${passBasePath}/`);
-            return fallback.data?.passes || fallback.data || [];
+            return listOf(fallback.data);
           } catch (fallbackErr: any) {
             if (fallbackErr?.response?.status === 404) return [];
             throw fallbackErr;
@@ -197,6 +206,16 @@ export default function ManagePassesPage() {
     };
     hydrate();
   }, [activeVendorId, cachedPassTypes, cachedPasses, refreshPassTypes, refreshPassesCache]);
+
+  // Offers/passes created from a Smart tip on this page show up straight away.
+  const refreshPassesRef = useRef<() => unknown>(() => undefined);
+  useEffect(() => {
+    const onCreated = (e: Event) => {
+      if ((e as CustomEvent<{ type: string }>).detail?.type === "pass") refreshPassesRef.current();
+    };
+    window.addEventListener(SMART_ACTION_EVENT, onCreated);
+    return () => window.removeEventListener(SMART_ACTION_EVENT, onCreated);
+  }, []);
 
   const refreshPasses = async () => {
     try {
@@ -269,12 +288,11 @@ export default function ManagePassesPage() {
 
   if (!hasMounted) {
     return (
-      <div className="feature-page-content flex items-center justify-center py-12">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
+      <HashLoader label="Loading passes…" />
     );
   }
 
+  refreshPassesRef.current = refreshPasses;
   return (
     <>
       {feedback}
@@ -298,14 +316,12 @@ export default function ManagePassesPage() {
           </div>
         ) : undefined}
       />
+      <SmartInsights page="pass" className="mb-3" />
 
       <div className="feature-page-content feature-page-content-scroll">
         <div className="dashboard-module dashboard-typography flex flex-col gap-5 pb-2">
           {loading ? (
-            <div className="flex items-center justify-center gap-3 py-12 text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin" />
-              <p className="text-sm">Loading passes…</p>
-            </div>
+            <SectionSkeleton variant="cards" rows={4} label="Loading passes" />
           ) : passes.length === 0 ? (
             <section className="gaming-panel rounded-xl border border-dashed border-border">
               <EmptyState icon={BadgeCheck} title="No passes yet"
@@ -489,11 +505,28 @@ function IconInput({ icon: Icon, ...props }: { icon: React.ComponentType<{ class
   );
 }
 
-function DialogActions({ onCancel, busy, busyLabel, label }: { onCancel: () => void; busy: boolean; busyLabel: string; label: string }) {
+/** Checks for the add / edit pass forms. Empty required fields only keep Save disabled. */
+function passErrors(form: { name: string; price: string; days_valid: string; total_hours: string; description: string }, hourBased: boolean) {
+  const hours = String(form.total_hours ?? "").trim();
+  const errors = {
+    name: form.name.trim() ? nameError(form.name, { label: "Pass name", max: 80 }) : null,
+    price: form.price.trim() ? amountError(form.price, { label: "Price", allowZero: false, max: 100000 }) : null,
+    days_valid: String(form.days_valid ?? "").trim() ? intError(form.days_valid, { label: "Validity", min: 1, max: 3650, unit: "days" }) : null,
+    total_hours: hourBased && hours
+      ? (!/^\d+(\.\d{1,2})?$/.test(hours) || Number(hours) <= 0 ? "Total hours must be more than 0, up to 2 decimals"
+        : Number(hours) > 2000 ? "Total hours must be at most 2000" : null)
+      : null,
+    description: lengthError(form.description, { label: "Description", max: 300 }),
+  };
+  const missing = !form.name.trim() || !form.price.trim() || !String(form.days_valid ?? "").trim() || (hourBased && !hours);
+  return { errors, invalid: missing || Object.values(errors).some(Boolean) };
+}
+
+function DialogActions({ onCancel, busy, busyLabel, label, invalid = false }: { onCancel: () => void; busy: boolean; busyLabel: string; label: string; invalid?: boolean }) {
   return (
     <div className="mt-2 flex justify-end gap-2 border-t border-border pt-4">
       <button type="button" onClick={onCancel} disabled={busy} className={cn(buttonVariants({ variant: "outline" }), "h-9 px-4")}>Cancel</button>
-      <button type="submit" disabled={busy} className={cn(buttonVariants(), "ui-action-primary h-9 min-w-[120px] px-4")}>
+      <button type="submit" disabled={busy || invalid} className={cn(buttonVariants(), "ui-action-primary h-9 min-w-[120px] px-4")}>
         {busy ? <><Loader2 className="h-4 w-4 animate-spin" />{busyLabel}</> : label}
       </button>
     </div>
@@ -517,9 +550,11 @@ function AddPassDialog({ passTypes, onSave, buttonClassName }: any) {
     total_hours: "",
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const check = passErrors(form, passMode === "hour_based");
 
   const handleSubmit = async (e: any) => {
     e.preventDefault();
+    if (check.invalid) { reportError(Object.values(check.errors).find(Boolean) || "Fill in the pass name, price and validity."); return; }
     const parsedPrice = Number(form.price);
     const parsedDays = Number(form.days_valid);
     const parsedTotalHours = Number(form.total_hours);
@@ -629,19 +664,22 @@ function AddPassDialog({ passTypes, onSave, buttonClassName }: any) {
           <div>
             <FieldLabel htmlFor="pass-name">Pass name</FieldLabel>
             <Input id="pass-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="e.g. Monthly Gaming Pass" required className="ui-input-surface" />
+              placeholder="e.g. Monthly Gaming Pass" required maxLength={80} aria-invalid={Boolean(check.errors.name) || undefined} className="ui-input-surface" />
+            <FieldError message={check.errors.name} className="mt-1" />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
               <FieldLabel>Price (₹)</FieldLabel>
               <IconInput icon={IndianRupee} type="number" min="0.01" step="0.01" aria-label="Pass price"
-                value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} required />
+                value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} required aria-invalid={Boolean(check.errors.price) || undefined} />
+              <FieldError message={check.errors.price} className="mt-1" />
             </div>
             <div>
               <FieldLabel>Validity (days)</FieldLabel>
               <IconInput icon={CalendarDays} type="number" min="1" step="1" aria-label="Validity in days"
-                value={form.days_valid} onChange={(e) => setForm({ ...form, days_valid: e.target.value })} required />
+                value={form.days_valid} onChange={(e) => setForm({ ...form, days_valid: e.target.value })} required aria-invalid={Boolean(check.errors.days_valid) || undefined} />
+              <FieldError message={check.errors.days_valid} className="mt-1" />
             </div>
           </div>
 
@@ -649,17 +687,19 @@ function AddPassDialog({ passTypes, onSave, buttonClassName }: any) {
             <div>
               <FieldLabel>Total hours</FieldLabel>
               <IconInput icon={Clock} type="number" min="0.01" step="0.01" aria-label="Total pass hours"
-                value={form.total_hours} onChange={(e) => setForm({ ...form, total_hours: e.target.value })} required placeholder="e.g. 50" />
+                value={form.total_hours} onChange={(e) => setForm({ ...form, total_hours: e.target.value })} required placeholder="e.g. 50" aria-invalid={Boolean(check.errors.total_hours) || undefined} />
+              <FieldError message={check.errors.total_hours} className="mt-1" />
             </div>
           )}
 
           <div>
             <FieldLabel htmlFor="pass-description" hint="Optional">Description</FieldLabel>
             <Input id="pass-description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })}
-              placeholder="Short description…" className="ui-input-surface" />
+              placeholder="Short description…" maxLength={300} className="ui-input-surface" />
+            <FieldError message={check.errors.description} className="mt-1" />
           </div>
 
-          <DialogActions onCancel={() => setOpen(false)} busy={isSubmitting} busyLabel="Creating…" label="Create pass" />
+          <DialogActions onCancel={() => setOpen(false)} busy={isSubmitting} busyLabel="Creating…" label="Create pass" invalid={check.invalid} />
         </form>
       </DialogContent>
     </Dialog>
@@ -680,9 +720,12 @@ function EditPassDialog({ passObj, passTypes, onSave }: any) {
     days_valid: String(passObj.days_valid),
     total_hours: String(passObj.total_hours || ""),
   });
+  const isHourBased = passObj.pass_mode === "hour_based";
+  const check = passErrors(form, isHourBased);
 
   const handleSubmit = async (e: any) => {
     e.preventDefault();
+    if (check.invalid) { reportError(Object.values(check.errors).find(Boolean) || "Fill in the pass name, price and validity."); return; }
     const parsedPrice = Number(form.price);
     const parsedDays = Number(form.days_valid);
     const parsedTotalHours = Number(form.total_hours);
@@ -722,8 +765,6 @@ function EditPassDialog({ passObj, passTypes, onSave }: any) {
     }
   };
 
-  const isHourBased = passObj.pass_mode === "hour_based";
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -743,19 +784,22 @@ function EditPassDialog({ passObj, passTypes, onSave }: any) {
           <div>
             <FieldLabel htmlFor={`pass-name-${passObj.id}`}>Pass name</FieldLabel>
             <Input id={`pass-name-${passObj.id}`} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="Pass name" required className="ui-input-surface" />
+              placeholder="Pass name" required maxLength={80} aria-invalid={Boolean(check.errors.name) || undefined} className="ui-input-surface" />
+            <FieldError message={check.errors.name} className="mt-1" />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
               <FieldLabel>Price (₹)</FieldLabel>
               <IconInput icon={IndianRupee} type="number" min="0.01" step="0.01" aria-label="Pass price"
-                value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} required />
+                value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} required aria-invalid={Boolean(check.errors.price) || undefined} />
+              <FieldError message={check.errors.price} className="mt-1" />
             </div>
             <div>
               <FieldLabel>Validity (days)</FieldLabel>
               <IconInput icon={CalendarDays} type="number" min="1" step="1" aria-label="Validity in days"
-                value={form.days_valid} onChange={(e) => setForm({ ...form, days_valid: e.target.value })} required />
+                value={form.days_valid} onChange={(e) => setForm({ ...form, days_valid: e.target.value })} required aria-invalid={Boolean(check.errors.days_valid) || undefined} />
+              <FieldError message={check.errors.days_valid} className="mt-1" />
             </div>
           </div>
 
@@ -763,17 +807,19 @@ function EditPassDialog({ passObj, passTypes, onSave }: any) {
             <div>
               <FieldLabel>Total hours</FieldLabel>
               <IconInput icon={Clock} type="number" min="0.01" step="0.01" aria-label="Total pass hours"
-                value={form.total_hours} onChange={(e) => setForm({ ...form, total_hours: e.target.value })} />
+                value={form.total_hours} onChange={(e) => setForm({ ...form, total_hours: e.target.value })} aria-invalid={Boolean(check.errors.total_hours) || undefined} />
+              <FieldError message={check.errors.total_hours} className="mt-1" />
             </div>
           )}
 
           <div>
             <FieldLabel htmlFor={`pass-description-${passObj.id}`} hint="Optional">Description</FieldLabel>
             <Input id={`pass-description-${passObj.id}`} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })}
-              placeholder="Short description…" className="ui-input-surface" />
+              placeholder="Short description…" maxLength={300} className="ui-input-surface" />
+            <FieldError message={check.errors.description} className="mt-1" />
           </div>
 
-          <DialogActions onCancel={() => setOpen(false)} busy={isSubmitting} busyLabel="Saving…" label="Save changes" />
+          <DialogActions onCancel={() => setOpen(false)} busy={isSubmitting} busyLabel="Saving…" label="Save changes" invalid={check.invalid} />
         </form>
       </DialogContent>
     </Dialog>

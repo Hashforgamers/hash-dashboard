@@ -15,6 +15,7 @@ import {
 } from "@/lib/schedule-map"
 import { CUSTOM_STEP_MINUTES, DURATION_CHIPS, chipDurationLabel, durationLabel, formatRupees } from "@/lib/desk-bill"
 import ExtraBookingOverlay from "../extraBookingOverlay"
+import { KioskSessionEndDialog, type KioskEndTarget } from "../kiosk-session-end"
 import MealDetailsModal from "../mealsDetailmodal"
 import { calculateExtraAmount, calculateExtraTime, formatTime, normalizeLiveSlot, releaseSlot } from "../current-slot"
 import { ActionButton } from "./booking-actions"
@@ -162,6 +163,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
 
   // ---- Booking actions (same flows as the Upcoming list / Gaming Stations map) ----
   const [endSlot, setEndSlot] = useState<any | null>(null)
+  const [endKiosk, setEndKiosk] = useState<KioskEndTarget | null>(null)
   const [meals, setMeals] = useState<{ bookingId: string; name: string; station?: string } | null>(null)
   const afterAction = () => { setOpenId(null); void refreshLanding(true); void refreshConsoles(true) }
   const actions = useBookingActionHost(vendorId, afterAction)
@@ -208,7 +210,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
             </div>
             <div className="grid grid-cols-2 gap-2">
               <ActionButton rule={rules.meals} onClick={() => { onClose(); setMeals({ bookingId: String(st.bookingId), name: st.player || "Guest", station: st.code }) }}><UtensilsCrossed className="h-3.5 w-3.5" />Add meal / snacks</ActionButton>
-              <ActionButton rule={rules.end} tone="danger" onClick={() => { onClose(); setEndSlot(normalizeLiveSlot(st.liveSlot)) }}><Power className="h-3.5 w-3.5" />{rules.due ? "End & collect" : "End session"}</ActionButton>
+              <ActionButton rule={rules.end} tone="danger" onClick={() => { onClose(); if (st.liveSlot) setEndSlot(normalizeLiveSlot(st.liveSlot)); else if (st.qrSessionId) setEndKiosk({ sessionId: st.qrSessionId, code: st.code, player: st.player }) }}><Power className="h-3.5 w-3.5" />{rules.due ? "End & collect" : "End session"}</ActionButton>
               {b && <ActionButton rule={{ enabled: true, reason: "" }} className="col-span-2" onClick={() => { onClose(); actions.details({ booking: b, code: st.code, name: st.fullName, live: true }) }}><Eye className="h-3.5 w-3.5" />Details</ActionButton>}
             </div>
           </> : b ? <UpcomingActionGrid booking={b} code={st.code} name={st.fullName} now={now} host={actions} before={onClose} /> : null}
@@ -460,6 +462,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
           setRefreshSlots={() => afterAction()} setSelectedSlot={setEndSlot}
           calculateExtraTime={calculateExtraTime} calculateExtraAmount={calculateExtraAmount} formatTime={formatTime} releaseSlot={releaseSlot} />
       )}
+      {endKiosk && <KioskSessionEndDialog vendorId={vendorId} target={endKiosk} onClose={() => setEndKiosk(null)} onDone={afterAction} />}
 
     </div>
   )

@@ -82,7 +82,9 @@ export interface NavItemPermission {
 export const NAV_PERMISSION_MAP: NavItemPermission[] = [
   { href: "/cafe-wallet", permission: "wallet.topup" },
   { href: "/dashboard", permission: "dashboard.view" },
+  { href: "/analytics", permission: "dashboard.view" },
   { href: "/gaming", permission: "gaming.manage" },
+  { href: "/pc-kiosk", permission: "gaming.manage" },
   { href: "/booking", permission: "booking.manage" },
   { href: "/booking-link", permission: "booking.manage" },
   { href: "/transaction", permission: "transactions.view" },
@@ -96,6 +98,7 @@ export const NAV_PERMISSION_MAP: NavItemPermission[] = [
   { href: "/games", permission: "games.manage" },
   { href: "/tournaments", permission: "tournaments.manage" },
   { href: "/reviews", permission: "reviews.manage" },
+  { href: "/instagram", permission: "account.manage" },
   { href: "/select-cafe", permission: "cafe.switch" },
   { href: "/account", permission: "account.manage" },
   { href: "/subscription", permission: "subscription.manage" },

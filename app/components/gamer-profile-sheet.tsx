@@ -8,6 +8,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DASHBOARD_URL } from "@/src/config/env"
+import { SectionSkeleton, InlineSkeleton } from "@/components/ui/section-skeleton"
 
 export interface GamerHistoryEntry {
   transaction_id: number
@@ -133,7 +134,7 @@ export function GamerProfileSheet({ vendorId, gamerId, booking, onOpenChange }: 
       <SheetContent side="right" className="dashboard-module flex w-full flex-col gap-4 overflow-hidden sm:max-w-2xl">
         <SheetHeader className="shrink-0 text-left">
           <SheetTitle className="flex flex-wrap items-center gap-2">
-            {profile?.name || booking?.name || (loading ? "Loading…" : "Gamer")}
+            {profile?.name || booking?.name || (loading ? <InlineSkeleton className="w-32" label="Loading gamer" /> : "Gamer")}
             {profile && <Badge variant={tierBadgeVariant(profile.membershipTier)}>{profile.membershipTier}</Badge>}
           </SheetTitle>
           <SheetDescription asChild>
@@ -157,7 +158,7 @@ export function GamerProfileSheet({ vendorId, gamerId, booking, onOpenChange }: 
           </div>
         )}
 
-        {loading && <div className="dashboard-empty-state"><Loader2 className="h-5 w-5 animate-spin" />Loading history…</div>}
+        {loading && <SectionSkeleton variant="list" rows={4} label="Loading history" />}
         {error && (booking
           ? <p className="text-sm text-muted-foreground">No earlier visits recorded at this cafe.</p>
           : <div role="alert" className="dashboard-error-banner text-sm">{error}</div>)}
