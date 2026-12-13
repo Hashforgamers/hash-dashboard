@@ -94,7 +94,8 @@ export function KioskSessionEndDialog({ vendorId, target, onClose, onDone }: {
         setError(`Session ended. Final amount is ${rupees(final)}: confirm what you received.`)
         onDone(); return
       }
-      toast.success(final > 0 ? `${target.code} is free. ${rupees(final)} left on ${name}'s tab (Live sessions).` : `${target.code} is free.`)
+      // Kid accounts: the server also puts the due on the kid's Gamer credit account.
+      toast.success(final > 0 ? `${target.code} is free. ${rupees(final)} left on ${name}'s tab (Live sessions${result.kid_credit ? " and Gamer credit" : ""}).` : `${target.code} is free.`)
       onDone(); onClose()
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not end the session. Try again.")

@@ -17,6 +17,8 @@ export type ManagedAccount = {
   must_change_password:boolean; locked:boolean; locked_until:string|null; password_changed_at:string|null;
   last_login_at:string|null; created_by:string; created_at:string|null;
   balance:number; reserved:number; available_balance:number;
+  /** Paise owed for kid PC sessions ended without payment (also on Gamer credit). */
+  credit_due?:number|null;
 };
 export type DeskGamer = CafeGamer & {managed?:ManagedAccount; credentials?:{password:string; mustChange:boolean; reason:'created'|'reset'}};
 
