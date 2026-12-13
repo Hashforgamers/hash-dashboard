@@ -433,6 +433,9 @@ svg[data-search-icon],
 }
 /* New session: two-panel dialog (floor map | details) covers most of the screen. */
 .slot-booking-modal.slot-booking-wide { max-width: min(1600px, 100%); max-height: none; }
+/* New session opens as a drawer from the left: full height, square edge on the
+   screen side, so staff get the whole viewport and the form scrolls inside. */
+.slot-booking-modal.slot-booking-drawer { height: 100vh; height: 100dvh; max-width: min(1600px, 100%); max-height: none; border-radius: 0 12px 12px 0 !important; border-top: 0; border-bottom: 0; border-left: 0; }
 .slot-booking-title { color: hsl(var(--foreground)); font-weight: 600; }
 .slot-booking-context { color: hsl(var(--muted-foreground)); }
 .slot-booking-modal .slot-section-title { font-weight: 600; }
