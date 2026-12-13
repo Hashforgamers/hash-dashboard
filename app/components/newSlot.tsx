@@ -2508,22 +2508,19 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
   return createPortal(
     <AnimatePresence>
       <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.18 }}
+        initial={false}
         style={{ zIndex: overlayZIndex }}
-        className="fixed inset-0 flex items-stretch justify-start bg-black/60 backdrop-blur-sm"
+        className="fixed inset-0 flex items-stretch justify-end bg-black/60 backdrop-blur-sm animate-in fade-in-0 duration-500"
       >
+        {/* Same slide-in as the gamer profile panel (components/ui/sheet.tsx side="right"). */}
         <motion.div
-          initial={{ x: "-100%" }}
-          animate={{ x: 0 }}
-          transition={{ type: "tween", ease: [0.32, 0.72, 0, 1], duration: 0.28 }}
+          initial={false}
           role="dialog"
           data-booking-form
           aria-modal="true"
           aria-label="New Gaming Session"
           onKeyDown={confirmOnEnter}
-          className="slot-booking-modal slot-booking-wide slot-booking-drawer flex h-full w-full flex-col overflow-hidden border-r shadow-2xl sm:w-[94vw]"
+          className="slot-booking-modal slot-booking-wide slot-booking-drawer flex h-full w-full flex-col overflow-hidden border-l bg-card shadow-[0_24px_64px_rgba(0,0,0,0.5)] animate-in slide-in-from-right duration-500 ease-in-out sm:w-[94vw]"
         >
           <div className="slot-booking-modal-header relative flex items-center justify-between gap-3 border-b px-5 py-3.5">
             <div className="min-w-0">
