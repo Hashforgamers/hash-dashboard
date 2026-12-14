@@ -1,6 +1,6 @@
 "use client"
-import { useCallback, useEffect, useMemo, useState } from "react"
-import { ChevronDown, Download, Gamepad2, Loader2, Monitor, Plus, RefreshCw, Search, Wrench } from "lucide-react"
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
+import { Check, ChevronDown, Clock, Download, Gamepad2, KeyRound, Loader2, Monitor, MonitorPlay, Plus, RefreshCw, Search, Wrench, Zap } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -9,12 +9,15 @@ import { useAccess } from "@/app/context/AccessContext"
 import { cafeCall } from "@/lib/cafe-api"
 import { cn } from "@/lib/utils"
 import {
-  STORE_LABELS, ago, formatBytes, gameFilter, pcsNeedingUpdate, roleAtLeast,
-  type Game, type GamesResponse, type Pc,
+  STORE_LABELS, ago, defaultInstallTargets, formatBytes, gameFilter, launcherState, pcsNeedingUpdate, remoteSupport, roleAtLeast,
+  type Game, type GamesResponse, type LauncherReport, type LauncherState, type Pc,
 } from "@/lib/pc-manage"
 import { usePcFleet } from "./pcs-panel"
 import { Empty, Stat, StatusChip, Tone, sendAction } from "./shared"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
+import { launcherMonogram, type LauncherKey } from "@/lib/kiosk-settings"
+import type { StartOptions } from "@/lib/pc-remote-control"
+import { RemoteConnectDialog, RemoteDesktopView, type RemoteRequest } from "./remote-desktop"
 
 const STATE: Record<string, { tone: "ok" | "warn" | "bad" | "busy" | "off"; label: string }> = {
   up_to_date: { tone: "ok", label: "Up to date" }, update_available: { tone: "warn", label: "Update available" },
@@ -35,6 +38,9 @@ export function GamesPanel({ vendorId }: { vendorId: number }) {
   const [store, setStore] = useState("all")
   const [open, setOpen] = useState<string | null>(null)
   const [install, setInstall] = useState<Game | "new" | null>(null)
+  // Signing a PC in to a launcher happens on the PC itself, through Remote control.
+  const [connect, setConnect] = useState<RemoteRequest | null>(null)
+  const [remote, setRemote] = useState<{ pc: Pc; opts: StartOptions } | null>(null)
 
   const load = useCallback(async () => {
     try { setData(await cafeCall<GamesResponse>(`/${vendorId}/pc-games`)); setError("") }
@@ -143,7 +149,10 @@ export function GamesPanel({ vendorId }: { vendorId: number }) {
       </div>
 
       {install && <InstallDialog vendorId={vendorId} game={install === "new" ? null : install} pcs={fleet.data?.items || []}
-        onClose={() => setInstall(null)} onSent={load} />}
+        onClose={() => setInstall(null)} onSent={load} onSignIn={pc => { setInstall(null); setConnect({ pc, mode: "control" }) }} />}
+      {connect && <RemoteConnectDialog vendorId={vendorId} request={connect} onClose={() => setConnect(null)}
+        onStart={opts => { setRemote({ pc: connect.pc, opts }); setConnect(null) }} />}
+      {remote && <RemoteDesktopView pc={remote.pc} opts={remote.opts} onClose={() => { setRemote(null); fleet.load() }} />}
     </div>
   )
 }
@@ -189,34 +198,93 @@ function GameRows({ vendorId, game, canManage, isOwner }: { vendorId: number; ga
 }
 
 type CatalogItem = { store: string; game_id: string; name: string; image_url?: string | null }
+type KioskPcsResponse = { items: { console_id: number; summary: null | { launchers?: LauncherReport[] } }[] }
 
-/** Install a new game (Steam search or any store id), or add an existing one to the PCs missing it,
- * either by download or by copying from a PC that has it over the cafe LAN. */
-function InstallDialog({ vendorId, game, pcs, onClose, onSent }: { vendorId: number; game: Game | null; pcs: Pc[]; onClose: () => void; onSent: () => void }) {
-  const [pick, setPick] = useState<CatalogItem | null>(game ? { store: game.store, game_id: game.game_id, name: game.name } : null)
+const SHORT_STORE: Record<string, string> = { epic: "Epic", xbox: "Xbox" }
+const INSTALL_STORES = ["steam", "riot", "epic", "battlenet", "ea_app", "ubisoft", "gog", "xbox", "rockstar"] as const
+
+function LauncherMark({ store, size = "md" }: { store: string; size?: "sm" | "md" }) {
+  const m = launcherMonogram(store as LauncherKey)
+  return (
+    <span className={cn("grid shrink-0 place-items-center rounded-lg font-bold text-white ring-1 ring-white/15", size === "sm" ? "h-6 w-6 text-[10px]" : "h-8 w-8 text-xs")}
+      style={{ backgroundColor: m.color }} aria-hidden>{m.text}</span>
+  )
+}
+
+function StepLabel({ n, title, hint, done }: { n: number; title: string; hint?: ReactNode; done?: boolean }) {
+  return (
+    <div className="mb-2.5 flex items-center gap-2.5">
+      <span className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-semibold ring-1",
+        done ? "bg-emerald-500/15 text-emerald-400 ring-emerald-400/30" : "bg-white/[0.06] text-foreground ring-white/10")}>
+        {done ? <Check className="h-3.5 w-3.5" /> : n}
+      </span>
+      <p className="text-sm font-semibold text-foreground">{title}</p>
+      {hint && <span className="ml-auto text-xs text-muted-foreground">{hint}</span>}
+    </div>
+  )
+}
+
+const SIGN_IN: Record<LauncherState, { tone: "ok" | "warn" | "bad" | "off"; label: string }> = {
+  signed_in: { tone: "ok", label: "Signed in" }, signed_out: { tone: "warn", label: "Not signed in" },
+  not_installed: { tone: "bad", label: "Launcher not installed" }, unknown: { tone: "off", label: "Sign-in not reported" },
+}
+
+/** Install a new game (store search or a launcher's game id), or add an existing one to the PCs missing it,
+ * either by download or by copying from a PC that has it over the cafe LAN. Store installs run through the
+ * launcher on each gaming PC, so each PC shows whether that launcher is signed in, with a Remote control sign-in. */
+function InstallDialog({ vendorId, game, pcs, onClose, onSent, onSignIn }: {
+  vendorId: number; game: Game | null; pcs: Pc[]; onClose: () => void; onSent: () => void; onSignIn: (pc: Pc) => void
+}) {
+  const [launcher, setLauncher] = useState<string>(game?.store || "steam")
+  const [pick, setPick] = useState<CatalogItem | null>(game ? { store: game.store, game_id: game.game_id, name: game.name, image_url: game.image_url } : null)
   const [q, setQ] = useState("")
   const [results, setResults] = useState<CatalogItem[]>([])
+  const [searched, setSearched] = useState(false)
   const [searching, setSearching] = useState(false)
-  const [manual, setManual] = useState({ store: "steam", game_id: "", name: "" })
-  const [launcher, setLauncher] = useState("steam")
-  const [targets, setTargets] = useState<Set<number>>(new Set(game ? game.missing_on.map(m => m.console_id) : []))
+  const [manualOpen, setManualOpen] = useState(false)
+  const [manual, setManual] = useState({ game_id: "", name: "" })
+  const [targets, setTargets] = useState<Set<number>>(new Set())
+  const [touched, setTouched] = useState(false)
   const [source, setSource] = useState<number | "download">(game?.pcs[0]?.console_id ?? "download")
   const [when, setWhen] = useState<"idle" | "now">("idle")
   const [sending, setSending] = useState(false)
+  const [launchers, setLaunchers] = useState<Record<number, LauncherReport[] | undefined>>({})
 
-  async function search(store = launcher, query = q) {
-    if (store === "steam" && !query.trim()) return
+  useEffect(() => {
+    let live = true
+    cafeCall<KioskPcsResponse>(`/${vendorId}/kiosk-pcs`)
+      .then(r => { if (live) setLaunchers(Object.fromEntries(r.items.map(i => [i.console_id, i.summary?.launchers]))) })
+      .catch(() => {})
+    return () => { live = false }
+  }, [vendorId])
+
+  const search = useCallback(async (store: string, query: string) => {
+    if (store === "steam" && !query.trim()) { setResults([]); setSearched(false); return }
     setSearching(true)
     try { setResults((await cafeCall<{ items: CatalogItem[] }>(`/${vendorId}/pc-games/catalog?store=${store}&q=${encodeURIComponent(query.trim())}`)).items) }
     catch { setResults([]) }
-    setSearching(false)
-  }
-  function pickLauncher(store: string) {
-    setLauncher(store); setResults([]); setManual(m => ({ ...m, store }))
-    if (store !== "steam") void search(store, "")
-  }
-  const chosen = pick || (manual.game_id && manual.name ? manual : null)
+    setSearching(false); setSearched(true)
+  }, [vendorId])
+  // Search as you type (Steam), or list the launcher's known games straight away (other launchers).
+  useEffect(() => {
+    if (game) return
+    const t = setTimeout(() => { void search(launcher, q) }, launcher === "steam" ? 350 : 0)
+    return () => clearTimeout(t)
+  }, [game, launcher, q, search])
+
+  const chosen = pick || (manualOpen && manual.game_id && manual.name ? { store: launcher, ...manual } : null)
+  const store = chosen?.store || launcher
   const linked = pcs.filter(p => p.linked)
+  const have = useMemo(() => new Set(game?.pcs.map(x => x.console_id) || []), [game])
+  // Until staff pick PCs themselves, tick every PC that can take it (signed in, or not reported).
+  useEffect(() => {
+    if (!touched) setTargets(new Set(defaultInstallTargets(linked, store, launchers, [...have])))
+  }, [touched, store, launchers, have, linked.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  const signedIn = linked.filter(p => launcherState(launchers[p.console_id], store) === "signed_in").length
+  const needSignIn = linked.filter(p => !have.has(p.console_id) && launcherState(launchers[p.console_id], store) === "signed_out")
+
+  function pickLauncher(next: string) { setLauncher(next); setPick(null); setQ(""); setResults([]); setSearched(false); setManual({ game_id: "", name: "" }) }
+  function toggle(id: number) { setTouched(true); setTargets(t => { const n = new Set(t); if (n.has(id)) n.delete(id); else n.add(id); return n }) }
 
   async function send() {
     if (!chosen || !targets.size) return
@@ -230,87 +298,180 @@ function InstallDialog({ vendorId, game, pcs, onClose, onSent }: { vendorId: num
     if (ok) { onSent(); onClose() }
   }
 
+  const label = STORE_LABELS[store] || store
   return (
     <Dialog open onOpenChange={v => !v && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{game ? `Add ${game.name} to more PCs` : "Install a game"}</DialogTitle>
-          <DialogDescription>Store games install through the store app signed in on each PC (the cafe&apos;s account must own the game). Copying over LAN from a PC that already has it saves internet data.</DialogDescription>
-        </DialogHeader>
-        {!game && !pick && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap gap-1.5">
-              {["steam", "riot", "epic", "battlenet", "ea_app", "ubisoft", "gog", "xbox", "rockstar"].map(s => (
-                <Button key={s} size="sm" variant={launcher === s ? "default" : "outline"} onClick={() => pickLauncher(s)}>{STORE_LABELS[s]}</Button>
-              ))}
-            </div>
-            {launcher !== "steam" && (
-              <p className="text-xs text-muted-foreground">The PC opens {STORE_LABELS[launcher]}&apos;s own installer for the game and reports progress. The launcher must be signed in on the PC; if it asks for anything, finish it with Remote control.</p>
-            )}
-            <div className="flex gap-2">
-              <Input placeholder={launcher === "steam" ? "Search Steam, e.g. Counter-Strike 2" : `Filter ${STORE_LABELS[launcher]} games`} value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === "Enter" && search()} />
-              <Button onClick={() => search()} disabled={searching}>{searching ? <Loader2 className="h-4 w-4 animate-spin" /> : "Search"}</Button>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {results.map(r => (
-                <button key={r.game_id} type="button" onClick={() => setPick(r)} className="flex items-center gap-2 rounded-lg border p-2 text-left text-sm hover:border-foreground/30">
-                  {r.image_url ? <img src={r.image_url} alt="" className="h-8 w-14 rounded object-cover" /> : null}<span className="truncate">{r.name}</span>
-                </button>
-              ))}
-            </div>
-            <div className="rounded-lg border p-3">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Or enter the store id</p>
-              <div className="grid gap-2 sm:grid-cols-3">
-                <select className="h-9 rounded-md border bg-background px-2 text-sm" value={manual.store} onChange={e => setManual(m => ({ ...m, store: e.target.value }))}>
-                  {["steam", "epic", "riot", "battlenet", "ea_app", "ubisoft", "gog", "xbox", "rockstar"].map(s => <option key={s} value={s}>{STORE_LABELS[s]}</option>)}
-                </select>
-                 <Input placeholder={manual.store === "steam" ? "Store id (e.g. 730)" : manual.store === "riot" ? "Product id (e.g. valorant)" : "Launcher's game id"} value={manual.game_id} onChange={e => setManual(m => ({ ...m, game_id: e.target.value.trim() }))} />
-                <Input placeholder="Game name" value={manual.name} onChange={e => setManual(m => ({ ...m, name: e.target.value }))} />
-              </div>
+      <DialogContent className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+        <DialogHeader className="border-b border-white/[0.06] px-6 pb-4 pt-5">
+          <div className="flex items-center gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground"><Download className="h-5 w-5" /></span>
+            <div className="min-w-0">
+              <DialogTitle className="text-lg">{game ? `Add ${game.name} to more PCs` : "Install a game"}</DialogTitle>
+              <DialogDescription className="text-xs">
+                Installs run on the gaming PCs, through each PC&apos;s own launcher signed in with your cafe&apos;s account. The admin PC doesn&apos;t need any launcher.
+              </DialogDescription>
             </div>
           </div>
-        )}
-        {chosen && (
-          <div className="space-y-4">
-            <p className="text-sm"><span className="font-medium">{chosen.name}</span> <span className="text-muted-foreground">({STORE_LABELS[chosen.store] || chosen.store} {chosen.game_id})</span>
-              {!game && pick && <Button size="sm" variant="link" onClick={() => setPick(null)}>Change</Button>}</p>
-            <div>
-              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Install on</p>
-              <div className="flex flex-wrap gap-2">
-                {linked.map(p => {
-                  const has = !!game?.pcs.some(x => x.console_id === p.console_id)
-                  const on = targets.has(p.console_id)
-                  return (
-                    <button key={p.console_id} type="button" disabled={has} onClick={() => setTargets(t => { const n = new Set(t); if (n.has(p.console_id)) n.delete(p.console_id); else n.add(p.console_id); return n })}
-                      className={cn("rounded-md border px-2.5 py-1 text-sm", on && "border-primary bg-primary/10", has && "cursor-not-allowed opacity-40")}>
-                      {p.console_name}{has ? " ✓" : ""}
-                    </button>
-                  )
-                })}
+        </DialogHeader>
+
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-5">
+          {/* 1. Game */}
+          <section>
+            <StepLabel n={1} title={game ? "Game" : "Choose the game"} done={!!chosen} />
+            {game || pick ? (
+              <div className="flex items-center gap-3 rounded-xl border border-primary/50 bg-primary/[0.06] p-2.5">
+                {chosen?.image_url ? <img src={chosen.image_url} alt="" className="h-12 w-[86px] rounded-lg object-cover ring-1 ring-white/10" />
+                  : <span className="grid h-12 w-[86px] place-items-center rounded-lg bg-white/[0.04] ring-1 ring-white/10"><LauncherMark store={store} /></span>}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">{chosen?.name}</p>
+                  <p className="text-xs text-muted-foreground">{label} · id {chosen?.game_id}</p>
+                </div>
+                {!game && <Button size="sm" variant="ghost" onClick={() => setPick(null)}>Change</Button>}
               </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+                  {INSTALL_STORES.map(s => {
+                    const on = launcher === s
+                    const n = linked.filter(p => launcherState(launchers[p.console_id], s) === "signed_in").length
+                    return (
+                      <button key={s} type="button" onClick={() => pickLauncher(s)} aria-pressed={on}
+                        className={cn("flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition",
+                          on ? "border-primary/60 bg-primary/[0.08] ring-1 ring-primary/40" : "border-white/[0.07] bg-white/[0.02] hover:border-white/20")}>
+                        <LauncherMark store={s} size="sm" />
+                        <span className="min-w-0">
+                          <span className="block truncate text-[13px] font-medium">{SHORT_STORE[s] || STORE_LABELS[s]}</span>
+                          <span className="block text-[10px] text-muted-foreground">{Object.keys(launchers).length ? `${n} signed in` : " "}</span>
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input className="h-10 pl-9" autoFocus placeholder={launcher === "steam" ? "Search Steam, e.g. Counter-Strike 2" : `Filter ${label} games`}
+                    value={q} onChange={e => setQ(e.target.value)} />
+                  {searching && <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
+                </div>
+                {results.length > 0 ? (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {results.map(r => (
+                      <button key={`${r.store}:${r.game_id}`} type="button" onClick={() => setPick(r)}
+                        className="group flex items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.02] p-2 text-left transition hover:border-primary/50 hover:bg-primary/[0.05]">
+                        {r.image_url ? <img src={r.image_url} alt="" className="h-11 w-[78px] shrink-0 rounded-lg object-cover ring-1 ring-white/10" />
+                          : <span className="grid h-11 w-[78px] shrink-0 place-items-center rounded-lg bg-white/[0.04] ring-1 ring-white/10"><LauncherMark store={r.store} size="sm" /></span>}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">{r.name}</span>
+                          <span className="block truncate text-[11px] text-muted-foreground">{STORE_LABELS[r.store] || r.store} · {r.game_id}</span>
+                        </span>
+                        <span className="mr-1 text-xs font-medium text-primary opacity-0 transition group-hover:opacity-100">Select</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : searched && !searching ? (
+                  <p className="rounded-xl border border-dashed border-white/[0.08] px-4 py-5 text-center text-sm text-muted-foreground">No {label} games match. Try another name, or enter its id below.</p>
+                ) : null}
+                <div className="rounded-xl border border-white/[0.06]">
+                  <button type="button" onClick={() => setManualOpen(o => !o)} className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-xs text-muted-foreground hover:text-foreground">
+                    <ChevronDown className={cn("h-3.5 w-3.5 transition", manualOpen && "rotate-180")} />Can&apos;t find it? Enter {label}&apos;s game id
+                  </button>
+                  {manualOpen && (
+                    <div className="grid gap-2 border-t border-white/[0.06] p-3 sm:grid-cols-2">
+                      <Input placeholder={launcher === "steam" ? "Steam app id, e.g. 730" : launcher === "riot" ? "Product id, e.g. valorant" : "Launcher's game id"}
+                        value={manual.game_id} onChange={e => setManual(m => ({ ...m, game_id: e.target.value.trim() }))} />
+                      <Input placeholder="Game name, as staff will see it" value={manual.name} onChange={e => setManual(m => ({ ...m, name: e.target.value }))} />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* 2. PCs */}
+          <section>
+            <StepLabel n={2} title="Install on" done={targets.size > 0}
+              hint={<>{signedIn} of {linked.length} PCs signed in to {label}
+                <button type="button" className="ml-3 font-medium text-primary hover:underline" onClick={() => { setTouched(true); setTargets(new Set(linked.filter(p => !have.has(p.console_id)).map(p => p.console_id))) }}>All</button>
+                <button type="button" className="ml-2 font-medium text-muted-foreground hover:text-foreground" onClick={() => { setTouched(true); setTargets(new Set()) }}>None</button></>} />
+            {needSignIn.length > 0 && (
+              <div className="mb-2.5 flex items-start gap-2.5 rounded-xl border border-amber-400/25 bg-amber-500/[0.07] px-3 py-2.5 text-xs text-amber-100">
+                <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                <span>{needSignIn.length} PC{needSignIn.length === 1 ? " isn't" : "s aren't"} signed in to {label}. Press <b>Sign in</b> to open the PC with Remote control and sign in once with your cafe&apos;s {label} account; the PC remembers it.</span>
+              </div>
+            )}
+            <div className="divide-y divide-white/[0.05] overflow-hidden rounded-xl border border-white/[0.07]">
+              {linked.length === 0 && <p className="px-4 py-5 text-center text-sm text-muted-foreground">No PC has the kiosk app linked yet.</p>}
+              {linked.map(p => {
+                const already = have.has(p.console_id)
+                const on = targets.has(p.console_id)
+                const st = launcherState(launchers[p.console_id], store)
+                const sign = SIGN_IN[st]
+                const rc = remoteSupport(p)
+                return (
+                  <div key={p.console_id} className={cn("flex items-center gap-3 px-3 py-2.5 transition", on && "bg-primary/[0.05]", already && "opacity-60")}>
+                    <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--primary))]" checked={on} disabled={already} onChange={() => toggle(p.console_id)} aria-label={`Install on ${p.console_name}`} />
+                    <button type="button" disabled={already} onClick={() => toggle(p.console_id)} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
+                      <span className={cn("h-2 w-2 shrink-0 rounded-full", p.online ? (p.busy ? "bg-primary" : "bg-emerald-400") : "bg-zinc-500")} />
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium">{p.console_name}</span>
+                        <span className="block text-[11px] text-muted-foreground">{already ? "Already has it" : !p.online ? "Offline · installs when it's back" : p.busy ? "In session · installs when free" : "Free"}</span>
+                      </span>
+                    </button>
+                    {!already && <Tone tone={sign.tone}>{sign.label}</Tone>}
+                    {!already && (st === "signed_out" || st === "not_installed") && (
+                      <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!rc.control} title={rc.control ? `Open ${p.console_name} with Remote control` : "PC offline or needs the latest kiosk app"}
+                        onClick={() => onSignIn(p)}><MonitorPlay className="mr-1 h-3.5 w-3.5" />{st === "signed_out" ? "Sign in" : "Set up"}</Button>
+                    )}
+                  </div>
+                )
+              })}
             </div>
+          </section>
+
+          {/* 3. How */}
+          <section className="grid gap-5 sm:grid-cols-2">
             <div>
-              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Get it from</p>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant={source === "download" ? "default" : "outline"} onClick={() => setSource("download")}>Download from the store</Button>
+              <StepLabel n={3} title="Get it from" />
+              <div className="flex flex-wrap gap-1.5">
+                <Seg on={source === "download"} onClick={() => setSource("download")}><Download className="mr-1.5 h-3.5 w-3.5" />Download from {label}</Seg>
                 {(game?.pcs || []).map(p => (
-                  <Button key={p.console_id} size="sm" variant={source === p.console_id ? "default" : "outline"} onClick={() => setSource(p.console_id)}>Copy from {p.console_name} (LAN)</Button>
+                  <Seg key={p.console_id} on={source === p.console_id} onClick={() => setSource(p.console_id)}>Copy from {p.console_name} (LAN)</Seg>
                 ))}
               </div>
+              {(game?.pcs.length || 0) > 0 && <p className="mt-1.5 text-[11px] text-muted-foreground">Copying from a PC on your network saves internet data.</p>}
             </div>
-            <div className="flex gap-2">
-              <Button size="sm" variant={when === "idle" ? "default" : "outline"} onClick={() => setWhen("idle")}>When the PC is free</Button>
-              <Button size="sm" variant={when === "now" ? "default" : "outline"} onClick={() => setWhen("now")}>Now</Button>
+            <div>
+              <StepLabel n={4} title="When" />
+              <div className="flex flex-wrap gap-1.5">
+                <Seg on={when === "idle"} onClick={() => setWhen("idle")}><Clock className="mr-1.5 h-3.5 w-3.5" />When the PC is free</Seg>
+                <Seg on={when === "now"} onClick={() => setWhen("now")}><Zap className="mr-1.5 h-3.5 w-3.5" />Now</Seg>
+              </div>
+              <p className="mt-1.5 text-[11px] text-muted-foreground">{when === "idle" ? "Waits until no gamer is playing, so nobody lags." : "Starts now, even during a session."}</p>
             </div>
+          </section>
+        </div>
+
+        <DialogFooter className="flex-row items-center gap-3 border-t border-white/[0.06] bg-black/20 px-6 py-3.5 sm:justify-between">
+          <p className="min-w-0 truncate text-xs text-muted-foreground">
+            {chosen ? <><span className="font-medium text-foreground">{chosen.name}</span> · {label} · {targets.size} PC{targets.size === 1 ? "" : "s"} · {when === "idle" ? "when free" : "now"}</> : "Choose a game to install"}
+          </p>
+          <div className="flex shrink-0 gap-2">
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button disabled={!chosen || !targets.size || sending} onClick={send}>
+              {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+              {!chosen ? "Install" : `Install on ${targets.size} PC${targets.size === 1 ? "" : "s"}`}
+            </Button>
           </div>
-        )}
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Close</Button>
-          <Button disabled={!chosen || !targets.size || sending} onClick={send}>
-            {sending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Install on {targets.size} PC{targets.size === 1 ? "" : "s"}
-          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function Seg({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={on}
+      className={cn("inline-flex items-center rounded-lg border px-3 py-1.5 text-[13px] font-medium transition",
+        on ? "border-primary/60 bg-primary/[0.1] text-foreground" : "border-white/[0.08] text-muted-foreground hover:text-foreground")}>{children}</button>
   )
 }

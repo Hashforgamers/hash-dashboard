@@ -323,3 +323,26 @@ export function safeFileName(name: string): string | null {
   if (!v || v === "." || v === ".." || /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(v)) return null
   return v
 }
+
+/** What a PC last reported about one launcher (GET /kiosk-pcs summary.launchers). The gaming PC, not the admin PC,
+ * must have the launcher installed and signed in with the cafe's account for a store install to work. */
+export type LauncherState = "signed_in" | "signed_out" | "not_installed" | "unknown"
+export type LauncherReport = { key: string; installed?: boolean; running?: boolean; signed_in?: boolean }
+
+export function launcherState(launchers: LauncherReport[] | null | undefined, store: string): LauncherState {
+  const l = (launchers || []).find(x => x.key === store)
+  if (!l) return "unknown"
+  if (l.installed === false) return "not_installed"
+  if (l.signed_in === true) return "signed_in"
+  if (l.signed_in === false) return "signed_out"
+  return "unknown"
+}
+
+/** PCs to tick by default: linked, don't have the game yet, and not known to be missing or signed out of the launcher. */
+export function defaultInstallTargets(pcs: { console_id: number; linked: boolean }[], store: string,
+  launchersByPc: Record<number, LauncherReport[] | undefined>, alreadyHave: number[] = []): number[] {
+  const have = new Set(alreadyHave)
+  return pcs.filter(p => p.linked && !have.has(p.console_id))
+    .filter(p => { const s = launcherState(launchersByPc[p.console_id], store); return s === "signed_in" || s === "unknown" })
+    .map(p => p.console_id)
+}

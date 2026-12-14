@@ -96,3 +96,15 @@ test('keys, buttons and file names for the PC',()=>{
  assert.equal(m.safeFileName('CON'),null);assert.equal(m.safeFileName('notes. '),'notes')
  assert.equal(m.chunkCount(0),1);assert.equal(m.chunkCount(65536*2+1),3)
 })
+
+test('launcher sign-in state per PC decides which PCs an install is offered to',()=>{
+ const reports={1:[{key:'riot',installed:true,signed_in:true}],2:[{key:'riot',installed:true,signed_in:false}],3:[{key:'steam',installed:true,signed_in:true}],4:[{key:'riot',installed:false}]}
+ assert.equal(m.launcherState(reports[1],'riot'),'signed_in')
+ assert.equal(m.launcherState(reports[2],'riot'),'signed_out')
+ assert.equal(m.launcherState(reports[3],'riot'),'unknown')
+ assert.equal(m.launcherState(reports[4],'riot'),'not_installed')
+ assert.equal(m.launcherState(undefined,'riot'),'unknown')
+ const pcs=[1,2,3,4,5].map(id=>({console_id:id,linked:id!==5}))
+ assert.deepEqual(m.defaultInstallTargets(pcs,'riot',reports),[1,3])
+ assert.deepEqual(m.defaultInstallTargets(pcs,'riot',reports,[1]),[3])
+})
