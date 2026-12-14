@@ -1,7 +1,7 @@
 "use client"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {
-  Cpu, FolderUp, Gamepad2, HardDrive, Loader2, Lock, Monitor, MonitorOff, MonitorPlay, MoreHorizontal, Power, RefreshCw, Send, Sparkles,
+  AlertTriangle, Cpu, Download, FolderUp, Gamepad2, HardDrive, Loader2, Lock, Monitor, MonitorOff, MonitorPlay, MoreHorizontal, Power, RefreshCw, Send, Sparkles,
   Unlock, Wifi, X,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -81,19 +81,28 @@ export function PcsPanel({ vendorId, onOpenScreens }: { vendorId: number; onOpen
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        <Stat label="PCs online" value={`${counts.online} / ${counts.total}`} tone="ok" />
-        <Stat label="In session" value={counts.inSession} tone="busy" />
-        <Stat label="Offline" value={counts.offline} />
-        <Stat label="Need attention" value={counts.attention} tone={counts.attention ? "warn" : undefined} />
-        <Stat label="Game updates waiting" value={counts.updates} tone={counts.updates ? "warn" : undefined} />
+        <Stat label="Online" value={<>{counts.online}<span className="text-base font-medium text-muted-foreground"> / {counts.total}</span></>} tone="ok" icon={Wifi} hint={`${counts.offline} offline`} />
+        <Stat label="In session" value={counts.inSession} tone="busy" icon={Gamepad2} hint={`${Math.max(0, counts.online - counts.inSession)} free right now`} />
+        <Stat label="Offline" value={counts.offline} icon={MonitorOff} hint="Off or kiosk not linked" />
+        <Stat label="Need attention" value={counts.attention} tone={counts.attention ? "warn" : undefined} icon={AlertTriangle} hint={counts.attention ? "Disk, updates or kiosk app" : "All good"} />
+        <Stat label="Game updates" value={counts.updates} tone={counts.updates ? "warn" : undefined} icon={Download} hint={counts.updates ? "Waiting on PCs" : "Everything up to date"} />
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {FILTERS.map(f => (
-          <Button key={f.id} size="sm" variant={filter === f.id ? "default" : "outline"} onClick={() => setFilter(f.id)}>{f.label}</Button>
-        ))}
+        <div role="tablist" aria-label="Filter PCs" className="flex flex-wrap gap-0.5 rounded-xl border border-white/[0.07] bg-white/[0.025] p-1">
+          {FILTERS.map(f => {
+            const n = items.filter(p => matches(p, f.id)).length
+            return (
+              <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} onClick={() => setFilter(f.id)}
+                className={cn("inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-[13px] font-medium transition",
+                  filter === f.id ? "bg-white/[0.09] text-foreground ring-1 ring-white/[0.08]" : "text-muted-foreground hover:text-foreground")}>
+                {f.label}<span className="text-[11px] tabular-nums text-muted-foreground">{n}</span>
+              </button>
+            )
+          })}
+        </div>
         <div className="ml-auto flex items-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => setSelected(selected.size === shown.length ? new Set() : new Set(shown.map(p => p.console_id)))}>
+          <Button size="sm" variant="ghost" onClick={() => setSelected(selected.size === shown.length ? new Set() : new Set(shown.map(p => p.console_id)))}>
             {selected.size === shown.length && shown.length ? "Clear selection" : "Select all"}
           </Button>
           <Button size="sm" variant="outline" onClick={() => { sendAction(vendorId, "send_report", "all"); load() }}><RefreshCw className="mr-1.5 h-3.5 w-3.5" />Refresh all</Button>
@@ -101,7 +110,7 @@ export function PcsPanel({ vendorId, onOpenScreens }: { vendorId: number; onOpen
       </div>
 
       {selected.size > 0 && (
-        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-primary/40 bg-card/95 px-4 py-2.5 backdrop-blur">
+        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-2xl border border-primary/40 bg-card/90 px-4 py-2.5 shadow-xl shadow-black/30 backdrop-blur-xl">
           <span className="text-sm font-medium">{selected.size} selected</span>
           <Button size="sm" onClick={() => setDialog({ pcs: chosen })}><Sparkles className="mr-1.5 h-3.5 w-3.5" />Actions</Button>
           <Button size="sm" variant="outline" onClick={() => setDialog({ pcs: chosen, preset: { action: "show_message" } })}><Send className="mr-1.5 h-3.5 w-3.5" />Message</Button>
@@ -129,6 +138,11 @@ export function PcsPanel({ vendorId, onOpenScreens }: { vendorId: number; onOpen
   )
 }
 
+const TONE_DOT: Record<string, string> = {
+  ok: "bg-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.15)]", busy: "bg-primary shadow-[0_0_0_3px_rgba(56,189,248,0.18)]",
+  warn: "bg-amber-300 shadow-[0_0_0_3px_rgba(252,211,77,0.15)]", bad: "bg-red-400 shadow-[0_0_0_3px_rgba(248,113,113,0.18)]", off: "bg-zinc-500",
+}
+
 function PcCard({ pc, selected, onToggle, onOpen, onActions, onScreen, onRemote }: {
   pc: Pc; selected: boolean; onToggle: () => void; onOpen: () => void; onActions: () => void; onScreen: () => void; onRemote: () => void
 }) {
@@ -138,40 +152,67 @@ function PcCard({ pc, selected, onToggle, onOpen, onActions, onScreen, onRemote 
   const live = (pc.remote_sessions || []).find(s => s.status === "active")
   const disk = lowestDisk(pc.summary)
   const running = pc.open_commands.filter(c => isOpen(c.status))
+  const cover = pc.now_playing?.game?.image_url
+  // The now-playing banner already names the game, so the status line says "In session" instead of repeating it.
+  const statusLabel = playing && status.tone === "busy" ? "In session" : status.label
   return (
-    <div className={cn("group rounded-xl border bg-card p-4 transition", selected && "border-primary ring-1 ring-primary")}>
-      <div className="flex items-start gap-3">
-        <input type="checkbox" className="mt-1" checked={selected} onChange={onToggle} aria-label={`Select ${pc.console_name}`} />
-        <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
-          <p className="truncate font-semibold">{pc.console_name}</p>
-          <div className="mt-1"><Tone tone={status.tone}>{status.label}</Tone></div>
+    <div className={cn("group relative flex flex-col overflow-hidden rounded-2xl border border-white/[0.07] bg-[var(--dash-module-surface-bg)] transition",
+      "hover:border-white/[0.14] hover:shadow-[0_12px_32px_-16px_rgba(0,0,0,0.7)]",
+      selected && "border-primary/70 ring-1 ring-primary/60", status.tone === "off" && "opacity-75")}>
+      <div className="flex items-center gap-3 px-4 pt-3.5">
+        <input type="checkbox" className="h-4 w-4 shrink-0 accent-[hsl(var(--primary))]" checked={selected} onChange={onToggle} aria-label={`Select ${pc.console_name}`} />
+        <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
+          <span className={cn("h-2 w-2 shrink-0 rounded-full", TONE_DOT[status.tone])} aria-hidden />
+          <span className="min-w-0">
+            <span className="block truncate text-base font-semibold tracking-tight">{pc.console_name}</span>
+            <span className={cn("block truncate text-xs", status.tone === "bad" ? "text-red-400" : status.tone === "warn" ? "text-amber-300" : status.tone === "busy" ? "text-blue-300" : "text-muted-foreground")}>{statusLabel}</span>
+          </span>
         </button>
-        <Button size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={onActions} aria-label="Actions"><MoreHorizontal className="h-4 w-4" /></Button>
+        <Button size="sm" variant="ghost" className="h-8 w-8 shrink-0 p-0 text-muted-foreground" onClick={onActions} aria-label="Actions"><MoreHorizontal className="h-4 w-4" /></Button>
       </div>
-      {playing && (
-        <div className="mt-3 flex items-center gap-2 rounded-lg bg-sky-500/10 px-2 py-1.5 text-xs text-sky-200">
-          {pc.now_playing?.game?.image_url ? <img src={pc.now_playing.game.image_url} alt="" className="h-5 w-9 rounded object-cover" /> : <Gamepad2 className="h-3.5 w-3.5" />}
-          <span className="truncate">{playing}</span>
-          {pc.now_playing?.source === "inventory" && <span className="ml-auto shrink-0 text-[10px] text-sky-200/60" title="Guessed from running programs; update the kiosk app for live status">approx.</span>}
+
+      {playing ? (
+        <div className="relative mx-4 mt-3 h-[68px] overflow-hidden rounded-xl ring-1 ring-white/10">
+          {cover
+            ? <img src={cover} alt="" className="absolute inset-0 h-full w-full scale-105 object-cover" />
+            : <div className="absolute inset-0 bg-[#1e3a8a]/50" />}
+          <div className="absolute inset-0" style={{ background: "linear-gradient(90deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.62) 55%, rgba(0,0,0,0.25) 100%)" }} />
+          <div className="relative flex h-full items-center gap-2.5 px-3">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/10 backdrop-blur"><Gamepad2 className="h-4 w-4 text-white" /></span>
+            <span className="min-w-0">
+              <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-blue-300">Now playing</span>
+              <span className="block truncate text-sm font-semibold text-white">{playing}</span>
+            </span>
+            {pc.now_playing?.source === "inventory" && <span className="ml-auto shrink-0 text-[10px] text-white/60" title="Guessed from running programs; update the kiosk app for live status">approx.</span>}
+          </div>
+        </div>
+      ) : (
+        <div className="mx-4 mt-3 flex h-[68px] items-center gap-2.5 rounded-xl border border-dashed border-white/[0.08] px-3 text-sm text-muted-foreground">
+          {pc.online ? <Monitor className="h-4 w-4" /> : <MonitorOff className="h-4 w-4" />}
+          {!pc.linked ? "Install and link the kiosk app" : !pc.online ? `Last seen ${ago(pc.last_seen_at)}` : pc.kiosk_state === "screensaver" ? "Free · screensaver on" : "Free · ready for a gamer"}
         </div>
       )}
-      {live && <p className="mt-2 text-xs text-amber-300"><MonitorPlay className="mr-1 inline h-3 w-3" />{live.requested_by || "Staff"} is {live.mode === "control" ? (live.unlock_pc ? "using the whole PC" : "controlling it") : live.mode === "view" ? "watching" : "sending files"}</p>}
-      <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
-        <span className="truncate"><Cpu className="mr-1 inline h-3 w-3" />{pc.summary?.hardware.gpu || "GPU –"}</span>
-        <span className="truncate"><Wifi className="mr-1 inline h-3 w-3" />{pc.summary?.network.lan_ip || (pc.online ? "Online" : `Seen ${ago(pc.last_seen_at)}`)}</span>
-        <span>{pc.summary ? `${pc.summary.games_count} games` : "Games –"}{pc.summary?.updates_available ? <span className="text-amber-300"> · {pc.summary.updates_available} updates</span> : null}</span>
-        <span className="truncate">Kiosk {pc.app_version || "–"}</span>
-      </div>
+
+      {live && <p className="mx-4 mt-2 text-xs text-amber-300"><MonitorPlay className="mr-1 inline h-3 w-3" />{live.requested_by || "Staff"} is {live.mode === "control" ? (live.unlock_pc ? "using the whole PC" : "controlling it") : live.mode === "view" ? "watching" : "sending files"}</p>}
+
+      <dl className="mx-4 mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+        <div className="flex min-w-0 items-center gap-1.5 text-muted-foreground"><Cpu className="h-3 w-3 shrink-0" /><span className="truncate" title={pc.summary?.hardware.gpu}>{(pc.summary?.hardware.gpu || "GPU –").replace(/^NVIDIA GeForce /, "")}</span></div>
+        <div className="flex min-w-0 items-center gap-1.5 text-muted-foreground"><Wifi className="h-3 w-3 shrink-0" /><span className="truncate">{pc.summary?.network.lan_ip || (pc.online ? "Online" : "–")}</span></div>
+        <div className="flex min-w-0 items-center gap-1.5 text-muted-foreground"><Gamepad2 className="h-3 w-3 shrink-0" />
+          <span className="truncate">{pc.summary ? `${pc.summary.games_count} games` : "Games –"}{pc.summary?.updates_available ? <span className="text-amber-300"> · {pc.summary.updates_available} update{pc.summary.updates_available === 1 ? "" : "s"}</span> : null}</span></div>
+        <div className="flex min-w-0 items-center gap-1.5 text-muted-foreground"><Sparkles className="h-3 w-3 shrink-0" /><span className="truncate">Kiosk {pc.app_version || "–"}</span></div>
+      </dl>
+
       {disk && (
-        <div className="mt-3">
-          <div className="flex justify-between text-[11px] text-muted-foreground"><span><HardDrive className="mr-1 inline h-3 w-3" />{disk.drive}</span><span>{formatBytes(disk.free)} free</span></div>
-          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
-            <div className={cn("h-full rounded-full", disk.pctUsed >= 90 ? "bg-red-400" : disk.pctUsed >= 75 ? "bg-amber-300" : "bg-emerald-400")} style={{ width: `${disk.pctUsed}%` }} />
+        <div className="mx-4 mt-3">
+          <div className="flex justify-between text-[11px] text-muted-foreground"><span className="inline-flex items-center gap-1"><HardDrive className="h-3 w-3" />Disk {disk.drive} {disk.pctUsed}% used</span><span className="tabular-nums">{formatBytes(disk.free)} free</span></div>
+          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/[0.06]">
+            <div className={cn("h-full rounded-full", disk.pctUsed >= 90 ? "bg-red-400" : disk.pctUsed >= 75 ? "bg-amber-300" : "bg-emerald-400/80")} style={{ width: `${disk.pctUsed}%` }} />
           </div>
         </div>
       )}
       {running.length > 0 && (
-        <div className="mt-3 space-y-1 border-t pt-2">
+        <div className="mx-4 mt-3 space-y-1 border-t border-white/[0.06] pt-2">
           {running.slice(0, 2).map(c => (
             <div key={c.command_id} className="flex items-center justify-between gap-2 text-xs">
               <span className="truncate">{describeCommand(c)}</span><StatusChip status={c.status} progress={c.progress} />
@@ -179,15 +220,16 @@ function PcCard({ pc, selected, onToggle, onOpen, onActions, onScreen, onRemote 
           ))}
         </div>
       )}
-      <div className="mt-3 flex gap-2">
-        <Button size="sm" variant="outline" className="h-7 flex-1 text-xs" onClick={onOpen}>Details</Button>
-        <Button size="sm" variant="outline" className="h-7 flex-1 text-xs" disabled={!pc.online || !pc.supports.includes("screen_watch")} onClick={onScreen}>
-          <Monitor className="mr-1 h-3 w-3" />Screen
+      <div className="min-h-4 flex-1" />
+      <div className="flex gap-1.5 border-t border-white/[0.06] bg-black/10 px-3 py-2.5">
+        <Button size="sm" variant="ghost" className="h-8 flex-1 text-xs" onClick={onOpen}>Details</Button>
+        <Button size="sm" variant="ghost" className="h-8 flex-1 text-xs" disabled={!pc.online || !pc.supports.includes("screen_watch")} onClick={onScreen}>
+          <Monitor className="mr-1 h-3.5 w-3.5" />Screen
         </Button>
         {can.view && (
-          <Button size="sm" className="h-7 flex-1 text-xs" onClick={onRemote} disabled={!can.control && !can.files && !pc.supports.includes("remote_control")}
+          <Button size="sm" className="h-8 flex-1 text-xs" onClick={onRemote} disabled={!can.control && !can.files && !pc.supports.includes("remote_control")}
             title={can.control ? "Full screen remote control" : "Needs the latest kiosk app"}>
-            <MonitorPlay className="mr-1 h-3 w-3" />Control
+            <MonitorPlay className="mr-1 h-3.5 w-3.5" />Control
           </Button>
         )}
       </div>
@@ -265,7 +307,7 @@ function PcDetail({ vendorId, pc, onClose, onActions, onPreset, onScreen, onRena
                 <span className="ml-2 text-xs">Last seen {ago(pc.last_seen_at)} · inventory {ago(pc.inventory_at)}</span></SheetDescription>
             </SheetHeader>
             {nowPlayingLabel(pc.now_playing) && (
-              <div className="mt-4 flex items-center gap-2 rounded-lg bg-sky-500/10 p-3 text-sm text-sky-200">
+              <div className="mt-4 flex items-center gap-2 rounded-lg bg-primary/10 p-3 text-sm text-blue-200">
                 <Gamepad2 className="h-4 w-4" /><span className="flex-1">{nowPlayingLabel(pc.now_playing)}</span>
                 {remoteSupport(pc).closeGame && <Button size="sm" variant="outline" className="h-7" onClick={() => onPreset(pc, "close_game")}>Close game</Button>}
               </div>

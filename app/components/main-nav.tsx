@@ -18,14 +18,15 @@ import {
   Trophy,
   Shield,
   Settings,
-  Wallet,
   Star,
+  Wallet,
   Baby,
   Instagram,
   BarChart3,
 } from "lucide-react";
 import { useAccess } from "@/app/context/AccessContext";
 import { Permission } from "@/lib/rbac";
+import { GAMERS_PATHS, useGamersSections } from "@/app/components/gamers-tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface MainNavProps extends React.HTMLAttributes<HTMLElement> {
@@ -42,6 +43,8 @@ interface NavItem {
   section: string;
   /** Shown only to the cafe owner (role "owner"), whatever the permission matrix says. */
   ownerOnly?: boolean;
+  /** "gamers": opens the first Gamers tab this person can use, and stays active on all of them. */
+  group?: "gamers";
 }
 
 export const navItems: NavItem[] = [
@@ -53,19 +56,25 @@ export const navItems: NavItem[] = [
   {href:"/gaming",icon:Laptop,label:"Gaming Stations",permission:"gaming.manage",section:"Café floor"},
   {href:"/pc-kiosk",icon:Monitor,label:"PC Kiosk",permission:"gaming.manage",section:"Café floor"},
   {href:"/console-pricing",icon:DollarSign,label:"Pricing & Offers",permission:"pricing.manage",section:"Café floor"},
-  {href:"/games",icon:Gamepad2,label:"Game Library",permission:"games.manage",section:"Café floor"},
+  {href:"/games",icon:Gamepad2,label:"Games",permission:"games.manage",section:"Café floor"},
   {href:"/manage-extraservice",icon:UtensilsCrossed,label:"Food & Extras",permission:"extras.manage",section:"Café floor"},
   {href:"/store",icon:ShoppingBag,label:"Shop",permission:"store.manage",section:"Café floor"},
   // Gamers: people, their money and their passes.
-  {href:"/know-your-gamers",icon:Users,label:"Gamers",permission:"gamers.view",section:"Gamers"},
-  {href:"/gamers-credit",icon:Wallet,label:"Gamer Credit",permission:"credit.manage",section:"Gamers"},
-  {href:"/kid-accounts",icon:Baby,label:"Kid Accounts",permission:"wallet.topup",section:"Gamers"},
+  // One item for Gamers, Gamer Credit and Kid Accounts; the page shows them as tabs (gamers-tabs.tsx).
+  {href:"/know-your-gamers",icon:Users,label:"Gamers",permission:"gamers.view",section:"Gamers",group:"gamers"},
   {href:"/pass",icon:Ticket,label:"Passes & Memberships",permission:"passes.manage",section:"Gamers"},
   // Grow your café: bringing more gamers in.
   {href:"/tournaments",icon:Trophy,label:"Tournaments",permission:"tournaments.manage",section:"Grow your café"},
   {href:"/reviews",icon:Star,label:"Reviews",permission:"reviews.manage",section:"Grow your café"},
   {href:"/instagram",icon:Instagram,label:"Instagram",permission:"account.manage",section:"Grow your café"},
 ];
+
+/** ⌘K search: every sidebar page, plus the Gamers tabs that are no longer sidebar items. */
+export const searchItems: NavItem[] = navItems.flatMap((item) => item.group !== "gamers" ? [item] : [
+  item,
+  {href:"/gamers-credit",icon:Wallet,label:"Gamer Credit",permission:"credit.manage",section:"Gamers"},
+  {href:"/kid-accounts",icon:Baby,label:"Kid Accounts",permission:"wallet.topup",section:"Gamers"},
+]);
 
 function NavLink({ href, icon: Icon, label, active, collapsed, onClick }: { href: string; icon: any; label: string; active: boolean; collapsed: boolean; onClick?: () => void }) {
   const link = (
@@ -123,6 +132,17 @@ export function MainNav({ className, onItemClick, collapsed = false, ...props }:
     return can(permission);
   };
 
+  // Gamers item: first tab this person can open (plan and role), active on every Gamers tab.
+  const gamersSections = useGamersSections();
+  const items = navItems.flatMap((item) => {
+    if (item.group !== "gamers") return canShowItem(item.permission) ? [item] : [];
+    const first = gamersSections[0];
+    return first ? [{ ...item, href: first.href }] : [];
+  });
+  const isActive = (item: NavItem) => item.group === "gamers"
+    ? GAMERS_PATHS.some((p) => activeHref === p || Boolean(activeHref?.startsWith(`${p}/`)))
+    : activeHref === item.href || Boolean(activeHref?.startsWith(`${item.href}/`));
+
   const adminItems = [
     can("staff.manage") && { href: "/employee-access", icon: Shield, label: "Team Access" },
     can("account.manage") && { href: "/account", icon: Settings, label: "Settings" },
@@ -135,14 +155,14 @@ export function MainNav({ className, onItemClick, collapsed = false, ...props }:
       {...props}
     >
       <div ref={scrollRef} className="shell-nav-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        {navItems
-          .filter((item) => canShowItem(item.permission) && !(item.ownerOnly && (activeStaff?.role || "owner") !== "owner"))
-          .map(({ href, icon, label, section }, index, items) => (
-            <Fragment key={href}>
-              {(index === 0 || items[index - 1].section !== section) && (
-                <SectionLabel label={section} collapsed={collapsed} first={index === 0} />
+        {items
+          .filter((item) => !(item.ownerOnly && (activeStaff?.role || "owner") !== "owner"))
+          .map((item, index, list) => (
+            <Fragment key={item.group || item.href}>
+              {(index === 0 || list[index - 1].section !== item.section) && (
+                <SectionLabel label={item.section} collapsed={collapsed} first={index === 0} />
               )}
-              <NavLink href={href} icon={icon} label={label} active={activeHref === href || Boolean(activeHref?.startsWith(`${href}/`))} collapsed={collapsed} onClick={onItemClick} />
+              <NavLink href={item.href} icon={item.icon} label={item.label} active={isActive(item)} collapsed={collapsed} onClick={onItemClick} />
             </Fragment>
           ))}
       </div>

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
 
-/** Short link into the PC Kiosk hub. */
+/** Old short link: games installed on PCs now live under Games. */
 export default function Page() {
-  redirect("/pc-kiosk?tab=games")
+  redirect("/games?view=pcs")
 }

@@ -217,10 +217,7 @@ export function KioskPcSettings({ vendorId, initialTab = "session" }: { vendorId
     <div className="space-y-4 pb-24">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold">PC Kiosk</h2>
-          <p className="text-sm text-muted-foreground">How the Hash kiosk app behaves on your gaming PCs. Changes reach every linked PC within a minute, no restart needed.</p>
-        </div>
+        <p className="text-sm text-muted-foreground">How the Hash kiosk app behaves on your gaming PCs. Changes reach every linked PC within a minute, no restart needed.</p>
         {data?.updated_at && (
           <p className="text-xs text-muted-foreground">Last saved {formatClock(new Date(data.updated_at), format, { fallback: "" })}{data.updated_by ? ` by ${data.updated_by}` : ""}</p>
         )}
