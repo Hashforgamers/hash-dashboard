@@ -4,9 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle, BarChart3, CheckCircle2, ExternalLink, Eye, EyeOff, Heart, ImagePlus, Images, Instagram, Loader2,
-  LogOut, MessageCircle, MessagesSquare, MoreHorizontal, Play, RefreshCw, Send, Trash2, Users, X,
+  LogOut, MessageCircle, MessagesSquare, MoreHorizontal, MousePointerClick, Play, RefreshCw, Send, Trash2, UserPlus, Users, X,
 } from "lucide-react";
-import { PageHeader } from "@/app/components/page-header";
+import { SectionTabs, SectionTitle } from "@/app/components/section-tabs";
 import { SmartInsights } from "@/app/components/smart-insights";
 import { confirmDialog } from "@/app/components/confirm-dialog";
 import { useAccess } from "@/app/context/AccessContext";
@@ -59,7 +59,7 @@ function ConnectCard({ configured, busy, onConnect }: { configured: boolean; bus
   return (
     <div className="mx-auto flex max-w-xl flex-col gap-5 py-8">
       <div className="flex items-center gap-3">
-        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-purple-500 via-red-500 to-amber-400 text-white">
+        <span className="flex h-12 w-12 items-center justify-center rounded-2xl text-white" style={IG_BRAND}>
           <Instagram className="h-6 w-6" aria-hidden />
         </span>
         <div>
@@ -94,41 +94,68 @@ function ConnectCard({ configured, busy, onConnect }: { configured: boolean; bus
   );
 }
 
+/** Instagram's own logo colours: used only for the brand marks (logo tile, profile ring), inline because the shell flattens gradient classes. */
+export const IG_BRAND: React.CSSProperties = { background: "radial-gradient(circle at 30% 110%, #fdf497 0%, #fd5949 45%, #d6249f 60%, #285AEB 95%)" };
+
 function ProfileBar({ status }: { status: IgStatus }) {
   const p = status.profile;
   const username = p?.username || status.username;
+  const renews = status.token_expires_at ? Math.max(0, Math.round((Date.parse(status.token_expires_at) - Date.now()) / 864e5)) : null;
   return (
-    <div className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-muted/20 px-4 py-3">
-      {p?.profile_picture_url ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={p.profile_picture_url} alt="" className="h-12 w-12 rounded-full object-cover ring-2 ring-purple-400/60" />
-      ) : (
-        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-muted"><Instagram className="h-5 w-5 text-muted-foreground" aria-hidden /></span>
-      )}
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-foreground">@{username}</p>
-        {p?.name && <p className="truncate text-xs text-muted-foreground">{p.name}</p>}
-      </div>
-      <dl className="flex gap-6 text-center">
-        {[["Followers", p?.followers_count], ["Following", p?.follows_count], ["Posts", p?.media_count]].map(([label, value]) => (
-          <div key={label as string} className="flex flex-col-reverse">
-            <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">{label as string}</dt>
-            <dd className="text-lg font-semibold tabular-nums text-foreground">{compact(value as number | null | undefined)}</dd>
+    <section className="relative overflow-hidden rounded-2xl border border-white/[0.07] bg-[var(--dash-module-surface-bg)]">
+      <div className="relative flex flex-wrap items-center gap-5 px-5 py-5">
+        <span className="rounded-full p-[2.5px]" style={IG_BRAND}>
+          {p?.profile_picture_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={p.profile_picture_url} alt="" className="h-16 w-16 rounded-full border-[3px] border-background object-cover" />
+          ) : (
+            <span className="flex h-16 w-16 items-center justify-center rounded-full border-[3px] border-background bg-muted"><Instagram className="h-6 w-6 text-muted-foreground" aria-hidden /></span>
+          )}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="truncate text-lg font-semibold tracking-tight text-foreground">{p?.name || `@${username}`}</p>
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-400 ring-1 ring-emerald-400/20">
+              <CheckCircle2 className="h-3 w-3" aria-hidden />Connected
+            </span>
           </div>
-        ))}
-      </dl>
-    </div>
+          <a href={`https://instagram.com/${username}`} target="_blank" rel="noreferrer" className="text-sm text-muted-foreground hover:text-foreground">@{username}</a>
+          {p?.biography && <p className="mt-1.5 line-clamp-2 max-w-xl whitespace-pre-line text-xs leading-relaxed text-muted-foreground">{p.biography}</p>}
+          {renews != null && <p className="mt-1.5 text-[11px] text-muted-foreground/80">Login renews automatically · {renews} days left on the current one</p>}
+        </div>
+        <dl className="grid grid-cols-3 divide-x divide-white/[0.07] rounded-xl border border-white/[0.07] bg-black/20">
+          {[["Followers", p?.followers_count], ["Following", p?.follows_count], ["Posts", p?.media_count]].map(([label, value]) => (
+            <div key={label as string} className="flex flex-col-reverse px-5 py-2.5 text-center">
+              <dt className="text-[11px] font-medium text-muted-foreground">{label as string}</dt>
+              <dd className="text-xl font-semibold tabular-nums tracking-tight text-foreground">{compact(value as number | null | undefined)}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </section>
   );
 }
 
 /* ------------------------------------------------------------------ overview */
 
-function Stat({ label, value, hint }: { label: string; value?: number | null; hint: string }) {
+const STAT_TINTS = {
+  violet: "bg-[#8b5cf6]/15 text-[#c4b5fd] ring-[#8b5cf6]/25",
+  pink: "bg-[#ec4899]/15 text-[#f9a8d4] ring-[#ec4899]/25",
+  amber: "bg-amber-500/15 text-amber-300 ring-amber-300/20",
+  sky: "bg-primary/15 text-blue-300 ring-primary/25",
+  emerald: "bg-emerald-500/15 text-emerald-300 ring-emerald-300/20",
+  orange: "bg-[#f97316]/15 text-[#fdba74] ring-[#f97316]/25",
+} as const;
+
+function Stat({ label, value, hint, icon: Icon, tint }: { label: string; value?: number | null; hint: React.ReactNode; icon: typeof BarChart3; tint: keyof typeof STAT_TINTS }) {
   return (
-    <div className="min-w-[140px] flex-1 rounded-xl border border-border bg-muted/20 px-4 py-3">
-      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">{compact(value)}</p>
-      <p className="text-xs text-muted-foreground">{hint}</p>
+    <div className="rounded-2xl border border-white/[0.07] bg-[var(--dash-module-surface-bg)] px-4 py-3.5">
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-xs font-medium text-muted-foreground">{label}</p>
+        <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ring-1 ${STAT_TINTS[tint]}`}><Icon className="h-3.5 w-3.5" aria-hidden /></span>
+      </div>
+      <p className="mt-1 text-2xl font-semibold leading-none tracking-tight tabular-nums text-foreground">{compact(value)}</p>
+      <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p>
     </div>
   );
 }
@@ -137,16 +164,16 @@ function Bars({ rows, title }: { rows: { label: string; value: number }[] | null
   const max = Math.max(1, ...(rows ?? []).map((r) => r.value));
   const total = (rows ?? []).reduce((sum, r) => sum + r.value, 0) || 1;
   return (
-    <div className="rounded-xl border border-border bg-muted/20 p-4">
-      <h3 className="text-sm font-medium text-foreground">{title}</h3>
+    <div className="rounded-2xl border border-white/[0.07] bg-[var(--dash-module-surface-bg)] p-4">
+      <h3 className="text-sm font-semibold text-foreground">{title}</h3>
       {!rows || rows.length === 0 ? (
         <p className="mt-3 text-xs text-muted-foreground">Instagram shows this once the account has 100 followers.</p>
       ) : (
-        <ul className="mt-3 space-y-2">
+        <ul className="mt-3.5 space-y-2.5">
           {rows.map((row) => (
             <li key={row.label} className="grid grid-cols-[minmax(0,7rem)_1fr_3rem] items-center gap-2 text-xs">
               <span className="truncate text-muted-foreground" title={row.label}>{genderLabel(row.label)}</span>
-              <span className="h-2 rounded-full bg-muted/70"><span className="block h-2 rounded-full bg-primary/80" style={{ width: `${(row.value / max) * 100}%` }} /></span>
+              <span className="h-1.5 rounded-full bg-white/[0.06]"><span className="block h-1.5 rounded-full bg-[#c084fc]" style={{ width: `${(row.value / max) * 100}%`, opacity: 0.45 + 0.55 * (row.value / max) }} /></span>
               <span className="text-right tabular-nums text-foreground">{Math.round((row.value / total) * 100)}%</span>
             </li>
           ))}
@@ -157,6 +184,62 @@ function Bars({ rows, title }: { rows: { label: string; value: number }[] | null
 }
 
 const genderLabel = (value: string) => ({ F: "Women", M: "Men", U: "Not shared" } as Record<string, string>)[value] ?? value;
+
+const shortDate = (d: string) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+
+/** Daily reach as a smooth area chart with the period's total, best day and day labels. */
+function ReachChart({ points }: { points: { date: string; value: number }[] }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const W = 1000, H = 180, PAD = 8;
+  const max = Math.max(1, ...points.map((p) => p.value));
+  const total = points.reduce((s, p) => s + p.value, 0);
+  const best = points.reduce((b, p) => (p.value > b.value ? p : b), points[0]);
+  const xy = points.map((p, i) => [PAD + (i * (W - 2 * PAD)) / (points.length - 1), H - PAD - (p.value / max) * (H - 2 * PAD - 12)] as const);
+  const line = xy.map(([x, y], i) => {
+    if (i === 0) return `M${x},${y}`;
+    const [px, py] = xy[i - 1]; const cx = (px + x) / 2;
+    return `C${cx},${py} ${cx},${y} ${x},${y}`;
+  }).join(" ");
+  const area = `${line} L${xy[xy.length - 1][0]},${H} L${xy[0][0]},${H} Z`;
+  const step = Math.max(1, Math.ceil(points.length / 7));
+  const h = hover != null ? points[hover] : null;
+  return (
+    <div className="rounded-2xl border border-white/[0.07] bg-[var(--dash-module-surface-bg)] p-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold text-foreground">Accounts reached each day</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">{h ? <>{shortDate(h.date)}: <span className="font-medium text-foreground">{h.value.toLocaleString("en-IN")}</span> accounts</> : <>Best day {shortDate(best.date)} with {best.value.toLocaleString("en-IN")}</>}</p>
+        </div>
+        <div className="text-right">
+          <p className="text-[11px] text-muted-foreground">Daily average</p>
+          <p className="text-lg font-semibold tabular-nums text-foreground">{compact(Math.round(total / points.length))}</p>
+        </div>
+      </div>
+      <div className="relative mt-3" onMouseLeave={() => setHover(null)}>
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-44 w-full" role="img" aria-label="Daily reach chart">
+          <defs>
+            <linearGradient id="ig-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#d6249f" stopOpacity="0.35" /><stop offset="1" stopColor="#d6249f" stopOpacity="0" /></linearGradient>
+            <linearGradient id="ig-line" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#8b5cf6" /><stop offset="0.6" stopColor="#ec4899" /><stop offset="1" stopColor="#f59e0b" /></linearGradient>
+          </defs>
+          {[0.25, 0.5, 0.75].map((f) => <line key={f} x1="0" x2={W} y1={H * f} y2={H * f} stroke="currentColor" strokeOpacity="0.06" vectorEffect="non-scaling-stroke" />)}
+          <path d={area} fill="url(#ig-area)" />
+          <path d={line} fill="none" stroke="url(#ig-line)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinecap="round" />
+          {hover != null && <line x1={xy[hover][0]} x2={xy[hover][0]} y1="0" y2={H} stroke="currentColor" strokeOpacity="0.25" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />}
+        </svg>
+        {hover != null && (
+          <span className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background bg-[#ec4899]"
+            style={{ left: `${(xy[hover][0] / W) * 100}%`, top: `${(xy[hover][1] / H) * 100}%` }} />
+        )}
+        <div className="absolute inset-0 flex">
+          {points.map((p, i) => <div key={p.date} className="h-full flex-1" onMouseEnter={() => setHover(i)} />)}
+        </div>
+      </div>
+      <div className="mt-1.5 flex justify-between text-[10px] text-muted-foreground">
+        {points.map((p, i) => (i % step === 0 || i === points.length - 1) ? <span key={p.date}>{shortDate(p.date)}</span> : null)}
+      </div>
+    </div>
+  );
+}
 
 function Overview({ vendorId }: { vendorId: string }) {
   const [days, setDays] = useState<7 | 28>(7);
@@ -174,15 +257,17 @@ function Overview({ vendorId }: { vendorId: string }) {
     return () => { live = false; };
   }, [vendorId, days]);
 
-  const maxReach = Math.max(1, ...(data?.reach_daily ?? []).map((p) => p.value));
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">How your account did in the last {days} days.</p>
-        <div className="inline-flex rounded-lg bg-muted/40 p-0.5" role="tablist" aria-label="Period">
+        <div>
+          <h2 className="text-base font-semibold tracking-tight text-foreground">Performance</h2>
+          <p className="text-xs text-muted-foreground">How your account did in the last {days} days.</p>
+        </div>
+        <div className="inline-flex rounded-xl border border-white/[0.07] bg-white/[0.025] p-1" role="tablist" aria-label="Period">
           {([7, 28] as const).map((d) => (
             <button key={d} role="tab" aria-selected={days === d} onClick={() => setDays(d)}
-              className={`rounded-md px-3 py-1 text-xs font-medium ${days === d ? "bg-background text-foreground shadow" : "text-muted-foreground hover:text-foreground"}`}>
+              className={`rounded-lg px-3 py-1 text-xs font-medium transition ${days === d ? "bg-white/[0.09] text-foreground ring-1 ring-white/[0.08]" : "text-muted-foreground hover:text-foreground"}`}>
               {d} days
             </button>
           ))}
@@ -191,29 +276,16 @@ function Overview({ vendorId }: { vendorId: string }) {
       {error && <Banner tone="error">{error}</Banner>}
       {loading && !data ? <Spinner label="Loading insights…" /> : data && (
         <>
-          <div className="flex flex-wrap gap-3">
-            <Stat label="Accounts reached" value={data.totals.reach} hint="Saw your posts or profile" />
-            <Stat label="Views" value={data.totals.views} hint="Times your content was seen" />
-            <Stat label="Engaged accounts" value={data.totals.accounts_engaged} hint="Liked, commented, saved or shared" />
-            <Stat label="Interactions" value={data.totals.total_interactions} hint="Likes, comments, saves, shares" />
-            <Stat label="Link taps" value={data.totals.profile_links_taps} hint="Taps on profile buttons" />
-            {data.follows && <Stat label="New followers" value={data.follows.followed} hint={`${compact(data.follows.unfollowed)} unfollowed`} />}
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            <Stat label="Accounts reached" value={data.totals.reach} hint="Saw your posts or profile" icon={Users} tint="violet" />
+            <Stat label="Views" value={data.totals.views} hint="Times your content was seen" icon={Eye} tint="sky" />
+            <Stat label="Engaged accounts" value={data.totals.accounts_engaged} hint="Liked, commented, saved or shared" icon={Heart} tint="pink" />
+            <Stat label="Interactions" value={data.totals.total_interactions} hint="Likes, comments, saves, shares" icon={MessageCircle} tint="orange" />
+            <Stat label="Link taps" value={data.totals.profile_links_taps} hint="Taps on profile buttons" icon={MousePointerClick} tint="amber" />
+            {data.follows && <Stat label="New followers" value={data.follows.followed} icon={UserPlus} tint="emerald"
+              hint={<><span className="text-emerald-400">+{compact((data.follows.followed ?? 0) - (data.follows.unfollowed ?? 0))} net</span> · {compact(data.follows.unfollowed)} left</>} />}
           </div>
-          {data.reach_daily.length > 1 && (
-            <div className="rounded-xl border border-border bg-muted/20 p-4">
-              <h3 className="text-sm font-medium text-foreground">Accounts reached each day</h3>
-              <div className="mt-3 flex h-28 items-end gap-1" role="img" aria-label="Daily reach chart">
-                {data.reach_daily.map((p) => (
-                  <div key={p.date} className="group relative flex-1">
-                    <div className="rounded-t bg-primary/70 transition-colors group-hover:bg-primary" style={{ height: `${Math.max(2, (p.value / maxReach) * 104)}px` }} />
-                    <span className="pointer-events-none absolute -top-6 left-1/2 hidden -translate-x-1/2 whitespace-nowrap rounded bg-popover px-1.5 py-0.5 text-[10px] text-popover-foreground shadow group-hover:block">
-                      {new Date(p.date).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}: {p.value}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          {data.reach_daily.length > 1 && <ReachChart points={data.reach_daily} />}
           <div className="grid gap-3 lg:grid-cols-3">
             <Bars title="Top cities of followers" rows={data.audience.city} />
             <Bars title="Followers by age" rows={data.audience.age} />
@@ -253,13 +325,13 @@ function CommentCard({ vendorId, comment, onChanged, showPost }: { vendorId: str
   };
 
   return (
-    <li className={`rounded-xl border border-border bg-card p-3 ${comment.hidden ? "opacity-70" : ""}`}>
+    <li className={`rounded-2xl border border-white/[0.07] bg-[var(--dash-module-surface-bg)] p-4 transition hover:border-white/[0.12] ${comment.hidden ? "opacity-70" : ""}`}>
       <div className="flex gap-3">
         {showPost && comment.media && (
           <a href={comment.media.permalink} target="_blank" rel="noreferrer" className="shrink-0" title={comment.media.caption || "Open post"}>
             {comment.media.thumbnail
               // eslint-disable-next-line @next/next/no-img-element
-              ? <img src={comment.media.thumbnail} alt="" className="h-12 w-12 rounded-md object-cover" />
+              ? <img src={comment.media.thumbnail} alt="" className="h-14 w-14 rounded-xl object-cover ring-1 ring-white/10" />
               : <span className="flex h-12 w-12 items-center justify-center rounded-md bg-muted"><Images className="h-4 w-4 text-muted-foreground" aria-hidden /></span>}
           </a>
         )}
@@ -326,10 +398,10 @@ function Comments({ vendorId }: { vendorId: string }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex rounded-lg bg-muted/40 p-0.5" role="tablist" aria-label="Comment filter">
+        <div className="inline-flex rounded-xl border border-white/[0.07] bg-white/[0.025] p-1" role="tablist" aria-label="Comment filter">
           {([["open", "Needs reply"], ["all", "All"], ["hidden", "Hidden"]] as const).map(([id, label]) => (
             <button key={id} role="tab" aria-selected={filter === id} onClick={() => setFilter(id)}
-              className={`rounded-md px-3 py-1 text-xs font-medium ${filter === id ? "bg-background text-foreground shadow" : "text-muted-foreground hover:text-foreground"}`}>
+              className={`rounded-lg px-3 py-1 text-xs font-medium transition ${filter === id ? "bg-white/[0.09] text-foreground ring-1 ring-white/[0.08]" : "text-muted-foreground hover:text-foreground"}`}>
               {label} <span className="tabular-nums opacity-70">{counts[id]}</span>
             </button>
           ))}
@@ -362,8 +434,8 @@ function MediaThumb({ item }: { item: IgMedia }) {
         // eslint-disable-next-line @next/next/no-img-element
         ? <img src={src} alt={item.caption?.slice(0, 80) || "Instagram post"} loading="lazy" className="h-full w-full object-cover" />
         : <span className="flex h-full w-full items-center justify-center bg-muted"><Images className="h-6 w-6 text-muted-foreground" aria-hidden /></span>}
-      {item.media_type === "VIDEO" && <Play className="absolute right-2 top-2 h-4 w-4 fill-white text-white drop-shadow" aria-label="Video" />}
-      {item.media_type === "CAROUSEL_ALBUM" && <Images className="absolute right-2 top-2 h-4 w-4 text-white drop-shadow" aria-label="Carousel" />}
+      {item.media_type === "VIDEO" && <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur"><Play className="h-3 w-3 fill-white" aria-hidden />Reel</span>}
+      {item.media_type === "CAROUSEL_ALBUM" && <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur"><Images className="h-3 w-3" aria-hidden />Album</span>}
     </>
   );
 }
@@ -446,14 +518,18 @@ function Posts({ vendorId, reloadKey, pending }: { vendorId: string; reloadKey: 
         <Empty icon={Images} title="No posts yet" hint="Use New post to share your first photo or reel." />
       ) : (
         <>
-          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {items.map((item) => (
               <li key={item.id}>
-                <button type="button" onClick={() => setOpen(item)} className="group relative block aspect-square w-full overflow-hidden rounded-lg bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <button type="button" onClick={() => setOpen(item)} className="group relative block aspect-[4/5] w-full overflow-hidden rounded-2xl bg-muted ring-1 ring-white/[0.07] transition hover:ring-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                   <MediaThumb item={item} />
-                  <span className="absolute inset-0 flex items-center justify-center gap-4 bg-black/55 text-sm font-semibold text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-                    <span className="inline-flex items-center gap-1"><Heart className="h-4 w-4 fill-white" aria-hidden />{compact(item.like_count)}</span>
-                    <span className="inline-flex items-center gap-1"><MessageCircle className="h-4 w-4 fill-white" aria-hidden />{compact(item.comments_count)}</span>
+                  <span className="absolute inset-x-0 bottom-0 px-3 pb-2.5 pt-10 text-left" style={{ background: "linear-gradient(0deg, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.45) 55%, rgba(0,0,0,0) 100%)" }}>
+                    <span className="line-clamp-2 text-xs font-medium leading-snug text-white/95">{item.caption || "No caption"}</span>
+                    <span className="mt-1.5 flex items-center gap-3 text-[11px] font-semibold text-white/85">
+                      <span className="inline-flex items-center gap-1"><Heart className="h-3.5 w-3.5 fill-white/90" aria-hidden />{compact(item.like_count)}</span>
+                      <span className="inline-flex items-center gap-1"><MessageCircle className="h-3.5 w-3.5 fill-white/90" aria-hidden />{compact(item.comments_count)}</span>
+                      {item.timestamp && <span className="ml-auto font-normal text-white/60">{ago(item.timestamp)}</span>}
+                    </span>
                   </span>
                 </button>
               </li>
@@ -653,14 +729,14 @@ function Messages({ vendorId }: { vendorId: string }) {
   return (
     <div className="space-y-2">
       {error && <Banner tone="error">{error}</Banner>}
-      <div className="grid min-h-[420px] overflow-hidden rounded-xl border border-border md:grid-cols-[280px_1fr]">
+      <div className="grid min-h-[480px] overflow-hidden rounded-2xl border border-white/[0.07] bg-[var(--dash-module-surface-bg)] md:grid-cols-[300px_1fr]">
         <ul className={`max-h-[560px] overflow-y-auto border-border md:border-r ${active ? "hidden md:block" : ""}`} aria-label="Conversations">
           {list.length === 0 && <Empty icon={MessagesSquare} title="No messages yet" hint="When a customer sends your Instagram a DM, it shows up here." />}
           {list.map((c) => (
             <li key={c.id}>
               <button type="button" onClick={() => setActive(c.id)} aria-current={active === c.id || undefined}
-                className={`flex w-full items-start gap-3 border-b border-border px-3 py-2.5 text-left hover:bg-muted/40 ${active === c.id ? "bg-muted/50" : ""}`}>
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-purple-500/40 to-amber-400/40 text-xs font-semibold uppercase text-foreground">
+                className={`relative flex w-full items-start gap-3 border-b border-white/[0.05] px-3.5 py-3 text-left transition hover:bg-white/[0.03] ${active === c.id ? "bg-white/[0.06] before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary" : ""}`}>
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#8b5cf6]/25 text-xs font-semibold uppercase text-[#ede9fe] ring-1 ring-[#8b5cf6]/30">
                   {(c.customer.username || "?").slice(0, 2)}
                 </span>
                 <span className="min-w-0 flex-1">
@@ -688,7 +764,7 @@ function Messages({ vendorId }: { vendorId: string }) {
                 {!thread && !threadError && <Spinner label="Loading…" />}
                 {thread?.messages.map((m) => (
                   <div key={m.id} className={`flex ${m.from_cafe ? "justify-end" : "justify-start"}`}>
-                    <div className={`max-w-[75%] rounded-2xl px-3 py-2 text-sm ${m.from_cafe ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"}`}>
+                    <div className={`max-w-[75%] rounded-2xl px-3.5 py-2 text-sm shadow-sm ${m.from_cafe ? "rounded-br-md bg-primary text-primary-foreground" : "rounded-bl-md bg-white/[0.07] text-foreground"}`}>
                       <p className="whitespace-pre-wrap break-words">{m.text || <em className="opacity-70">Photo or attachment (open in Instagram)</em>}</p>
                       <p className="mt-0.5 text-[10px] opacity-70">{ago(m.created_time)}</p>
                     </div>
@@ -826,22 +902,16 @@ export function InstagramManager() {
     </>
   ) : undefined;
 
-  const tabs = connected ? (
-    <div role="tablist" aria-label="Instagram" className="flex flex-wrap gap-1">
-      {TABS.map(({ id, label, icon: Icon }) => (
-        <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${tab === id ? "bg-white/[0.08] text-foreground" : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"}`}>
-          <Icon className="h-4 w-4" aria-hidden />{label}
-        </button>
-      ))}
-    </div>
-  ) : undefined;
+  const tabs = connected ? <SectionTabs label="Instagram" tabs={TABS} value={tab} onChange={setTab} /> : undefined;
 
   return (
     <>
-      <PageHeader title="Instagram" description="Your cafe's Instagram: followers, posts, comments and DMs." actions={actions} tabs={tabs} />
+      <header className="feature-page-header hash-page-header space-y-4">
+        <SectionTitle icon={Instagram} tint="instagram" title="Instagram" description="Grow your cafe on Instagram: insights, posts, comments and DMs in one place." actions={actions} />
+        {tabs}
+      </header>
       <SmartInsights page="instagram" className="mb-3" />
-      <div className="feature-page-content feature-page-content-scroll gaming-panel space-y-4 p-4">
+      <div className="feature-page-content feature-page-content-scroll space-y-5 pb-6">
         {!allowed ? (
           <Banner tone="warn">Ask the cafe owner for Settings access to manage Instagram.</Banner>
         ) : !vendorId || status === null ? (
@@ -861,7 +931,7 @@ export function InstagramManager() {
                   </Banner>
                 )}
                 {!status.needs_reconnect && status.error && <Banner tone="error">{status.error}</Banner>}
-                <ProfileBar status={status} />
+                {tab === "overview" && <ProfileBar status={status} />}
                 {!status.needs_reconnect && (
                   <>
                     {tab === "overview" && <Overview vendorId={vendorId} />}

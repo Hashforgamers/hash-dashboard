@@ -2,7 +2,10 @@
 import { HashLoader } from "@/components/ui/hash-loader";
 import { useEffect, useMemo, useRef, useState } from "react"
 import { motion } from "framer-motion"
-import { Gamepad2, Loader2, Plus, SearchX } from "lucide-react"
+import { BookOpen, Gamepad2, Loader2, Monitor, Plus, SearchX } from "lucide-react"
+import { useAccess } from "@/app/context/AccessContext"
+import { SectionTabs, SectionTitle } from "@/app/components/section-tabs"
+import { GamesPanel } from "@/app/components/pc-manage/games-panel"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { DashboardLayout } from "../../(layout)/dashboard-layout"
@@ -31,6 +34,21 @@ export default function GamesManagementPage() {
   const [addOpen, setAddOpen] = useState(false)
   const [addFor, setAddFor] = useState<Game | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  // One Games area: "Library" is what gamers can book on each station; "Installed on PCs" is what is really
+  // installed on the gaming PCs (was PC Kiosk > Games). ?view=pcs opens the second one.
+  const { can, activeStaff, selectedCafeId } = useAccess()
+  const showPcs = !activeStaff || can("gaming.manage")
+  const pcVendorId = selectedCafeId ? Number(selectedCafeId) : null
+  const [view, setView] = useState<"library" | "pcs">("library")
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("view") === "pcs") setView("pcs")
+  }, [])
+  const changeView = (next: "library" | "pcs") => {
+    setView(next)
+    const url = new URL(window.location.href)
+    if (next === "pcs") url.searchParams.set("view", "pcs"); else url.searchParams.delete("view")
+    window.history.replaceState(window.history.state, "", url.toString())
+  }
 
   useEffect(() => {
     const saved = localStorage.getItem(DENSITY_KEY)
@@ -61,23 +79,23 @@ export default function GamesManagementPage() {
   return (
     <DashboardLayout contentScroll="contained">
       <div className={cn("dashboard-module dashboard-typography dashboard-page-shell h-full", styles.page)}>
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2.5">
-              <h1 className="premium-heading">Game Library</h1>
-              {!loading && <span className={styles.count} aria-label={`${vendorGames.length} games`}>{vendorGames.length}</span>}
-            </div>
-            {!loading && vendorGames.length > 0 && (
-              <p className="mt-0.5 text-sm text-muted-foreground">
-                {vendorGames.length} game{vendorGames.length === 1 ? "" : "s"} across {stationCount} station{stationCount === 1 ? "" : "s"}
-              </p>
-            )}
-          </div>
-          <Button type="button" className="gap-2" onClick={() => openAdd(null)}><Plus className="h-4 w-4" />Add game</Button>
+        <header className="shrink-0 space-y-4">
+          <SectionTitle icon={Gamepad2} tint="primary" title="Games"
+            meta={!loading && view === "library" ? <span className={styles.count} aria-label={`${vendorGames.length} games`}>{vendorGames.length}</span> : undefined}
+            description={view === "library"
+              ? (!loading && vendorGames.length > 0
+                  ? `What gamers can pick when they book: ${vendorGames.length} game${vendorGames.length === 1 ? "" : "s"} across ${stationCount} station${stationCount === 1 ? "" : "s"}`
+                  : "What gamers can pick when they book, on every station")
+              : "What is actually installed on each PC: updates, installs and repairs"}
+            actions={view === "library" ? <Button type="button" className="gap-2" onClick={() => openAdd(null)}><Plus className="h-4 w-4" />Add game</Button> : undefined} />
+          {showPcs && <SectionTabs label="Games" value={view} onChange={changeView} tabs={[
+            { id: "library", label: "Library", icon: BookOpen, hint: "Games listed on your stations for booking (PCs and consoles)" },
+            { id: "pcs", label: "Installed on PCs", icon: Monitor, hint: "Games installed on each gaming PC, with updates and installs" },
+          ]} />}
         </header>
 
         <div ref={scrollRef} className={styles.scroller}>
-          {loading ? (
+          {view === "pcs" && pcVendorId ? <GamesPanel vendorId={pcVendorId} /> : loading ? (
             <HashLoader className="min-h-[320px]" label="Loading games…" />
           ) : vendorGames.length === 0 ? (
             <EmptyState

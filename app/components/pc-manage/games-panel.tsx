@@ -1,6 +1,6 @@
 "use client"
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { ChevronDown, Download, Gamepad2, Loader2, Plus, RefreshCw, Search, Wrench } from "lucide-react"
+import { ChevronDown, Download, Gamepad2, Loader2, Monitor, Plus, RefreshCw, Search, Wrench } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -62,10 +62,10 @@ export function GamesPanel({ vendorId }: { vendorId: number }) {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Games across PCs" value={totals.games} />
-        <Stat label="PCs reporting games" value={`${data.pcs_reporting} / ${data.pcs_total}`} />
-        <Stat label="Updates waiting" value={totals.updates} tone={totals.updates ? "warn" : undefined} />
-        <Stat label="Installs / updates running" value={totals.jobs} tone={totals.jobs ? "busy" : undefined} />
+        <Stat label="Games installed" value={totals.games} icon={Gamepad2} hint={`Across ${data.pcs_reporting} PC${data.pcs_reporting === 1 ? "" : "s"}`} />
+        <Stat label="PCs reporting" value={<>{data.pcs_reporting}<span className="text-base font-medium text-muted-foreground"> / {data.pcs_total}</span></>} tone="ok" icon={Monitor} hint="Send their game list" />
+        <Stat label="Updates waiting" value={totals.updates} tone={totals.updates ? "warn" : undefined} icon={Download} hint={totals.updates ? "Update when PCs are free" : "All up to date"} />
+        <Stat label="Running now" value={totals.jobs} tone={totals.jobs ? "busy" : undefined} icon={Loader2} hint="Installs and updates" />
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -73,12 +73,16 @@ export function GamesPanel({ vendorId }: { vendorId: number }) {
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input className="pl-8" placeholder="Search games" value={q} onChange={e => setQ(e.target.value)} />
         </div>
-        {(["all", "updates", "partial"] as const).map(v => (
-          <Button key={v} size="sm" variant={view === v ? "default" : "outline"} onClick={() => setView(v)}>
-            {v === "all" ? "All games" : v === "updates" ? "Needs update" : "Missing on some PCs"}
-          </Button>
-        ))}
-        <select className="h-9 rounded-md border bg-background px-2 text-sm" value={store} onChange={e => setStore(e.target.value)}>
+        <div role="tablist" aria-label="Filter games" className="flex flex-wrap gap-0.5 rounded-xl border border-white/[0.07] bg-white/[0.025] p-1">
+          {(["all", "updates", "partial"] as const).map(v => (
+            <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)}
+              className={cn("rounded-lg px-3 py-1 text-[13px] font-medium transition",
+                view === v ? "bg-white/[0.09] text-foreground ring-1 ring-white/[0.08]" : "text-muted-foreground hover:text-foreground")}>
+              {v === "all" ? "All games" : v === "updates" ? "Needs update" : "Missing on some PCs"}
+            </button>
+          ))}
+        </div>
+        <select className="h-9 rounded-lg border border-white/[0.08] bg-white/[0.025] px-2 text-sm" value={store} onChange={e => setStore(e.target.value)}>
           <option value="all">All stores</option>
           {stores.map(s => <option key={s} value={s}>{STORE_LABELS[s] || s}</option>)}
         </select>
@@ -97,22 +101,26 @@ export function GamesPanel({ vendorId }: { vendorId: number }) {
         <Empty icon={Gamepad2} title="No PC has sent its game list yet">PCs with the latest kiosk app send their games automatically. Press Check for updates to ask them now.</Empty>
       )}
 
-      <div className="divide-y rounded-xl border bg-card">
+      <div className="divide-y divide-white/[0.06] overflow-hidden rounded-2xl border border-white/[0.07] bg-[var(--dash-module-surface-bg)]">
         {items.map(game => {
           const key = `${game.store}:${game.game_id}`
           const expanded = open === key
           const updateIds = pcsNeedingUpdate(game)
           return (
             <div key={key}>
-              <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+              <div className={cn("flex flex-wrap items-center gap-3 px-4 py-3 transition hover:bg-white/[0.02]", expanded && "bg-white/[0.03]")}>
                 <button type="button" onClick={() => setOpen(expanded ? null : key)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                   {game.image_url
-                    ? <img src={game.image_url} alt="" className="h-10 w-16 shrink-0 rounded object-cover" />
-                    : <span className="flex h-10 w-16 shrink-0 items-center justify-center rounded bg-muted"><Gamepad2 className="h-4 w-4 text-muted-foreground" /></span>}
+                    ? <img src={game.image_url} alt="" className="h-12 w-[86px] shrink-0 rounded-lg object-cover ring-1 ring-white/10" />
+                    : <span className="flex h-12 w-[86px] shrink-0 items-center justify-center rounded-lg bg-muted ring-1 ring-white/10"><Gamepad2 className="h-4 w-4 text-muted-foreground" /></span>}
                   <span className="min-w-0">
-                    <span className="block truncate font-medium">{game.name}</span>
+                    <span className="block truncate font-semibold tracking-tight">{game.name}</span>
                     <span className="block text-xs text-muted-foreground">{STORE_LABELS[game.store] || game.store} · on {game.installed_count} of {data.pcs_reporting} PCs
                       {game.mixed_versions && <span className="text-amber-300"> · different versions</span>}</span>
+                    <span className="mt-1.5 block h-1 w-40 overflow-hidden rounded-full bg-white/[0.06]">
+                      <span className={cn("block h-full rounded-full", game.installed_count >= data.pcs_reporting ? "bg-emerald-400/80" : "bg-primary/80")}
+                        style={{ width: `${Math.round(100 * game.installed_count / Math.max(1, data.pcs_reporting))}%` }} />
+                    </span>
                   </span>
                   <ChevronDown className={cn("ml-auto h-4 w-4 shrink-0 transition", expanded && "rotate-180")} />
                 </button>
