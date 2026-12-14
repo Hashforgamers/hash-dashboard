@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
-  AlertTriangle, BarChart3, CheckCircle2, ExternalLink, Eye, EyeOff, Heart, ImagePlus, Images, Instagram, Loader2,
+  AlertTriangle, BarChart3, CheckCircle2, CircleDot, ExternalLink, Megaphone, Rocket, Eye, EyeOff, Heart, ImagePlus, Images, Instagram, Loader2,
   LogOut, MessageCircle, MessagesSquare, MoreHorizontal, MousePointerClick, Play, RefreshCw, Send, Trash2, UserPlus, Users, X,
 } from "lucide-react";
 import { SectionTabs, SectionTitle } from "@/app/components/section-tabs";
@@ -16,15 +16,19 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import {
   ago, compact, igCall, InstagramApiError, IgComment, IgConversation, IgInsights, IgMedia, IgPost, IgPostKind, IgStatus, IgThread,
+  AdsStatus,
 } from "@/lib/instagram-api";
+import { Ads, ContentPerformance, PostInsights, Stories } from "@/app/components/instagram-business";
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
-type Tab = "overview" | "posts" | "comments" | "messages";
+type Tab = "overview" | "posts" | "stories" | "comments" | "messages" | "ads";
 const TABS: { id: Tab; label: string; icon: typeof BarChart3 }[] = [
   { id: "overview", label: "Overview", icon: BarChart3 },
   { id: "posts", label: "Posts", icon: Images },
+  { id: "stories", label: "Stories", icon: CircleDot },
   { id: "comments", label: "Comments", icon: MessageCircle },
   { id: "messages", label: "Messages", icon: MessagesSquare },
+  { id: "ads", label: "Ads & boosts", icon: Megaphone },
 ];
 const CAPTION_LIMIT = 2200;
 
@@ -291,6 +295,7 @@ function Overview({ vendorId }: { vendorId: string }) {
             <Bars title="Followers by age" rows={data.audience.age} />
             <Bars title="Followers by gender" rows={data.audience.gender} />
           </div>
+          <ContentPerformance vendorId={vendorId} />
         </>
       )}
     </div>
@@ -440,7 +445,7 @@ function MediaThumb({ item }: { item: IgMedia }) {
   );
 }
 
-function PostSheet({ vendorId, item, onClose }: { vendorId: string; item: IgMedia | null; onClose: () => void }) {
+function PostSheet({ vendorId, item, onClose, onBoost }: { vendorId: string; item: IgMedia | null; onClose: () => void; onBoost?: (item: IgMedia) => void }) {
   const [comments, setComments] = useState<IgComment[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -470,6 +475,11 @@ function PostSheet({ vendorId, item, onClose }: { vendorId: string; item: IgMedi
                 {item.permalink && <a href={item.permalink} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-primary hover:underline">Open in Instagram<ExternalLink className="h-3.5 w-3.5" aria-hidden /></a>}
               </div>
               {item.caption && <p className="whitespace-pre-wrap break-words text-sm text-foreground">{item.caption}</p>}
+              <div className="flex items-center justify-between pt-2">
+                <h3 className="text-sm font-medium text-foreground">Performance</h3>
+                {onBoost && <Button size="sm" onClick={() => onBoost(item)}><Rocket aria-hidden />Boost post</Button>}
+              </div>
+              <PostInsights vendorId={vendorId} mediaId={item.id} />
               <h3 className="pt-2 text-sm font-medium text-foreground">Comments</h3>
               {error && <Banner tone="error">{error}</Banner>}
               {comments === null && !error ? <Spinner label="Loading comments…" /> : comments && comments.length === 0 ? (
@@ -490,7 +500,7 @@ function PostSheet({ vendorId, item, onClose }: { vendorId: string; item: IgMedi
   );
 }
 
-function Posts({ vendorId, reloadKey, pending }: { vendorId: string; reloadKey: number; pending: IgPost[] }) {
+function Posts({ vendorId, reloadKey, pending, onBoost }: { vendorId: string; reloadKey: number; pending: IgPost[]; onBoost?: (item: IgMedia) => void }) {
   const [items, setItems] = useState<IgMedia[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -511,7 +521,7 @@ function Posts({ vendorId, reloadKey, pending }: { vendorId: string; reloadKey: 
   return (
     <div className="space-y-3">
       {pending.filter((p) => p.status === "processing").map((p) => (
-        <Banner key={p.id} tone="warn"><Loader2 className="mr-1.5 inline h-4 w-4 animate-spin" aria-hidden />Posting your {p.kind === "reel" ? "reel" : p.kind === "carousel" ? "carousel" : "photo"} to Instagram. {p.kind === "reel" ? "Reels take a minute or two." : "This takes a few seconds."}</Banner>
+        <Banner key={p.id} tone="warn"><Loader2 className="mr-1.5 inline h-4 w-4 animate-spin" aria-hidden />Posting your {p.kind === "reel" ? "reel" : p.kind === "carousel" ? "carousel" : p.kind === "story" ? "story" : "photo"} to Instagram. {p.kind === "reel" || p.kind === "story" ? "Videos take a minute or two." : "This takes a few seconds."}</Banner>
       ))}
       {error && <Banner tone="error">{error}</Banner>}
       {items === null ? (loading ? <Spinner label="Loading posts…" /> : null) : items.length === 0 ? (
@@ -538,13 +548,13 @@ function Posts({ vendorId, reloadKey, pending }: { vendorId: string; reloadKey: 
           {next && <div className="flex justify-center"><Button variant="outline" onClick={() => load(next)} disabled={loading}>{loading && <Loader2 className="animate-spin" aria-hidden />}Load more</Button></div>}
         </>
       )}
-      <PostSheet vendorId={vendorId} item={open} onClose={() => setOpen(null)} />
+      <PostSheet vendorId={vendorId} item={open} onClose={() => setOpen(null)} onBoost={onBoost && ((item) => { setOpen(null); onBoost(item); })} />
     </div>
   );
 }
 
-function NewPostDialog({ vendorId, open, onOpenChange, onCreated }: { vendorId: string; open: boolean; onOpenChange: (v: boolean) => void; onCreated: (p: IgPost) => void }) {
-  const [kind, setKind] = useState<IgPostKind>("image");
+function NewPostDialog({ vendorId, open, onOpenChange, onCreated, initialKind = "image" }: { vendorId: string; open: boolean; onOpenChange: (v: boolean) => void; onCreated: (p: IgPost) => void; initialKind?: IgPostKind }) {
+  const [kind, setKind] = useState<IgPostKind>(initialKind);
   const [files, setFiles] = useState<File[]>([]);
   const [caption, setCaption] = useState("");
   const [busy, setBusy] = useState(false);
@@ -555,7 +565,7 @@ function NewPostDialog({ vendorId, open, onOpenChange, onCreated }: { vendorId: 
   useEffect(() => { postKey.current = ""; }, [kind, files, caption]);
   const previews = useMemo(() => files.map((f) => ({ name: f.name, url: URL.createObjectURL(f), video: f.type.startsWith("video/") })), [files]);
   useEffect(() => () => previews.forEach((p) => URL.revokeObjectURL(p.url)), [previews]);
-  useEffect(() => { if (!open) { setFiles([]); setCaption(""); setError(""); setKind("image"); } }, [open]);
+  useEffect(() => { if (!open) { setFiles([]); setCaption(""); setError(""); } else setKind(initialKind); }, [open, initialKind]);
 
   const max = kind === "carousel" ? 10 : 1;
   const tags = (caption.match(/#/g) ?? []).length;
@@ -598,12 +608,12 @@ function NewPostDialog({ vendorId, open, onOpenChange, onCreated }: { vendorId: 
     <Dialog open={open} onOpenChange={(v) => { if (!busy) onOpenChange(v); }}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>New Instagram post</DialogTitle>
-          <DialogDescription>It goes live on your Instagram as soon as you post it.</DialogDescription>
+          <DialogTitle>{kind === "story" ? "New Instagram story" : "New Instagram post"}</DialogTitle>
+          <DialogDescription>{kind === "story" ? "It shows at the top of your followers' feed for 24 hours." : "It goes live on your Instagram as soon as you post it."}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div className="inline-flex rounded-lg bg-muted/40 p-0.5" role="tablist" aria-label="Post type">
-            {([["image", "Photo"], ["carousel", "Carousel"], ["reel", "Reel"]] as const).map(([id, label]) => (
+            {([["image", "Photo"], ["carousel", "Carousel"], ["reel", "Reel"], ["story", "Story"]] as const).map(([id, label]) => (
               <button key={id} role="tab" aria-selected={kind === id} disabled={busy}
                 onClick={() => { setKind(id); setFiles([]); setError(""); }}
                 className={`rounded-md px-3 py-1 text-xs font-medium ${kind === id ? "bg-background text-foreground shadow" : "text-muted-foreground hover:text-foreground"}`}>{label}</button>
@@ -611,7 +621,7 @@ function NewPostDialog({ vendorId, open, onOpenChange, onCreated }: { vendorId: 
           </div>
           <div>
             <input ref={input} type="file" className="sr-only" multiple={kind === "carousel"}
-              accept={kind === "reel" ? "video/mp4,video/quicktime" : "image/jpeg,image/png,image/webp,image/heic,image/heif"}
+              accept={kind === "reel" ? "video/mp4,video/quicktime" : kind === "story" ? "image/jpeg,image/png,image/webp,image/heic,image/heif,video/mp4,video/quicktime" : "image/jpeg,image/png,image/webp,image/heic,image/heif"}
               onChange={(e) => { pick(e.target.files); e.target.value = ""; }} />
             {previews.length > 0 ? (
               <div className="flex flex-wrap gap-2">
@@ -636,24 +646,25 @@ function NewPostDialog({ vendorId, open, onOpenChange, onCreated }: { vendorId: 
               <button type="button" onClick={() => input.current?.click()}
                 className="flex w-full flex-col items-center gap-1 rounded-xl border border-dashed border-border px-4 py-8 text-sm text-muted-foreground hover:bg-muted/30">
                 <ImagePlus className="h-6 w-6" aria-hidden />
-                {kind === "reel" ? "Choose a video (MP4 or MOV, under 100 MB)" : kind === "carousel" ? "Choose 2 to 10 photos" : "Choose a photo (under 8 MB)"}
+                {kind === "reel" ? "Choose a video (MP4 or MOV, under 100 MB)" : kind === "carousel" ? "Choose 2 to 10 photos" : kind === "story" ? "Choose a photo or a video up to 60 seconds" : "Choose a photo (under 8 MB)"}
               </button>
             )}
             {kind === "reel" && <p className="mt-1.5 text-xs text-muted-foreground">Vertical 9:16 videos between 3 seconds and 15 minutes work best.</p>}
+            {kind === "story" && <p className="mt-1.5 text-xs text-muted-foreground">Vertical 9:16 (1080×1920) looks best. Stickers, links and music can only be added in the Instagram app.</p>}
           </div>
-          <div>
+          {kind !== "story" && <div>
             <label htmlFor="ig-caption" className="text-xs font-medium text-muted-foreground">Caption</label>
             <textarea id="ig-caption" value={caption} maxLength={CAPTION_LIMIT} rows={4} onChange={(e) => setCaption(e.target.value)} disabled={busy}
               placeholder="Weekend tournament this Saturday! Book your PC on Hash. #gaming #gamingcafe"
               className="mt-1 w-full rounded-lg border border-border bg-card p-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/60" />
             <p className={`text-right text-[11px] ${tags > 30 ? "text-red-300" : "text-muted-foreground"}`}>{caption.length}/{CAPTION_LIMIT} · {tags}/30 hashtags</p>
-          </div>
+          </div>}
           {error && <Banner tone="error">{error}</Banner>}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
             <Button onClick={submit} disabled={busy || !ready || tags > 30}>
               {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />}
-              {busy ? (kind === "reel" ? "Uploading video…" : "Posting…") : "Post to Instagram"}
+              {busy ? (kind === "reel" ? "Uploading video…" : "Posting…") : kind === "story" ? "Share story" : "Post to Instagram"}
             </Button>
           </div>
         </div>
@@ -811,6 +822,9 @@ export function InstagramManager() {
   const [notice, setNotice] = useState<React.ReactNode>("");
   const [busy, setBusy] = useState(false);
   const [composer, setComposer] = useState(false);
+  const [composerKind, setComposerKind] = useState<IgPostKind>("image");
+  const [adsStatus, setAdsStatus] = useState<AdsStatus | null>(null);
+  const [boostTarget, setBoostTarget] = useState<IgMedia | null>(null);
   const [pending, setPending] = useState<IgPost[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const handledCode = useRef(false);
@@ -841,9 +855,16 @@ export function InstagramManager() {
     }
     connecting.current = true;
     setBusy(true);
-    igCall<IgStatus>(vendorId, "/connect", { body: { code, state } })
-      .then((s) => { setStatus(s); setNotice(`Instagram @${s.profile?.username || s.username} is connected.`); setError(""); })
-      .catch((e) => { setError(errorText(e, "Could not connect Instagram")); void loadStatus(); })
+    igCall<IgStatus | { ads: AdsStatus }>(vendorId, "/connect", { body: { code, state } })
+      .then((s) => {
+        if ("ads" in s) {
+          // Back from Facebook: Meta ads are connected, Instagram is unchanged.
+          setAdsStatus(s.ads); setTab("ads"); void loadStatus();
+          setNotice(s.ads.ready ? "Meta ads are connected. Boost any post from here." : "Meta ads are connected. Finish the setup below to start boosting.");
+        } else { setStatus(s); setNotice(`Instagram @${s.profile?.username || s.username} is connected.`); }
+        setError("");
+      })
+      .catch((e) => { setError(errorText(e, "Could not connect")); void loadStatus(); })
       .finally(() => { connecting.current = false; setBusy(false); });
   }, [vendorId, params, pathname, router, loadStatus]);
 
@@ -873,6 +894,15 @@ export function InstagramManager() {
     catch (e) { setError(errorText(e, "Could not start connecting Instagram")); setBusy(false); }
   }
 
+  async function connectAds() {
+    if (!vendorId) return;
+    setBusy(true); setError("");
+    try { window.location.href = (await igCall<{ url: string }>(vendorId, "/ads/connect-url", { body: {} })).url; }
+    catch (e) { setError(errorText(e, "Could not start connecting Meta ads")); setBusy(false); }
+  }
+
+  function compose(kind: IgPostKind) { setComposerKind(kind); setComposer(true); }
+
   async function disconnect() {
     if (!vendorId || !(await confirmDialog("Disconnect Instagram from this cafe? Nothing is deleted on Instagram; you can connect again any time."))) return;
     try { await igCall(vendorId, "", { method: "DELETE" }); setStatus({ configured: status?.configured ?? true, connected: false }); }
@@ -880,7 +910,7 @@ export function InstagramManager() {
   }
 
   function created(post: IgPost) {
-    setTab("posts");
+    setTab(post.kind === "story" ? "stories" : "posts");
     if (post.status === "published") {
       setNotice(<>Posted to Instagram. {post.permalink && <a className="underline" href={post.permalink} target="_blank" rel="noreferrer">View it</a>}</>);
       setReloadKey((k) => k + 1);
@@ -890,7 +920,8 @@ export function InstagramManager() {
   const connected = !!status?.connected;
   const actions = connected && vendorId ? (
     <>
-      <Button onClick={() => setComposer(true)} disabled={!!status?.needs_reconnect}><ImagePlus aria-hidden />New post</Button>
+      <Button variant="outline" onClick={() => compose("story")} disabled={!!status?.needs_reconnect}><CircleDot aria-hidden />Story</Button>
+      <Button onClick={() => compose("image")} disabled={!!status?.needs_reconnect}><ImagePlus aria-hidden />New post</Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild><Button variant="outline" size="icon" aria-label="More Instagram options"><MoreHorizontal aria-hidden /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
@@ -907,7 +938,7 @@ export function InstagramManager() {
   return (
     <>
       <header className="feature-page-header hash-page-header space-y-4">
-        <SectionTitle icon={Instagram} tint="instagram" title="Instagram" description="Grow your cafe on Instagram: insights, posts, comments and DMs in one place." actions={actions} />
+        <SectionTitle icon={Instagram} tint="instagram" title="Instagram" description="Grow your cafe on Instagram: insights, posts, stories, DMs and ads in one place." actions={actions} />
         {tabs}
       </header>
       <SmartInsights page="instagram" className="mb-3" />
@@ -931,16 +962,25 @@ export function InstagramManager() {
                   </Banner>
                 )}
                 {!status.needs_reconnect && status.error && <Banner tone="error">{status.error}</Banner>}
+                {!status.needs_reconnect && !!status.missing_scopes?.length && (
+                  <Banner tone="warn">
+                    <span className="inline-flex flex-wrap items-center gap-2"><AlertTriangle className="h-4 w-4" aria-hidden />Reconnect Instagram once to turn on {status.missing_scopes.includes("instagram_business_manage_insights") ? "insights for posts and stories" : "the newest features"}.
+                      <Button size="sm" variant="soft-warning" onClick={connect} disabled={busy}>Reconnect Instagram</Button></span>
+                  </Banner>
+                )}
                 {tab === "overview" && <ProfileBar status={status} />}
                 {!status.needs_reconnect && (
                   <>
                     {tab === "overview" && <Overview vendorId={vendorId} />}
-                    {tab === "posts" && <Posts vendorId={vendorId} reloadKey={reloadKey} pending={pending} />}
+                    {tab === "posts" && <Posts vendorId={vendorId} reloadKey={reloadKey} pending={pending} onBoost={(m) => { setBoostTarget(m); setTab("ads"); }} />}
+                    {tab === "stories" && <Stories vendorId={vendorId} onNew={() => compose("story")} />}
                     {tab === "comments" && <Comments vendorId={vendorId} />}
                     {tab === "messages" && <Messages vendorId={vendorId} />}
+                    {tab === "ads" && <Ads vendorId={vendorId} connectBusy={busy} onConnect={connectAds} status={adsStatus} setStatus={setAdsStatus}
+                      boostTarget={adsStatus?.ready ? boostTarget : null} setBoostTarget={setBoostTarget} />}
                   </>
                 )}
-                <NewPostDialog vendorId={vendorId} open={composer} onOpenChange={setComposer} onCreated={created} />
+                <NewPostDialog vendorId={vendorId} open={composer} onOpenChange={setComposer} onCreated={created} initialKind={composerKind} />
               </>
             )}
           </>
