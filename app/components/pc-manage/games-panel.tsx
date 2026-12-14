@@ -239,6 +239,7 @@ function InstallDialog({ vendorId, game, pcs, onClose, onSent, onSignIn }: {
   const [pick, setPick] = useState<CatalogItem | null>(game ? { store: game.store, game_id: game.game_id, name: game.name, image_url: game.image_url } : null)
   const [q, setQ] = useState("")
   const [results, setResults] = useState<CatalogItem[]>([])
+  const [elsewhere, setElsewhere] = useState<CatalogItem[]>([])
   const [searched, setSearched] = useState(false)
   const [searching, setSearching] = useState(false)
   const [manualOpen, setManualOpen] = useState(false)
@@ -259,16 +260,20 @@ function InstallDialog({ vendorId, game, pcs, onClose, onSent, onSignIn }: {
   }, [vendorId])
 
   const search = useCallback(async (store: string, query: string) => {
+    setElsewhere([])
     if (store === "steam" && !query.trim()) { setResults([]); setSearched(false); return }
     setSearching(true)
-    try { setResults((await cafeCall<{ items: CatalogItem[] }>(`/${vendorId}/pc-games/catalog?store=${store}&q=${encodeURIComponent(query.trim())}`)).items) }
+    try {
+      const r = await cafeCall<{ items: CatalogItem[]; elsewhere?: CatalogItem[] }>(`/${vendorId}/pc-games/catalog?store=${store}&q=${encodeURIComponent(query.trim())}`)
+      setResults(r.items); setElsewhere(r.elsewhere || [])
+    }
     catch { setResults([]) }
     setSearching(false); setSearched(true)
   }, [vendorId])
-  // Search as you type (Steam), or list the launcher's known games straight away (other launchers).
+  // Search as you type; other launchers list their popular games straight away, then search the store.
   useEffect(() => {
     if (game) return
-    const t = setTimeout(() => { void search(launcher, q) }, launcher === "steam" ? 350 : 0)
+    const t = setTimeout(() => { void search(launcher, q) }, q.trim() ? 350 : 0)
     return () => clearTimeout(t)
   }, [game, launcher, q, search])
 
@@ -283,7 +288,7 @@ function InstallDialog({ vendorId, game, pcs, onClose, onSent, onSignIn }: {
   const signedIn = linked.filter(p => launcherState(launchers[p.console_id], store) === "signed_in").length
   const needSignIn = linked.filter(p => !have.has(p.console_id) && launcherState(launchers[p.console_id], store) === "signed_out")
 
-  function pickLauncher(next: string) { setLauncher(next); setPick(null); setQ(""); setResults([]); setSearched(false); setManual({ game_id: "", name: "" }) }
+  function pickLauncher(next: string, keepQuery = false) { setLauncher(next); setPick(null); if (!keepQuery) setQ(""); setResults([]); setElsewhere([]); setSearched(false); setManual({ game_id: "", name: "" }) }
   function toggle(id: number) { setTouched(true); setTargets(t => { const n = new Set(t); if (n.has(id)) n.delete(id); else n.add(id); return n }) }
 
   async function send() {
@@ -349,7 +354,7 @@ function InstallDialog({ vendorId, game, pcs, onClose, onSent, onSignIn }: {
                 </div>
                 <div className="relative">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input className="h-10 pl-9" autoFocus placeholder={launcher === "steam" ? "Search Steam, e.g. Counter-Strike 2" : `Filter ${label} games`}
+                  <Input className="h-10 pl-9" autoFocus placeholder={launcher === "steam" ? "Search Steam, e.g. Counter-Strike 2" : `Search ${label} games`}
                     value={q} onChange={e => setQ(e.target.value)} />
                   {searching && <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
                 </div>
@@ -369,7 +374,20 @@ function InstallDialog({ vendorId, game, pcs, onClose, onSent, onSignIn }: {
                     ))}
                   </div>
                 ) : searched && !searching ? (
-                  <p className="rounded-xl border border-dashed border-white/[0.08] px-4 py-5 text-center text-sm text-muted-foreground">No {label} games match. Try another name, or enter its id below.</p>
+                  <div className="rounded-xl border border-dashed border-white/[0.08] px-4 py-5 text-center text-sm text-muted-foreground">
+                    <p>No {label} games match &ldquo;{q.trim()}&rdquo;.{elsewhere.length ? "" : " Try another name, or enter its id below."}</p>
+                    {elsewhere.length > 0 && (
+                      <div className="mt-3 flex flex-wrap justify-center gap-2">
+                        {elsewhere.map(e => (
+                          <button key={`${e.store}:${e.game_id}`} type="button"
+                            onClick={() => { pickLauncher(e.store, true); setPick(e) }}
+                            className="inline-flex items-center gap-2 rounded-full border border-primary/40 bg-primary/[0.08] px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-primary/[0.15]">
+                            <LauncherMark store={e.store} size="sm" />{e.name} is on {SHORT_STORE[e.store] || STORE_LABELS[e.store] || e.store}<span className="text-primary">Use it</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 ) : null}
                 <div className="rounded-xl border border-white/[0.06]">
                   <button type="button" onClick={() => setManualOpen(o => !o)} className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-xs text-muted-foreground hover:text-foreground">
