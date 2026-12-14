@@ -61,3 +61,38 @@ test('Windows computer name follows the server rule',()=>{
  assert.equal(m.windowsName('PC 08'),'PC-08');assert.equal(m.windowsName('08'),'PC-08')
  assert.equal(m.windowsName('Gaming PC #12 (VIP)'),'GAMING-PC-12-VI');assert.equal(m.windowsName('  '),'PC')
 })
+
+test('now playing shows on the card and in the status',()=>{
+ const since=new Date(Date.now()-42*60000).toISOString()
+ const np={state:'playing',game:{name:'VALORANT',store:'riot'},since,foreground:null,source:'kiosk',updated_at:since}
+ assert.equal(m.nowPlayingLabel(np),'Playing VALORANT · 42 min')
+ assert.equal(m.nowPlayingLabel({...np,since:null,state:'launching'}),'Opening VALORANT')
+ assert.equal(m.nowPlayingLabel({...np,state:'idle',game:null}),null)
+ assert.equal(m.nowPlayingLabel(null),null)
+ assert.deepEqual(m.pcStatus(pc({now_playing:np})),{tone:'busy',label:'Playing VALORANT'})
+ assert.equal(m.pcStatus(pc({online:false,now_playing:np})).label,'Offline')
+})
+test('remote features follow what the kiosk build supports',()=>{
+ const old=m.remoteSupport(pc())
+ assert.equal(old.control,false);assert.equal(old.files,false);assert.equal(old.view,true)
+ const now=m.remoteSupport(pc({supports:['remote_control','receive_file','unlock_pc','close_game']}))
+ assert.deepEqual(now,{control:true,view:true,files:true,unlock:true,closeGame:true})
+ assert.equal(m.remoteSupport(pc({online:false,supports:['remote_control']})).control,false)
+})
+test('clicks map onto the PC screen through the letterbox',()=>{
+ const rect={left:0,top:0,width:1000,height:1000}
+ // 1920x1080 in a square box: 1000 x 562.5, bars of 218.75 above and below.
+ assert.deepEqual(m.videoPoint(500,500,rect,1920,1080),{x:0.5,y:0.5})
+ assert.deepEqual(m.videoPoint(0,218.75,rect,1920,1080),{x:0,y:0})
+ assert.equal(m.videoPoint(500,100,rect,1920,1080),null)
+ assert.equal(m.videoPoint(10,10,rect,0,0),null)
+})
+test('keys, buttons and file names for the PC',()=>{
+ assert.deepEqual(m.keyMessage('keydown',{code:'KeyA',key:'a'}),{t:'kd',code:'KeyA',key:'a'})
+ assert.deepEqual(m.keyMessage('keyup',{code:'MetaLeft',key:'Meta'}),{t:'ku',code:'MetaLeft',key:'Meta'})
+ assert.equal(m.keyMessage('keydown',{code:'',key:'x'}),null)
+ assert.equal(m.mouseButton(2),2);assert.equal(m.mouseButton(9),0)
+ assert.equal(m.safeFileName('setup:v2?.exe'),'setup_v2_.exe')
+ assert.equal(m.safeFileName('CON'),null);assert.equal(m.safeFileName('notes. '),'notes')
+ assert.equal(m.chunkCount(0),1);assert.equal(m.chunkCount(65536*2+1),3)
+})

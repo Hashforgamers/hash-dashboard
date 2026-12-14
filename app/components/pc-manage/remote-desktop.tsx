@@ -1,0 +1,325 @@
+"use client"
+import { useCallback, useEffect, useRef, useState } from "react"
+import {
+  Eye, FolderUp, Keyboard, Loader2, Maximize2, Minimize2, MonitorSmartphone, MousePointer2, Unlock, Upload, Volume2, VolumeX, X,
+} from "lucide-react"
+import { toast } from "sonner"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { useAccess } from "@/app/context/AccessContext"
+import { useSocket } from "@/app/context/SocketContext"
+import { cn } from "@/lib/utils"
+import {
+  FILE_DESTS, QUALITY_PRESETS, formatBytes, keyMessage, mouseButton, remoteSupport, roleAtLeast, safeFileName, videoPoint,
+  type Pc, type RemoteMode,
+} from "@/lib/pc-manage"
+import { RemoteDesktop, type MonitorInfo, type RemoteState, type StartOptions } from "@/lib/pc-remote-control"
+
+export type RemoteRequest = { pc: Pc; mode: RemoteMode }
+
+/** Pick how to connect: live control, watch only or send files; optionally unlock the whole PC (no kiosk lock, QR or PIN). */
+export function RemoteConnectDialog({ vendorId, request, onClose, onStart }: {
+  vendorId: number; request: RemoteRequest; onClose: () => void; onStart: (opts: StartOptions) => void
+}) {
+  const { activeStaff } = useAccess()
+  const { pc } = request
+  const can = remoteSupport(pc)
+  const manager = roleAtLeast(activeStaff?.role, "manager")
+  const [mode, setMode] = useState<RemoteMode>(request.mode)
+  const [unlock, setUnlock] = useState(false)
+  const [keep, setKeep] = useState(false)
+  const [force, setForce] = useState(false)
+  const busy = pc.busy || !!(pc.now_playing?.game && pc.now_playing.state === "playing")
+  const other = (pc.remote_sessions || []).find(s => s.mode !== "view" && s.requested_by_id !== String(activeStaff?.id ?? ""))
+  const [takeover, setTakeover] = useState(false)
+  const modes: { id: RemoteMode; label: string; hint: string; ok: boolean; why?: string }[] = [
+    { id: "control", label: "Remote control", hint: "See the full screen live and use the PC with your mouse and keyboard.", ok: can.control && manager,
+      why: !manager ? "Managers and the owner only" : !can.control ? "Needs the latest kiosk app on this PC" : undefined },
+    { id: "view", label: "Watch screen", hint: "Live screen only. The gamer keeps full control.", ok: can.view },
+    { id: "files", label: "Send files", hint: "Copy files from this computer to the PC, without taking control.", ok: can.files && manager,
+      why: !manager ? "Managers and the owner only" : !can.files ? "Needs the latest kiosk app on this PC" : undefined },
+  ]
+  const chosen = modes.find(m => m.id === mode)!
+  const needsForce = mode === "control" && busy
+  return (
+    <Dialog open onOpenChange={v => !v && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Connect to {pc.console_name}</DialogTitle>
+          <DialogDescription>The PC shows a banner while you&apos;re connected. Everything is recorded in Activity.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2">
+          {modes.map(m => (
+            <button key={m.id} type="button" disabled={!m.ok} onClick={() => setMode(m.id)}
+              className={cn("w-full rounded-lg border p-3 text-left transition", mode === m.id && "border-primary bg-primary/10", !m.ok && "cursor-not-allowed opacity-50")}>
+              <p className="text-sm font-medium">{m.label}</p>
+              <p className="text-xs text-muted-foreground">{m.ok ? m.hint : m.why}</p>
+            </button>
+          ))}
+        </div>
+        {mode === "control" && (
+          <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
+            <label className={cn("flex items-start gap-2 text-sm", !can.unlock && "opacity-50")}>
+              <input type="checkbox" className="mt-1" disabled={!can.unlock} checked={unlock} onChange={e => { setUnlock(e.target.checked); if (!e.target.checked) setKeep(false) }} />
+              <span><span className="font-medium"><Unlock className="mr-1 inline h-3.5 w-3.5" />Unlock whole PC (full access)</span>
+                <span className="block text-xs text-muted-foreground">The kiosk steps aside: no lock screen, session QR or PIN. You get the full Windows desktop to install, configure or fix anything. {can.unlock ? "" : "Needs the latest kiosk app."}</span></span>
+            </label>
+            {unlock && (
+              <label className="ml-6 flex items-center gap-2 text-xs">
+                <input type="checkbox" checked={keep} onChange={e => setKeep(e.target.checked)} />
+                Keep it unlocked after I disconnect (lock it later with &quot;Lock PC&quot;)
+              </label>
+            )}
+            {!unlock && <p className="text-xs text-muted-foreground">Without full access the kiosk stays as it is (lock screen, session and games) and you control what&apos;s on screen.</p>}
+          </div>
+        )}
+        {needsForce && (
+          <label className="flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-500/5 p-3 text-sm">
+            <input type="checkbox" className="mt-1" checked={force} onChange={e => setForce(e.target.checked)} />
+            <span>A gamer is playing{pc.now_playing?.game ? ` ${pc.now_playing.game.name}` : ""} on this PC. Take control anyway?</span>
+          </label>
+        )}
+        {other && mode !== "view" && (
+          <label className="flex items-start gap-2 rounded-lg border p-3 text-sm">
+            <input type="checkbox" className="mt-1" checked={takeover} onChange={e => setTakeover(e.target.checked)} />
+            <span>{other.requested_by || "Someone"} is connected to this PC. Take over their session?</span>
+          </label>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button disabled={!chosen.ok || (needsForce && !force) || (!!other && mode !== "view" && !takeover)}
+            onClick={() => onStart({ vendorId, consoleId: pc.console_id, mode, force: needsForce && force, takeover, unlockPc: unlock, keepUnlocked: keep })}>
+            Connect
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+type Sending = { id: string; name: string; sent: number; size: number; status: string; message?: string; path?: string }
+
+/** Full-screen remote desktop: live screen, mouse and keyboard (Keyboard Lock in full screen sends Win, Alt+Tab
+ * and Esc to the PC), shortcuts, clipboard, quality, monitors and file transfer. */
+export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOptions; onClose: () => void }) {
+  const { socket } = useSocket()
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const boxRef = useRef<HTMLDivElement>(null)
+  const client = useRef<RemoteDesktop | null>(null)
+  const [state, setState] = useState<RemoteState>("starting")
+  const [message, setMessage] = useState("Starting…")
+  const [full, setFull] = useState(false)
+  const [muted, setMuted] = useState(true)
+  const [monitors, setMonitors] = useState<MonitorInfo[]>([])
+  const [quality, setQuality] = useState<keyof typeof QUALITY_PRESETS>("lan")
+  const [showFiles, setShowFiles] = useState(opts.mode === "files")
+  const [transfers, setTransfers] = useState<Record<string, Sending>>({})
+  const [dest, setDest] = useState("transfers")
+  const [subfolder, setSubfolder] = useState("")
+  const [keysOn, setKeysOn] = useState(false)
+  const pressed = useRef<Set<string>>(new Set())
+  const moveFrame = useRef<number | null>(null)
+  const lastMove = useRef<{ x: number; y: number } | null>(null)
+  const control = opts.mode === "control"
+
+  useEffect(() => {
+    const rd = new RemoteDesktop(socket, opts, {
+      onState: (s, m) => { setState(s); if (m) setMessage(m); else if (s === "connected") setMessage("Connected") },
+      onStream: stream => { if (videoRef.current) videoRef.current.srcObject = stream },
+      onInfo: info => { if (Array.isArray(info.monitors)) setMonitors(info.monitors as MonitorInfo[]) },
+      onTransfer: t => setTransfers(m => ({ ...m, [t.id]: t })),
+    })
+    client.current = rd
+    rd.start().catch(e => { setState("failed"); setMessage(e instanceof Error ? e.message : "Could not connect") })
+    return () => { void rd.end() }
+  }, [])
+
+  const releaseKeys = useCallback(() => {
+    pressed.current.forEach(code => client.current?.send({ t: "ku", code, key: "" }))
+    pressed.current.clear()
+  }, [])
+
+  // Keyboard goes to the PC while the screen has focus (keysOn).
+  useEffect(() => {
+    if (!control || !keysOn) return
+    const down = (e: KeyboardEvent) => {
+      const msg = keyMessage("keydown", e); if (!msg) return
+      e.preventDefault(); e.stopPropagation()
+      pressed.current.add(e.code); client.current?.send(msg)
+    }
+    const up = (e: KeyboardEvent) => {
+      const msg = keyMessage("keyup", e); if (!msg) return
+      e.preventDefault(); e.stopPropagation()
+      pressed.current.delete(e.code); client.current?.send(msg)
+    }
+    window.addEventListener("keydown", down, true)
+    window.addEventListener("keyup", up, true)
+    window.addEventListener("blur", releaseKeys)
+    return () => { window.removeEventListener("keydown", down, true); window.removeEventListener("keyup", up, true); window.removeEventListener("blur", releaseKeys); releaseKeys() }
+  }, [control, keysOn, releaseKeys])
+
+  useEffect(() => {
+    const onFs = () => {
+      const on = !!document.fullscreenElement
+      setFull(on)
+      const kb = (navigator as any).keyboard
+      if (on && control && kb?.lock) kb.lock().catch(() => undefined)
+      if (!on && kb?.unlock) kb.unlock()
+    }
+    document.addEventListener("fullscreenchange", onFs)
+    return () => document.removeEventListener("fullscreenchange", onFs)
+  }, [control])
+
+  function point(e: { clientX: number; clientY: number }) {
+    const v = videoRef.current
+    if (!v) return null
+    return videoPoint(e.clientX, e.clientY, v.getBoundingClientRect(), v.videoWidth, v.videoHeight)
+  }
+  function onMove(e: React.PointerEvent) {
+    if (!control) return
+    const p = point(e); if (!p) return
+    lastMove.current = p
+    if (moveFrame.current == null) moveFrame.current = requestAnimationFrame(() => {
+      moveFrame.current = null
+      if (lastMove.current) client.current?.send({ t: "mm", ...lastMove.current })
+    })
+  }
+  function onButton(e: React.PointerEvent, type: "md" | "mu") {
+    if (!control) return
+    e.preventDefault()
+    setKeysOn(true)
+    const p = point(e); if (!p) return
+    client.current?.send({ t: type, b: mouseButton(e.button), ...p })
+  }
+  function onWheel(e: React.WheelEvent) {
+    if (!control) return
+    const scale = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1
+    client.current?.send({ t: "wh", dx: Math.round(e.deltaX * scale), dy: Math.round(e.deltaY * scale) })
+  }
+  async function pasteClipboard() {
+    try { const s = await navigator.clipboard.readText(); if (s) { client.current?.send({ t: "clip", s: s.slice(0, 100_000) }); toast.success("Clipboard sent to the PC. Press Ctrl+V there.") } }
+    catch { toast.error("Allow clipboard access in your browser to paste to the PC") }
+  }
+  function setPreset(key: keyof typeof QUALITY_PRESETS) {
+    setQuality(key)
+    const { fps, max_width, bitrate_kbps } = QUALITY_PRESETS[key]
+    client.current?.send({ t: "quality", fps, max_width, bitrate_kbps })
+  }
+  async function sendFiles(list: FileList | File[]) {
+    const rd = client.current
+    if (!rd?.canSendFiles) { toast.error("Wait until you're connected to the PC"); return }
+    for (const file of Array.from(list)) {
+      const name = safeFileName(file.name)
+      if (!name) { toast.error(`${file.name}: this file name isn't allowed on Windows`); continue }
+      try { await rd.sendFile(file, dest, subfolder.trim() || undefined, name); toast.success(`${name} saved on ${pc.console_name}`) }
+      catch (e) { toast.error(`${name}: ${e instanceof Error ? e.message : "not sent"}`) }
+    }
+  }
+
+  const connected = state === "connected"
+  const over = state === "ended" || state === "failed"
+  return (
+    <div ref={boxRef} className="fixed inset-0 z-[60] flex flex-col bg-black text-white">
+      <div className="flex flex-wrap items-center gap-2 border-b border-white/10 bg-zinc-950 px-3 py-2 text-sm">
+        <MonitorSmartphone className="h-4 w-4" />
+        <span className="font-semibold">{pc.console_name}</span>
+        <span className={cn("rounded-full px-2 py-0.5 text-xs", connected ? "bg-emerald-500/20 text-emerald-300" : over ? "bg-red-500/20 text-red-300" : "bg-sky-500/20 text-sky-300")}>
+          {!connected && !over && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}{message}
+        </span>
+        <span className="text-xs text-white/50">{opts.mode === "control" ? (opts.unlockPc ? "Full access" : "Remote control") : opts.mode === "view" ? "Watching" : "Send files"}</span>
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          {control && (
+            <>
+              <Button size="sm" variant={keysOn ? "default" : "secondary"} className="h-7" onClick={() => setKeysOn(v => !v)} title="Send your keyboard to the PC">
+                <Keyboard className="mr-1 h-3.5 w-3.5" />{keysOn ? "Keyboard on" : "Keyboard off"}</Button>
+              <select className="h-7 rounded-md bg-zinc-800 px-2 text-xs" value="" onChange={e => { const v = e.target.value as any; if (v) client.current?.send({ t: "combo", name: v }) }}>
+                <option value="">Keys…</option>
+                <option value="ctrl_alt_del">Ctrl+Alt+Del</option>
+                <option value="task_manager">Task Manager</option>
+                <option value="alt_tab">Alt+Tab</option>
+                <option value="win">Windows key</option>
+                <option value="show_desktop">Show desktop</option>
+                {opts.unlockPc && <option value="lock_kiosk">Lock back into kiosk</option>}
+              </select>
+              <Button size="sm" variant="secondary" className="h-7" onClick={pasteClipboard}>Paste to PC</Button>
+            </>
+          )}
+          {opts.mode !== "files" && (
+            <>
+              <select className="h-7 rounded-md bg-zinc-800 px-2 text-xs" value={quality} onChange={e => setPreset(e.target.value as any)}>
+                {Object.entries(QUALITY_PRESETS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+              </select>
+              {monitors.length > 1 && (
+                <select className="h-7 rounded-md bg-zinc-800 px-2 text-xs" onChange={e => client.current?.send({ t: "monitor", index: Number(e.target.value) })}>
+                  {monitors.map(m => <option key={m.index} value={m.index}>Screen {m.index + 1} ({m.width}×{m.height}){m.primary ? " · main" : ""}</option>)}
+                </select>
+              )}
+              <Button size="sm" variant="secondary" className="h-7 w-7 p-0" onClick={() => setMuted(m => !m)} title={muted ? "Play PC sound" : "Mute"}>
+                {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}</Button>
+              <Button size="sm" variant="secondary" className="h-7" onClick={() => full ? document.exitFullscreen() : boxRef.current?.requestFullscreen()}>
+                {full ? <Minimize2 className="mr-1 h-3.5 w-3.5" /> : <Maximize2 className="mr-1 h-3.5 w-3.5" />}{full ? "Exit full screen" : "Full screen"}</Button>
+            </>
+          )}
+          {opts.mode !== "view" && <Button size="sm" variant={showFiles ? "default" : "secondary"} className="h-7" onClick={() => setShowFiles(v => !v)}><FolderUp className="mr-1 h-3.5 w-3.5" />Files</Button>}
+          <Button size="sm" variant="destructive" className="h-7" onClick={() => { void client.current?.end(); onClose() }}><X className="mr-1 h-3.5 w-3.5" />{over ? "Close" : "Disconnect"}</Button>
+        </div>
+      </div>
+      <div className="relative flex min-h-0 flex-1">
+        {opts.mode !== "files" ? (
+          <div className={cn("relative flex min-w-0 flex-1 items-center justify-center", control && "cursor-crosshair")}
+            onPointerMove={onMove} onPointerDown={e => onButton(e, "md")} onPointerUp={e => onButton(e, "mu")}
+            onWheel={onWheel} onContextMenu={e => control && e.preventDefault()}
+            onDragOver={e => { if (opts.mode === "control") e.preventDefault() }}
+            onDrop={e => { if (opts.mode !== "control") return; e.preventDefault(); setShowFiles(true); void sendFiles(e.dataTransfer.files) }}>
+            <video ref={videoRef} autoPlay playsInline muted={muted} className="h-full w-full object-contain" />
+            {!connected && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white/70">
+                {!over && <Loader2 className="h-6 w-6 animate-spin" />}<p>{message}</p>
+                {over && <Button size="sm" variant="secondary" onClick={onClose}>Close</Button>}
+              </div>
+            )}
+            {connected && control && !keysOn && (
+              <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-xs">
+                <MousePointer2 className="mr-1 inline h-3 w-3" />Click the screen to use the keyboard on the PC. Full screen also sends Win, Alt+Tab and Esc.</div>
+            )}
+            {opts.mode === "view" && connected && <div className="pointer-events-none absolute left-3 top-3 rounded-full bg-black/70 px-2 py-0.5 text-xs"><Eye className="mr-1 inline h-3 w-3" />View only</div>}
+          </div>
+        ) : (
+          <div className="flex flex-1 items-center justify-center text-white/70">{connected ? "Connected. Drop files on the right to send them." : message}</div>
+        )}
+        {showFiles && opts.mode !== "view" && (
+          <aside className="w-80 shrink-0 space-y-3 overflow-y-auto border-l border-white/10 bg-zinc-950 p-3 text-sm">
+            <p className="font-semibold">Send files to {pc.console_name}</p>
+            <label className="block text-xs text-white/60">Save to
+              <select className="mt-1 h-8 w-full rounded-md bg-zinc-800 px-2 text-sm text-white" value={dest} onChange={e => setDest(e.target.value)}>
+                {FILE_DESTS.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
+              </select>
+              <span className="mt-0.5 block">{FILE_DESTS.find(d => d.key === dest)?.hint}</span>
+            </label>
+            <label className="block text-xs text-white/60">Subfolder (optional)
+              <Input className="mt-1 h-8 bg-zinc-800 text-white" placeholder="e.g. Setups\Valorant" value={subfolder} onChange={e => setSubfolder(e.target.value)} />
+            </label>
+            <label className={cn("flex cursor-pointer flex-col items-center gap-1 rounded-lg border border-dashed border-white/20 p-4 text-center text-xs text-white/60", !connected && "opacity-50")}
+              onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void sendFiles(e.dataTransfer.files) }}>
+              <Upload className="h-5 w-5" />Drop files here or click to choose
+              <input type="file" multiple className="hidden" disabled={!connected} onChange={e => { if (e.target.files) void sendFiles(e.target.files); e.target.value = "" }} />
+            </label>
+            <p className="text-[11px] text-white/40">Files go straight from this computer to the PC over the cafe network. Large games are faster with &quot;Copy from another PC&quot; in Games.</p>
+            <div className="space-y-2">
+              {Object.values(transfers).reverse().map(t => (
+                <div key={t.id} className="rounded-md border border-white/10 p-2">
+                  <div className="flex justify-between gap-2 text-xs"><span className="truncate">{t.name}</span>
+                    <span className={cn(t.status === "saved" && "text-emerald-300", t.status === "failed" && "text-red-300")}>
+                      {t.status === "sending" ? `${Math.floor((100 * t.sent) / Math.max(1, t.size))}%` : t.status === "saved" ? "Saved" : t.status}</span></div>
+                  <div className="mt-1 h-1 overflow-hidden rounded bg-white/10"><div className="h-full bg-sky-400" style={{ width: `${(100 * t.sent) / Math.max(1, t.size)}%` }} /></div>
+                  <p className="mt-1 truncate text-[11px] text-white/50">{t.path || t.message || formatBytes(t.size)}</p>
+                </div>
+              ))}
+            </div>
+          </aside>
+        )}
+      </div>
+    </div>
+  )
+}
