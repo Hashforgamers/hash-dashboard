@@ -27,11 +27,45 @@ export type PcSummary = {
   volume_percent: number | null; running: string[]
 }
 
+export type NowPlaying = {
+  state: "idle" | "launching" | "playing" | "session" | "screensaver" | "locked"
+  game: { name: string; store?: string; id?: string; exe?: string; image_url?: string } | null
+  since: string | null; foreground: { exe?: string; title?: string } | null
+  /** kiosk = reported live by the PC; inventory = guessed from running programs (older kiosk). */
+  source: "kiosk" | "inventory"; updated_at: string | null
+}
+
+export type RemoteMode = "control" | "view" | "files"
+export type RemoteSession = {
+  session_id: string; console_id: number; console_name: string | null; mode: RemoteMode; label: string
+  status: "requested" | "active" | "ended" | "refused" | "expired"; requested_by: string | null; requested_by_id: string | null
+  requested_role: string | null; forced: boolean; unlock_pc: boolean; keep_unlocked: boolean
+  created_at: string | null; accepted_at: string | null; ended_at: string | null; ended_by: string | null; end_reason: string | null
+}
+export type StartedSession = RemoteSession & { ice_servers: RTCIceServer[]; answer_seconds: number; idle_seconds: number }
+
+export type FileTransfer = {
+  transfer_id: string; session_id: string; console_id: number; console_name: string | null; name: string; size_bytes: number
+  sha256: string | null; dest: string; subfolder: string | null; status: "pending" | "receiving" | "saved" | "failed" | "cancelled"
+  bytes_done: number; saved_path: string | null; message: string | null; requested_by: string | null
+  created_at: string | null; finished_at: string | null
+}
+
+export const FILE_DESTS: { key: string; label: string; hint: string }[] = [
+  { key: "transfers", label: "Hash transfers folder", hint: "C:\\HashTransfers" },
+  { key: "desktop", label: "Desktop", hint: "Desktop of the PC's Windows user" },
+  { key: "downloads", label: "Downloads", hint: "Downloads of the PC's Windows user" },
+  { key: "documents", label: "Documents", hint: "Documents of the PC's Windows user" },
+  { key: "games", label: "Games folder", hint: "The PC's Hash games folder" },
+]
+
 export type Pc = {
   console_id: number; console_name: string; linked: boolean; online: boolean; last_seen_at: string | null; busy: boolean
   kiosk_state: string | null; app_version: string | null; problems: { code?: string; message?: string; severity?: string }[]
   inventory_at: string | null; summary: PcSummary | null; supports: string[]; kiosk_update_needed: boolean
   screen_at: string | null; open_commands: Command[]
+  /** Missing on servers before the admin-PC-control update. */
+  now_playing?: NowPlaying | null; remote_sessions?: RemoteSession[]
 }
 export type FleetResponse = { items: Pc[]; catalog: ActionCatalog; server_time: string; online_seconds: number }
 
@@ -120,6 +154,9 @@ export type PcStatus = { tone: "ok" | "warn" | "bad" | "busy" | "off"; label: st
 export function pcStatus(pc: Pc): PcStatus {
   if (!pc.linked) return { tone: "off", label: "Kiosk not linked" }
   if (!pc.online) return { tone: "off", label: "Offline" }
+  const np = pc.now_playing
+  if (np?.game && np.state === "playing") return { tone: "busy", label: `Playing ${np.game.name}` }
+  if (np?.game && np.state === "launching") return { tone: "busy", label: `Opening ${np.game.name}` }
   if (pc.kiosk_state === "launching") return { tone: "busy", label: "Opening a game" }
   if (pc.busy || pc.kiosk_state === "session") return { tone: "busy", label: "In session" }
   const disk = lowestDisk(pc.summary)
@@ -160,7 +197,7 @@ export function actionTargets(action: ActionInfo, pcs: Pc[]) {
 }
 
 /** Actions that interrupt a gamer or delete data ask for confirmation. */
-export const CONFIRM_ACTIONS = new Set(["restart_pc", "shutdown_pc", "restart_kiosk_app", "network_reset", "uninstall_game",
+export const CONFIRM_ACTIONS = new Set(["close_game", "unlock_pc", "restart_pc", "shutdown_pc", "restart_kiosk_app", "network_reset", "uninstall_game",
   "cleanup_disk", "kill_process", "sign_out_launchers", "close_launchers", "restart_launcher", "update_kiosk_app", "windows_update",
   "update_all_games"])
 
@@ -210,3 +247,79 @@ export function windowsName(name: string): string {
 
 /** Screen wall: who to watch now. Only online, linked PCs whose kiosk can stream. */
 export const watchablePcs = (items: Pc[]) => items.filter(p => p.online && p.linked && p.supports.includes("screen_watch"))
+
+
+// ----------------------------------------------------------------- admin PC control
+
+/** "Playing VALORANT · 42 min" for a PC card; null when nothing is running. */
+export function nowPlayingLabel(np: NowPlaying | null | undefined, now = Date.now()): string | null {
+  if (!np?.game || (np.state !== "playing" && np.state !== "launching")) return null
+  const verb = np.state === "launching" ? "Opening" : "Playing"
+  if (!np.since) return `${verb} ${np.game.name}`
+  const t = Date.parse(np.since.endsWith("Z") || np.since.includes("+") ? np.since : np.since + "Z")
+  if (!Number.isFinite(t)) return `${verb} ${np.game.name}`
+  const min = Math.max(0, Math.round((now - t) / 60000))
+  return `${verb} ${np.game.name} · ${min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`}`
+}
+
+/** What this PC's kiosk build can do for the admin PC. */
+export function remoteSupport(pc: Pc) {
+  const up = pc.linked && pc.online
+  return {
+    control: up && pc.supports.includes("remote_control"),
+    view: up && (pc.supports.includes("remote_control") || pc.supports.includes("screen_watch")),
+    files: up && pc.supports.includes("receive_file"),
+    unlock: up && pc.supports.includes("unlock_pc"),
+    closeGame: up && pc.supports.includes("close_game"),
+  }
+}
+
+/** Mouse position on the remote screen, 0..1 on each axis, from a click on a letterboxed <video>
+ * (object-fit: contain). Null when the pointer is on the black bars. */
+export function videoPoint(clientX: number, clientY: number, rect: { left: number; top: number; width: number; height: number },
+  videoWidth: number, videoHeight: number): { x: number; y: number } | null {
+  if (!videoWidth || !videoHeight || !rect.width || !rect.height) return null
+  const scale = Math.min(rect.width / videoWidth, rect.height / videoHeight)
+  const w = videoWidth * scale, h = videoHeight * scale
+  const left = rect.left + (rect.width - w) / 2, top = rect.top + (rect.height - h) / 2
+  const x = (clientX - left) / w, y = (clientY - top) / h
+  if (x < 0 || y < 0 || x > 1 || y > 1) return null
+  return { x: Math.round(x * 10000) / 10000, y: Math.round(y * 10000) / 10000 }
+}
+
+export type InputMessage =
+  | { t: "mm"; x: number; y: number }
+  | { t: "md" | "mu"; b: number; x: number; y: number }
+  | { t: "wh"; dx: number; dy: number }
+  | { t: "kd" | "ku"; code: string; key: string }
+  | { t: "text"; s: string }
+  | { t: "combo"; name: "ctrl_alt_del" | "win" | "alt_tab" | "task_manager" | "lock_kiosk" | "show_desktop" }
+  | { t: "clip"; s: string }
+  | { t: "quality"; fps: number; max_width: number; bitrate_kbps: number }
+  | { t: "monitor"; index: number }
+
+/** Key message for the input channel (KeyboardEvent.code is the physical key; the PC maps it to a scan code). */
+export function keyMessage(type: "keydown" | "keyup", e: { code: string; key: string }): InputMessage | null {
+  if (!e.code || e.code === "Unidentified") return null
+  return { t: type === "keydown" ? "kd" : "ku", code: e.code, key: e.key.length === 1 ? e.key : e.key.slice(0, 20) }
+}
+
+/** Mouse button for the input channel: 0 left, 1 middle, 2 right, 3 back, 4 forward. */
+export const mouseButton = (button: number) => (button >= 0 && button <= 4 ? button : 0)
+
+export const QUALITY_PRESETS = {
+  lan: { label: "Sharp (LAN)", fps: 60, max_width: 1920, bitrate_kbps: 20000 },
+  balanced: { label: "Balanced", fps: 30, max_width: 1600, bitrate_kbps: 8000 },
+  light: { label: "Light (slow network)", fps: 15, max_width: 1280, bitrate_kbps: 2500 },
+} as const
+
+/** File chunks for the data channel: 64 KB each, with progress per chunk. */
+export const FILE_CHUNK = 64 * 1024
+export function chunkCount(size: number) { return Math.max(1, Math.ceil(size / FILE_CHUNK)) }
+
+/** A file name Windows accepts (same rule as the server); null when it can't be fixed. */
+export function safeFileName(name: string): string | null {
+  const v = name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, "_").replace(/[. ]+$/g, "").slice(0, 200)
+  if (!v || v === "." || v === ".." || /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(v)) return null
+  return v
+}

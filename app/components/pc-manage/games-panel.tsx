@@ -190,17 +190,22 @@ function InstallDialog({ vendorId, game, pcs, onClose, onSent }: { vendorId: num
   const [results, setResults] = useState<CatalogItem[]>([])
   const [searching, setSearching] = useState(false)
   const [manual, setManual] = useState({ store: "steam", game_id: "", name: "" })
+  const [launcher, setLauncher] = useState("steam")
   const [targets, setTargets] = useState<Set<number>>(new Set(game ? game.missing_on.map(m => m.console_id) : []))
   const [source, setSource] = useState<number | "download">(game?.pcs[0]?.console_id ?? "download")
   const [when, setWhen] = useState<"idle" | "now">("idle")
   const [sending, setSending] = useState(false)
 
-  async function search() {
-    if (!q.trim()) return
+  async function search(store = launcher, query = q) {
+    if (store === "steam" && !query.trim()) return
     setSearching(true)
-    try { setResults((await cafeCall<{ items: CatalogItem[] }>(`/${vendorId}/pc-games/catalog?q=${encodeURIComponent(q.trim())}`)).items) }
+    try { setResults((await cafeCall<{ items: CatalogItem[] }>(`/${vendorId}/pc-games/catalog?store=${store}&q=${encodeURIComponent(query.trim())}`)).items) }
     catch { setResults([]) }
     setSearching(false)
+  }
+  function pickLauncher(store: string) {
+    setLauncher(store); setResults([]); setManual(m => ({ ...m, store }))
+    if (store !== "steam") void search(store, "")
   }
   const chosen = pick || (manual.game_id && manual.name ? manual : null)
   const linked = pcs.filter(p => p.linked)
@@ -226,9 +231,17 @@ function InstallDialog({ vendorId, game, pcs, onClose, onSent }: { vendorId: num
         </DialogHeader>
         {!game && !pick && (
           <div className="space-y-3">
+            <div className="flex flex-wrap gap-1.5">
+              {["steam", "riot", "epic", "battlenet", "ea_app", "ubisoft", "gog", "xbox", "rockstar"].map(s => (
+                <Button key={s} size="sm" variant={launcher === s ? "default" : "outline"} onClick={() => pickLauncher(s)}>{STORE_LABELS[s]}</Button>
+              ))}
+            </div>
+            {launcher !== "steam" && (
+              <p className="text-xs text-muted-foreground">The PC opens {STORE_LABELS[launcher]}&apos;s own installer for the game and reports progress. The launcher must be signed in on the PC; if it asks for anything, finish it with Remote control.</p>
+            )}
             <div className="flex gap-2">
-              <Input placeholder="Search Steam, e.g. Counter-Strike 2" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === "Enter" && search()} />
-              <Button onClick={search} disabled={searching}>{searching ? <Loader2 className="h-4 w-4 animate-spin" /> : "Search"}</Button>
+              <Input placeholder={launcher === "steam" ? "Search Steam, e.g. Counter-Strike 2" : `Filter ${STORE_LABELS[launcher]} games`} value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === "Enter" && search()} />
+              <Button onClick={() => search()} disabled={searching}>{searching ? <Loader2 className="h-4 w-4 animate-spin" /> : "Search"}</Button>
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
               {results.map(r => (
@@ -243,7 +256,7 @@ function InstallDialog({ vendorId, game, pcs, onClose, onSent }: { vendorId: num
                 <select className="h-9 rounded-md border bg-background px-2 text-sm" value={manual.store} onChange={e => setManual(m => ({ ...m, store: e.target.value }))}>
                   {["steam", "epic", "riot", "battlenet", "ea_app", "ubisoft", "gog", "xbox", "rockstar"].map(s => <option key={s} value={s}>{STORE_LABELS[s]}</option>)}
                 </select>
-                <Input placeholder="Store id (e.g. 730)" value={manual.game_id} onChange={e => setManual(m => ({ ...m, game_id: e.target.value.trim() }))} />
+                 <Input placeholder={manual.store === "steam" ? "Store id (e.g. 730)" : manual.store === "riot" ? "Product id (e.g. valorant)" : "Launcher's game id"} value={manual.game_id} onChange={e => setManual(m => ({ ...m, game_id: e.target.value.trim() }))} />
                 <Input placeholder="Game name" value={manual.name} onChange={e => setManual(m => ({ ...m, name: e.target.value }))} />
               </div>
             </div>
