@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import {
-  ago, compact, igCall, IgComment, IgConversation, IgInsights, IgMedia, IgPost, IgPostKind, IgStatus, IgThread,
+  ago, compact, igCall, InstagramApiError, IgComment, IgConversation, IgInsights, IgMedia, IgPost, IgPostKind, IgStatus, IgThread,
 } from "@/lib/instagram-api";
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
@@ -439,7 +439,7 @@ function Posts({ vendorId, reloadKey, pending }: { vendorId: string; reloadKey: 
   return (
     <div className="space-y-3">
       {pending.filter((p) => p.status === "processing").map((p) => (
-        <Banner key={p.id} tone="warn"><Loader2 className="mr-1.5 inline h-4 w-4 animate-spin" aria-hidden />Your {p.kind === "reel" ? "reel" : "post"} is being processed by Instagram. It will appear here in a minute or two.</Banner>
+        <Banner key={p.id} tone="warn"><Loader2 className="mr-1.5 inline h-4 w-4 animate-spin" aria-hidden />Posting your {p.kind === "reel" ? "reel" : p.kind === "carousel" ? "carousel" : "photo"} to Instagram. {p.kind === "reel" ? "Reels take a minute or two." : "This takes a few seconds."}</Banner>
       ))}
       {error && <Banner tone="error">{error}</Banner>}
       {items === null ? (loading ? <Spinner label="Loading posts…" /> : null) : items.length === 0 ? (
@@ -474,6 +474,9 @@ function NewPostDialog({ vendorId, open, onOpenChange, onCreated }: { vendorId: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  // One key per post: a retry after a lost reply returns the first post instead of posting twice.
+  const postKey = useRef("");
+  useEffect(() => { postKey.current = ""; }, [kind, files, caption]);
   const previews = useMemo(() => files.map((f) => ({ name: f.name, url: URL.createObjectURL(f), video: f.type.startsWith("video/") })), [files]);
   useEffect(() => () => previews.forEach((p) => URL.revokeObjectURL(p.url)), [previews]);
   useEffect(() => { if (!open) { setFiles([]); setCaption(""); setError(""); setKind("image"); } }, [open]);
@@ -491,12 +494,23 @@ function NewPostDialog({ vendorId, open, onOpenChange, onCreated }: { vendorId: 
 
   async function submit() {
     setBusy(true); setError("");
+    if (!postKey.current) postKey.current = newKey();
+    const key = postKey.current;
     const form = new FormData();
     form.append("kind", kind);
     form.append("caption", caption.trim());
+    form.append("client_id", key);
     files.forEach((f) => form.append("files", f));
     try {
-      const post = await igCall<IgPost>(vendorId, "/posts", { form, timeoutMs: 180000 });
+      let post: IgPost;
+      try {
+        post = await igCall<IgPost>(vendorId, "/posts", { form, timeoutMs: 180000 });
+      } catch (e) {
+        // The reply can be lost even though the upload went through. Look the post up before
+        // calling it a failure, so the cafe never posts the same thing twice.
+        if (!(e instanceof InstagramApiError) || e.status !== 0) throw e;
+        post = await findPost(vendorId, key, e);
+      }
       if (post.status === "failed") throw new Error(post.error || "Instagram could not publish this post.");
       onCreated(post);
       onOpenChange(false);
@@ -570,6 +584,24 @@ function NewPostDialog({ vendorId, open, onOpenChange, onCreated }: { vendorId: 
       </DialogContent>
     </Dialog>
   );
+}
+
+function newKey() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const b = Array.from({ length: 16 }, () => Math.floor(Math.random() * 256));
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const h = b.map((x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+async function findPost(vendorId: string, key: string, original: Error): Promise<IgPost> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    try { return await igCall<IgPost>(vendorId, `/posts/${key}`); }
+    catch (e) { if (e instanceof InstagramApiError && e.status === 404) break; }
+  }
+  throw new Error(original.message === "Could not reach the server. Check the connection and try again."
+    ? "We couldn't confirm the post. Check your Instagram before posting again." : original.message);
 }
 
 /* ------------------------------------------------------------------ messages */
@@ -741,18 +773,21 @@ export function InstagramManager() {
 
   useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(""), 6000); return () => clearTimeout(t); }, [notice]);
 
-  // Reels publish after Instagram finishes processing; check every few seconds.
+  // Posts publish in a few steps on the server; check every few seconds until each is live.
   useEffect(() => {
     if (!vendorId || !pending.some((p) => p.status === "processing")) return;
-    const timer = setInterval(async () => {
+    const timer = setTimeout(async () => {
       const updated = await Promise.all(pending.map((p) => (p.status === "processing"
         ? igCall<IgPost>(vendorId, `/posts/${p.id}`).catch(() => p) : Promise.resolve(p))));
       setPending(updated);
       const done = updated.find((p, i) => p.status !== pending[i].status);
-      if (done?.status === "published") { setNotice(<>Your reel is live. {done.permalink && <a className="underline" href={done.permalink} target="_blank" rel="noreferrer">View it on Instagram</a>}</>); setReloadKey((k) => k + 1); }
-      if (done?.status === "failed") setError(done.error || "Instagram could not publish the reel.");
-    }, 5000);
-    return () => clearInterval(timer);
+      if (done?.status === "published") {
+        setNotice(<>Posted to Instagram. {done.permalink && <a className="underline" href={done.permalink} target="_blank" rel="noreferrer">View it</a>}</>);
+        setReloadKey((k) => k + 1);
+      }
+      if (done?.status === "failed") setError(done.error || "Instagram could not publish this post.");
+    }, 3000);
+    return () => clearTimeout(timer);
   }, [vendorId, pending]);
 
   async function connect() {
@@ -773,7 +808,7 @@ export function InstagramManager() {
     if (post.status === "published") {
       setNotice(<>Posted to Instagram. {post.permalink && <a className="underline" href={post.permalink} target="_blank" rel="noreferrer">View it</a>}</>);
       setReloadKey((k) => k + 1);
-    } else setPending((list) => [post, ...list]);
+    } else setPending((list) => [post, ...list.filter((p) => p.id !== post.id)]);
   }
 
   const connected = !!status?.connected;
