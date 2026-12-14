@@ -3,13 +3,14 @@ import { KnowYourGamers } from "../../components/know-your-gamers";
 import { DashboardLayout } from "../../(layout)/dashboard-layout";
 import { PageHeader } from "../../components/page-header"
 import { HashLoader } from "@/components/ui/hash-loader"
+import { GamersTabs } from "@/app/components/gamers-tabs"
 import { SmartInsights } from "@/app/components/smart-insights"
 
 export default function ManageKnowYourGamers() {
   return (
     <DashboardLayout>
       <div className="feature-page-shell">
-        <PageHeader title="Gamers" />
+        <PageHeader title="Gamers" description="Everyone who has played at your cafe." tabs={<GamersTabs />} />
         <SmartInsights page="know-your-gamers" className="mb-3" />
 
         <Suspense fallback={<HashLoader label="Loading gamers…" />}>

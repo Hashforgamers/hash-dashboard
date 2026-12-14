@@ -6,7 +6,7 @@ import { Bell, Gamepad2, KeyRound, RefreshCw, Search, Settings, Shield, Shopping
 import { DialogTitle } from "@/components/ui/dialog"
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { useAccess } from "@/app/context/AccessContext"
-import { navItems } from "./main-nav"
+import { searchItems } from "./main-nav"
 import { useDashboardData } from "@/app/context/DashboardDataContext"
 import { consoleTypesFromConsoles, formatShortcut, readCafeShortcuts, type CafeShortcutMap } from "@/app/lib/cafe-shortcuts"
 import { requestConsoleBooking } from "./booking-shortcuts"
@@ -36,7 +36,7 @@ export function CommandPalette({ onRefresh }: { onRefresh: () => void }) {
   const run = (action: () => void) => () => { setOpen(false); action() }
   const go = (href: string) => run(() => router.push(href))
   // same rule as the sidebar: before a staff profile is active, show everything
-  const pages = navItems.filter((item) => (!activeStaff || can(item.permission)) && !(item.ownerOnly && (activeStaff?.role || "owner") !== "owner"))
+  const pages = searchItems.filter((item) => (!activeStaff || can(item.permission)) && !(item.ownerOnly && (activeStaff?.role || "owner") !== "owner"))
   const sections = Array.from(new Set(pages.map((item) => item.section)))
 
   return (
