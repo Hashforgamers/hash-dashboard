@@ -1,8 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Download, Sparkles } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { InlineSkeleton } from "@/components/ui/section-skeleton"
-import { cn } from "@/lib/utils"
 
 type Release = { version: string; download_url: string; published_at?: string | null; created_at?: string | null; released_at?: string | null }
 
@@ -36,24 +35,20 @@ export function KioskDownload() {
   const markSeen = () => { try { localStorage.setItem(SEEN_KEY, release.version) } catch {} setSeen(release.version) }
   return (
     <a href={release.download_url} target="_blank" rel="noopener noreferrer" onClick={markSeen}
-      title={fresh ? `Kiosk ${release.version} is out. Download it and install on each gaming PC.` : `Kiosk ${release.version} for Windows`}
-      className={cn("group relative inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition",
-        fresh ? "bg-primary text-primary-foreground shadow-[0_0_0_1px_rgba(255,255,255,0.12),0_8px_24px_-6px_hsl(var(--primary)/0.65)] hover:brightness-110"
-              : "border border-white/10 hover:bg-muted")}>
-      <Download className="h-4 w-4 transition group-hover:translate-y-0.5" />
-      <span>Download kiosk</span>
-      <span className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums", fresh ? "bg-white/20" : "bg-white/[0.06] text-muted-foreground")}>v{release.version}</span>
-      {fresh && (
-        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-black">
-          <Sparkles className="h-3 w-3" />New release
-        </span>
-      )}
-      {fresh && (
-        <span aria-hidden className="absolute -right-1 -top-1 flex h-3 w-3">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-          <span className="relative inline-flex h-3 w-3 rounded-full bg-emerald-400 ring-2 ring-background" />
-        </span>
-      )}
+      title={fresh ? `Kiosk ${release.version} is available for Windows` : `Kiosk ${release.version} for Windows`}
+      className="group inline-flex h-9 items-center overflow-hidden rounded-lg border border-white/[0.09] bg-white/[0.03] text-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-colors hover:border-white/[0.16] hover:bg-white/[0.06]">
+      <span className="inline-flex items-center gap-2 px-3 font-medium text-foreground">
+        <Download className="h-4 w-4 text-muted-foreground transition-colors group-hover:text-foreground" />
+        Download kiosk
+      </span>
+      <span className="inline-flex h-full items-center gap-2 border-l border-white/[0.07] px-3 text-xs text-muted-foreground">
+        <span className="tabular-nums">v{release.version}</span>
+        {fresh && (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />New
+          </span>
+        )}
+      </span>
     </a>
   )
 }
