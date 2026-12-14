@@ -35,18 +35,20 @@ export default function GamesManagementPage() {
   const [addFor, setAddFor] = useState<Game | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   // One Games area: "Library" is what gamers can book on each station; "Installed on PCs" is what is really
-  // installed on the gaming PCs (was PC Kiosk > Games). ?view=pcs opens the second one.
+  // installed on the gaming PCs (was PC Kiosk > Games). "Installed on PCs" is the primary view and opens by default
+  // for staff who manage PCs; ?view=library opens the Library (?view=pcs still works for old links).
   const { can, activeStaff, selectedCafeId } = useAccess()
   const showPcs = !activeStaff || can("gaming.manage")
   const pcVendorId = selectedCafeId ? Number(selectedCafeId) : null
-  const [view, setView] = useState<"library" | "pcs">("library")
+  const [picked, setPicked] = useState<"library" | "pcs">("pcs")
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("view") === "pcs") setView("pcs")
+    if (new URLSearchParams(window.location.search).get("view") === "library") setPicked("library")
   }, [])
+  const view = showPcs ? picked : "library"
   const changeView = (next: "library" | "pcs") => {
-    setView(next)
+    setPicked(next)
     const url = new URL(window.location.href)
-    if (next === "pcs") url.searchParams.set("view", "pcs"); else url.searchParams.delete("view")
+    if (next === "library") url.searchParams.set("view", "library"); else url.searchParams.delete("view")
     window.history.replaceState(window.history.state, "", url.toString())
   }
 
@@ -89,8 +91,8 @@ export default function GamesManagementPage() {
               : "What is actually installed on each PC: updates, installs and repairs"}
             actions={view === "library" ? <Button type="button" className="gap-2" onClick={() => openAdd(null)}><Plus className="h-4 w-4" />Add game</Button> : undefined} />
           {showPcs && <SectionTabs label="Games" value={view} onChange={changeView} tabs={[
-            { id: "library", label: "Library", icon: BookOpen, hint: "Games listed on your stations for booking (PCs and consoles)" },
             { id: "pcs", label: "Installed on PCs", icon: Monitor, hint: "Games installed on each gaming PC, with updates and installs" },
+            { id: "library", label: "Library", icon: BookOpen, hint: "Games listed on your stations for booking (PCs and consoles)" },
           ]} />}
         </header>
 
