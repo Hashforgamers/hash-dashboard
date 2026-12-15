@@ -62,7 +62,7 @@ export function PsTvHub() {
   return (
     <div className="space-y-5 p-1 sm:p-2">
       <SectionTitle icon={Tv} title="PS TV" description={current.hint}
-        actions={app?.downloadUrl ? <Button asChild size="sm" variant="outline"><a href={app.downloadUrl} target="_blank" rel="noreferrer">
+        actions={app?.downloadUrl ? <Button asChild size="sm" variant="outline"><a href={app.downloadUrl} target="_blank" rel="noreferrer" title={app.notes ? `What's new: ${app.notes}` : undefined}>
           <Download className="mr-1.5 h-4 w-4" />Get the TV app{app.latestVersion ? ` · v${app.latestVersion}` : ""}</a></Button> : undefined} />
       <SectionTabs label="PS TV" tabs={TABS} value={tab} onChange={id => setTab(id)} />
       {!vendorId && <p className="text-sm text-muted-foreground">Pick a cafe first.</p>}

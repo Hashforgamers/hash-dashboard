@@ -61,3 +61,13 @@ test('settings: only changed keys are sent and warning minutes are parsed safely
  assert.deepEqual(clone(m.parseWarnMinutes('1, 10 5 5')),[10,5,1])
  assert.equal(m.parseWarnMinutes('0'),null);assert.equal(m.parseWarnMinutes('1,2,3,4,5'),null);assert.deepEqual(clone(m.parseWarnMinutes('')),[])
 })
+test('TV app update state follows the published release',()=>{
+ const app={latestVersion:'1.3.0',minVersion:'1.1.0',downloadUrl:'x',sha256:'y',packageName:'p'}
+ const at=v=>tv({device:{...tv().device,appVersion:v,heartbeat:{appVersion:v}}})
+ assert.deepEqual(clone(m.appUpdateState(at('1.0.9'),app)),{tone:'bad',label:'Update required (1.0.9 → 1.3.0)'})
+ assert.deepEqual(clone(m.appUpdateState(at('1.2.0'),app)),{tone:'warn',label:'Update available: 1.3.0'})
+ assert.equal(m.appUpdateState(at('1.3.0'),app),null)
+ assert.equal(m.appUpdateState(at('1.10.0'),app),null)
+ assert.equal(m.appUpdateState(at('1.0.0'),null),null)
+ assert.equal(m.olderVersion('1.9.0','1.10.0'),true)
+})

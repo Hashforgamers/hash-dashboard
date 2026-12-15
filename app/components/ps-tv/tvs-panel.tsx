@@ -20,7 +20,7 @@ import { formatClock } from "@/lib/time-format"
 import ConsoleLockPanel from "@/app/components/console-lock-panel"
 import { Empty, Stat, Tone } from "@/app/components/pc-manage/shared"
 import {
-  COMMAND_LABELS, CONSOLE_STATIONS, ago, canMaintain, commandBlock, consolePowerLabel, counts, errorText, minutesLeft,
+  COMMAND_LABELS, CONSOLE_STATIONS, ago, appUpdateState, canMaintain, commandBlock, consolePowerLabel, counts, errorText, minutesLeft,
   pairedTvs, tvStatus, type TvCommandType, type TvFleet, type TvStation,
 } from "@/lib/ps-tv"
 
@@ -132,7 +132,8 @@ export function TvsPanel({ vendorId, fleet, available, refresh }: {
                   <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                     <span className="inline-flex items-center gap-1">{s.device.online ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}seen {ago(s.device.lastHeartbeatAt)}</span>
                     {beat?.volume != null && <span className="inline-flex items-center gap-1"><Volume2 className="h-3 w-3" />{beat.muted ? "muted" : `${beat.volume}%`}</span>}
-                    {s.device.appVersion && <span>App {s.device.appVersion}</span>}
+                    {s.device.appVersion && <span>App {s.device.heartbeat?.appVersion || s.device.appVersion}</span>}
+                    {(() => { const u = appUpdateState(s, fleet.app); return u ? <span className={u.tone === "bad" ? "text-red-400" : "text-amber-300"}>{u.label}</span> : null })()}
                     {s.display?.maintenance?.active && s.display.maintenance.until && <span className="text-amber-300">Maintenance until {formatClock(new Date(s.display.maintenance.until), format, { fallback: "--" })}</span>}
                   </p>
                 )}
