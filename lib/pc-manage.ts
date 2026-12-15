@@ -66,6 +66,16 @@ export type Pc = {
   screen_at: string | null; open_commands: Command[]
   /** Missing on servers before the admin-PC-control update. */
   now_playing?: NowPlaying | null; remote_sessions?: RemoteSession[]
+  /** Game installs, updates, LAN copies and verifies on this PC. Missing on older servers. */
+  downloads?: Download[]; last_download?: Download | null
+  /** Heard by another PC of the cafe over the LAN (kiosk LAN heartbeat). Missing on older servers. */
+  lan_online?: boolean; lan_seen_at?: string | null; lan_seen_by?: number | null
+}
+
+export type Download = {
+  command_id: string; action: string; label: string | null; store: string | null; game_id: string | null; name: string | null
+  state: "waiting" | "downloading" | "done" | "failed"; status: CommandStatus; progress: number | null; message: string | null
+  when: string | null; created_at: string | null; started_at: string | null; finished_at: string | null
 }
 export type FleetResponse = { items: Pc[]; catalog: ActionCatalog; server_time: string; online_seconds: number }
 
@@ -84,7 +94,7 @@ export type CreateResult = { batch_id: string; action: string; commands: Command
 export const HUB_TABS = ["pcs", "games", "screens", "activity", "settings"] as const
 export type HubTab = (typeof HUB_TABS)[number]
 /** Kiosk settings sections (the old Settings > PC Kiosk tabs). "games" is this hub's Games tab. */
-export const SETTINGS_SECTIONS = ["session", "screensaver", "launchers", "troubleshoot", "health"] as const
+export const SETTINGS_SECTIONS = ["session", "screensaver", "launchers", "power", "troubleshoot", "health"] as const
 
 /** ?tab= from old and new links: hub tabs, or a settings section (opens Settings on that section). */
 export function resolveTab(tab: string | null | undefined, section?: string | null): { tab: HubTab; section?: string } {
@@ -153,7 +163,7 @@ export function lowestDisk(summary: PcSummary | null) {
 export type PcStatus = { tone: "ok" | "warn" | "bad" | "busy" | "off"; label: string }
 export function pcStatus(pc: Pc): PcStatus {
   if (!pc.linked) return { tone: "off", label: "Kiosk not linked" }
-  if (!pc.online) return { tone: "off", label: "Offline" }
+  if (!pc.online) return { tone: "off", label: pc.lan_online ? "On LAN, no server link" : "Offline" }
   const np = pc.now_playing
   if (np?.game && np.state === "playing") return { tone: "busy", label: `Playing ${np.game.name}` }
   if (np?.game && np.state === "launching") return { tone: "busy", label: `Opening ${np.game.name}` }
@@ -168,8 +178,11 @@ export function pcStatus(pc: Pc): PcStatus {
 }
 
 export function fleetCounts(items: Pc[]) {
-  const c = { total: items.length, online: 0, inSession: 0, offline: 0, attention: 0, updates: 0 }
+  const c = { total: items.length, online: 0, inSession: 0, offline: 0, attention: 0, updates: 0, downloading: 0, downloadsWaiting: 0 }
   for (const pc of items) {
+    const d = pc.downloads || []
+    if (d.some(x => x.state === "downloading")) c.downloading++
+    else if (d.length) c.downloadsWaiting++
     const s = pcStatus(pc)
     if (pc.online) c.online++; else c.offline++
     if (s.tone === "busy") c.inSession++
@@ -345,4 +358,37 @@ export function defaultInstallTargets(pcs: { console_id: number; linked: boolean
   return pcs.filter(p => p.linked && !have.has(p.console_id))
     .filter(p => { const s = launcherState(launchersByPc[p.console_id], store); return s === "signed_in" || s === "unknown" })
     .map(p => p.console_id)
+}
+
+export const DOWNLOAD_ACTIONS = ["install_game", "update_game", "update_all_games", "copy_game_lan", "verify_game"]
+
+const DOWNLOAD_VERB: Record<string, string> = {
+  install_game: "Downloading", update_game: "Updating", update_all_games: "Updating", copy_game_lan: "Copying over LAN", verify_game: "Checking files",
+}
+const DONE_VERB: Record<string, string> = {
+  install_game: "installed", update_game: "updated", update_all_games: "updated", copy_game_lan: "copied", verify_game: "checked",
+}
+
+export function downloadName(d: Download): string {
+  if (d.action === "update_all_games") return "All games"
+  return d.name || d.game_id || d.label || "Game"
+}
+
+/** One line for a download: "Downloading 42%", "Waiting for the PC to be free", "Failed: <why>". */
+export function downloadText(d: Download): string {
+  if (d.state === "downloading") return `${DOWNLOAD_VERB[d.action] || "Downloading"}${d.progress != null ? ` ${Math.round(d.progress)}%` : ""}`
+  if (d.state === "waiting") return d.status === "queued" ? "Waiting to send to the PC" : "Waiting for the PC to be free"
+  if (d.state === "done") return DONE_VERB[d.action] || "done"
+  if (d.status === "expired") return "failed: the PC didn't finish it (off or asleep?)"
+  if (d.status === "cancelled") return "cancelled"
+  return `failed${d.message ? `: ${d.message}` : ""}`
+}
+
+/** What the PC card shows about downloads: the first open one, else the last result. */
+export function downloadSummary(pc: Pc): { tone: "busy" | "bad" | "muted"; download: Download; text: string; more: number } | null {
+  const open = [...(pc.downloads || [])].sort((a, b) => (a.state === "downloading" ? 0 : 1) - (b.state === "downloading" ? 0 : 1))
+  if (open.length) return { tone: "busy", download: open[0], text: downloadText(open[0]), more: open.length - 1 }
+  const last = pc.last_download
+  if (!last) return null
+  return { tone: last.state === "done" ? "muted" : last.status === "cancelled" ? "muted" : "bad", download: last, text: downloadText(last), more: 0 }
 }

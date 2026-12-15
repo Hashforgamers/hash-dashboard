@@ -11,6 +11,8 @@ export type KioskSettings = {
   games: { cache_enabled: boolean; rescan_hours: number; prewarm_launchers: boolean }
   switching: { transition_screen: boolean; launch_timeout_seconds: number }
   troubleshoot: { enabled: boolean; require_owner_pin: boolean }
+  /** Idle sleep on the PC. Missing on servers before the power setting (then PCs never sleep). */
+  power: { sleep_when_idle: boolean; idle_sleep_minutes: number }
   session_end: { mode: SessionEndMode; hold_minutes: number; alert_minutes_before?: number }
 }
 
@@ -61,7 +63,15 @@ export const DEFAULT_KIOSK_SETTINGS: KioskSettings = {
   games: { cache_enabled: true, rescan_hours: 24, prewarm_launchers: true },
   switching: { transition_screen: true, launch_timeout_seconds: 90 },
   troubleshoot: { enabled: true, require_owner_pin: true },
+  power: { sleep_when_idle: false, idle_sleep_minutes: 30 },
   session_end: { mode: "auto_end", hold_minutes: 10 },
+}
+
+/** Fill sections an older server doesn't send yet (power), so they don't show up as unsaved changes. */
+export function withDefaults(settings: Partial<KioskSettings> | null | undefined): KioskSettings {
+  const out = { ...DEFAULT_KIOSK_SETTINGS, ...(settings || {}) } as KioskSettings
+  out.power = { ...DEFAULT_KIOSK_SETTINGS.power, ...(settings?.power || {}) }
+  return out
 }
 
 export const SCREENSAVER_STYLE_LABELS: Record<ScreensaverStyle, string> = {

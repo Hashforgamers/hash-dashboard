@@ -1,8 +1,8 @@
 "use client"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {
-  AlertTriangle, Cpu, Download, FolderUp, Gamepad2, HardDrive, Loader2, Lock, Monitor, MonitorOff, MonitorPlay, MoreHorizontal, Power, RefreshCw, Send, Sparkles,
-  Unlock, Wifi, X,
+  AlertTriangle, CheckCircle2, Cpu, Download, FolderUp, Gamepad2, HardDrive, Loader2, Lock, Monitor, MonitorOff, MonitorPlay, MoreHorizontal, Power, RefreshCw, Send, Sparkles,
+  Unlock, Wifi, X, XCircle,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -13,8 +13,8 @@ import { useSocket } from "@/app/context/SocketContext"
 import { cafeCall } from "@/lib/cafe-api"
 import { cn } from "@/lib/utils"
 import {
-  ago, describeCommand, fleetCounts, formatBytes, isOpen, lowestDisk, nowPlayingLabel, pcStatus, remoteSupport, roleAtLeast, windowsName,
-  type Command, type FleetResponse, type Pc, type RemoteMode,
+  ago, DOWNLOAD_ACTIONS, describeCommand, downloadName, downloadSummary, downloadText, fleetCounts, formatBytes, isOpen, lowestDisk, nowPlayingLabel, pcStatus, remoteSupport, roleAtLeast, windowsName,
+  type Command, type Download as GameDownload, type FleetResponse, type Pc, type RemoteMode,
 } from "@/lib/pc-manage"
 import type { StartOptions } from "@/lib/pc-remote-control"
 import { RemoteConnectDialog, RemoteDesktopView, type RemoteRequest } from "./remote-desktop"
@@ -41,7 +41,7 @@ export function usePcFleet(vendorId: number | null) {
   useEffect(() => {
     if (!socket) return
     let timer: ReturnType<typeof setTimeout> | null = null
-    const soon = () => { if (timer) return; timer = setTimeout(() => { timer = null; load() }, 1200) }
+    const soon = () => { if (timer) return; timer = setTimeout(() => { timer = null; load() }, 2000) }
     const events = ["pc.command.updated", "pc.inventory.updated", "kiosk.report.updated", "pc.activity.updated", "pc.remote_control.updated"]
     events.forEach(e => socket.on(e, soon))
     return () => { events.forEach(e => socket.off(e, soon)); if (timer) clearTimeout(timer) }
@@ -80,12 +80,14 @@ export function PcsPanel({ vendorId, onOpenScreens }: { vendorId: number; onOpen
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Stat label="Online" value={<>{counts.online}<span className="text-base font-medium text-muted-foreground"> / {counts.total}</span></>} tone="ok" icon={Wifi} hint={`${counts.offline} offline`} />
         <Stat label="In session" value={counts.inSession} tone="busy" icon={Gamepad2} hint={`${Math.max(0, counts.online - counts.inSession)} free right now`} />
         <Stat label="Offline" value={counts.offline} icon={MonitorOff} hint="Off or kiosk not linked" />
         <Stat label="Need attention" value={counts.attention} tone={counts.attention ? "warn" : undefined} icon={AlertTriangle} hint={counts.attention ? "Disk, updates or kiosk app" : "All good"} />
         <Stat label="Game updates" value={counts.updates} tone={counts.updates ? "warn" : undefined} icon={Download} hint={counts.updates ? "Waiting on PCs" : "Everything up to date"} />
+        <Stat label="Downloading" value={counts.downloading} tone={counts.downloading ? "busy" : undefined} icon={Loader2}
+          hint={counts.downloadsWaiting ? `${counts.downloadsWaiting} PC${counts.downloadsWaiting === 1 ? "" : "s"} waiting to start` : counts.downloading ? "Games downloading now" : "No downloads running"} />
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -151,7 +153,9 @@ function PcCard({ pc, selected, onToggle, onOpen, onActions, onScreen, onRemote 
   const can = remoteSupport(pc)
   const live = (pc.remote_sessions || []).find(s => s.status === "active")
   const disk = lowestDisk(pc.summary)
-  const running = pc.open_commands.filter(c => isOpen(c.status))
+  // Downloads get their own line with a progress bar, so the open-actions list leaves them out.
+  const running = pc.open_commands.filter(c => isOpen(c.status) && !(pc.downloads && DOWNLOAD_ACTIONS.includes(c.action)))
+  const dl = downloadSummary(pc)
   const cover = pc.now_playing?.game?.image_url
   // The now-playing banner already names the game, so the status line says "In session" instead of repeating it.
   const statusLabel = playing && status.tone === "busy" ? "In session" : status.label
@@ -165,7 +169,7 @@ function PcCard({ pc, selected, onToggle, onOpen, onActions, onScreen, onRemote 
           <span className={cn("h-2 w-2 shrink-0 rounded-full", TONE_DOT[status.tone])} aria-hidden />
           <span className="min-w-0">
             <span className="block truncate text-base font-semibold tracking-tight">{pc.console_name}</span>
-            <span className={cn("block truncate text-xs", status.tone === "bad" ? "text-red-400" : status.tone === "warn" ? "text-amber-300" : status.tone === "busy" ? "text-blue-300" : "text-muted-foreground")}>{statusLabel}</span>
+            <span className={cn("block truncate text-xs", !pc.online && pc.lan_online ? "text-amber-300" : status.tone === "bad" ? "text-red-400" : status.tone === "warn" ? "text-amber-300" : status.tone === "busy" ? "text-blue-300" : "text-muted-foreground")}>{statusLabel}</span>
           </span>
         </button>
         <Button size="sm" variant="ghost" className="h-8 w-8 shrink-0 p-0 text-muted-foreground" onClick={onActions} aria-label="Actions"><MoreHorizontal className="h-4 w-4" /></Button>
@@ -189,7 +193,7 @@ function PcCard({ pc, selected, onToggle, onOpen, onActions, onScreen, onRemote 
       ) : (
         <div className="mx-4 mt-3 flex h-[68px] items-center gap-2.5 rounded-xl border border-dashed border-white/[0.08] px-3 text-sm text-muted-foreground">
           {pc.online ? <Monitor className="h-4 w-4" /> : <MonitorOff className="h-4 w-4" />}
-          {!pc.linked ? "Install and link the kiosk app" : !pc.online ? `Last seen ${ago(pc.last_seen_at)}` : pc.kiosk_state === "screensaver" ? "Free · screensaver on" : "Free · ready for a gamer"}
+          {!pc.linked ? "Install and link the kiosk app" : !pc.online && pc.lan_online ? <span className="text-amber-300" title={lanTitle(pc)}>Heard on LAN {ago(pc.lan_seen_at)} · server last saw it {ago(pc.last_seen_at)}</span> : !pc.online ? `Last seen ${ago(pc.last_seen_at)}` : pc.kiosk_state === "screensaver" ? "Free · screensaver on" : "Free · ready for a gamer"}
         </div>
       )}
 
@@ -202,6 +206,8 @@ function PcCard({ pc, selected, onToggle, onOpen, onActions, onScreen, onRemote 
           <span className="truncate">{pc.summary ? `${pc.summary.games_count} games` : "Games –"}{pc.summary?.updates_available ? <span className="text-amber-300"> · {pc.summary.updates_available} update{pc.summary.updates_available === 1 ? "" : "s"}</span> : null}</span></div>
         <div className="flex min-w-0 items-center gap-1.5 text-muted-foreground"><Sparkles className="h-3 w-3 shrink-0" /><span className="truncate">Kiosk {pc.app_version || "–"}</span></div>
       </dl>
+
+      {dl && <DownloadLine summary={dl} />}
 
       {disk && (
         <div className="mx-4 mt-3">
@@ -304,7 +310,8 @@ function PcDetail({ vendorId, pc, onClose, onActions, onPreset, onScreen, onRena
             <SheetHeader>
               <SheetTitle>{pc.console_name}</SheetTitle>
               <SheetDescription><Tone tone={pcStatus(pc).tone}>{pcStatus(pc).label}</Tone>
-                <span className="ml-2 text-xs">Last seen {ago(pc.last_seen_at)} · inventory {ago(pc.inventory_at)}</span></SheetDescription>
+                <span className="ml-2 text-xs">Last seen {ago(pc.last_seen_at)} · inventory {ago(pc.inventory_at)}</span>
+                {!pc.online && pc.lan_online && <span className="mt-1 block text-xs text-amber-300">{lanTitle(pc)}</span>}</SheetDescription>
             </SheetHeader>
             {nowPlayingLabel(pc.now_playing) && (
               <div className="mt-4 flex items-center gap-2 rounded-lg bg-primary/10 p-3 text-sm text-blue-200">
@@ -339,6 +346,13 @@ function PcDetail({ vendorId, pc, onClose, onActions, onPreset, onScreen, onRena
             )}
             {pc.problems.length > 0 && (
               <Section title="Problems">{pc.problems.map((p, i) => <p key={i} className="text-sm text-amber-200">• {p.message || p.code}</p>)}</Section>
+            )}
+            {(pc.downloads !== undefined || pc.last_download) && (
+              <Section title="Downloads">
+                {(pc.downloads || []).map(d => <DownloadRow key={d.command_id} d={d} />)}
+                {pc.last_download && <DownloadRow d={pc.last_download} />}
+                {!pc.downloads?.length && !pc.last_download && <p className="py-1.5 text-sm text-muted-foreground">No game downloads in the last day</p>}
+              </Section>
             )}
             <Section title="Hardware">
               <Kv k="Processor" v={s?.hardware.cpu} /><Kv k="Graphics" v={s?.hardware.gpu} /><Kv k="GPU driver" v={s?.hardware.gpu_driver} />
@@ -394,4 +408,59 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 function Kv({ k, v }: { k: string; v?: string | number | null }) {
   return <div className="flex justify-between gap-4 py-1.5 text-sm"><span className="text-muted-foreground">{k}</span><span className="text-right">{v ?? "–"}</span></div>
+}
+
+function lanTitle(pc: Pc) {
+  return `Another PC heard this one on the cafe LAN ${ago(pc.lan_seen_at ?? null)}, but it can't reach the Hash server. Check its internet, or restart the kiosk app.`
+}
+
+function ProgressBar({ value, className }: { value: number | null; className?: string }) {
+  return (
+    <div className={cn("relative h-1 overflow-hidden rounded-full bg-white/[0.06]", className)}>
+      {value != null
+        ? <div className="h-full rounded-full bg-primary transition-[width] duration-700" style={{ width: `${Math.max(2, Math.min(100, value))}%` }} />
+        : <div className="absolute inset-y-0 w-1/3 animate-pulse rounded-full bg-primary/50" />}
+    </div>
+  )
+}
+
+/** The card's download line: "<game> · Downloading 42%" with a bar, waiting, or the last result. */
+function DownloadLine({ summary }: { summary: NonNullable<ReturnType<typeof downloadSummary>> }) {
+  const { download: d, tone, text, more } = summary
+  const name = downloadName(d)
+  if (tone === "busy") {
+    return (
+      <div className="mx-4 mt-3">
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <span className="inline-flex min-w-0 items-center gap-1 text-blue-300" title={d.message || undefined}>
+            <Download className="h-3 w-3 shrink-0" /><span className="truncate"><span className="font-medium text-foreground">{name}</span> · {text}</span>
+          </span>
+          {more > 0 && <span className="shrink-0 text-muted-foreground">+{more} more</span>}
+        </div>
+        <ProgressBar className="mt-1.5" value={d.state === "downloading" ? d.progress : 0} />
+      </div>
+    )
+  }
+  return (
+    <p className={cn("mx-4 mt-3 flex min-w-0 items-center gap-1 text-[11px]", tone === "bad" ? "text-red-400" : "text-muted-foreground")} title={d.message || undefined}>
+      {tone === "bad" ? <XCircle className="h-3 w-3 shrink-0" /> : <CheckCircle2 className="h-3 w-3 shrink-0" />}
+      <span className="truncate">{name} {text}{d.finished_at ? ` · ${ago(d.finished_at)}` : ""}</span>
+    </p>
+  )
+}
+
+function DownloadRow({ d }: { d: GameDownload }) {
+  const tone = d.state === "done" ? "text-emerald-400" : d.state === "failed" ? "text-red-400" : "text-blue-300"
+  return (
+    <div className="py-2 text-sm">
+      <div className="flex items-center justify-between gap-3">
+        <span className="min-w-0 truncate font-medium">{downloadName(d)}</span>
+        <span className={cn("shrink-0 text-xs", tone)}>{d.state === "done" || d.state === "failed" ? downloadText(d).replace(/^./, c => c.toUpperCase()).split(":")[0] : downloadText(d)}</span>
+      </div>
+      {(d.state === "downloading" || d.state === "waiting") && <ProgressBar className="mt-1.5" value={d.state === "downloading" ? d.progress : 0} />}
+      <p className="mt-1 text-xs text-muted-foreground">
+        {[d.store ? d.store[0].toUpperCase() + d.store.slice(1) : null, d.message, ago(d.finished_at || d.started_at || d.created_at)].filter(Boolean).join(" · ")}
+      </p>
+    </div>
+  )
 }

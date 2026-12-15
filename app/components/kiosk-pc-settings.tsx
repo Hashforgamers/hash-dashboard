@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import {
-  AlertTriangle, CheckCircle2, Clock, Gamepad2, HeartPulse, Image as ImageIcon, Loader2, Moon, RefreshCw,
+  AlertTriangle, CheckCircle2, Clock, Gamepad2, HeartPulse, Image as ImageIcon, Loader2, Moon, Power, RefreshCw,
   Sparkles, Timer, UserCheck, Wrench, XCircle, Zap,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -16,18 +16,19 @@ import { cafeCall } from "@/lib/cafe-api"
 import { cn } from "@/lib/utils"
 import {
   DEFAULT_KIOSK_SETTINGS, SCREENSAVER_STYLE_LABELS, changeCount, healthCounts, launcherMonogram, parseImageUrls,
-  pcHealthLine, settingsPatch, reportArrived, seconds, KIOSK_STATE_LABELS, LAUNCHER_LABELS,
+  pcHealthLine, settingsPatch, reportArrived, seconds, withDefaults, KIOSK_STATE_LABELS, LAUNCHER_LABELS,
   type KioskSettings, type PcReport, type KioskSettingsResponse, type LauncherKey, type PcHealth, type ScreensaverStyle,
 } from "@/lib/kiosk-settings"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
-export type KioskTab = "session" | "screensaver" | "launchers" | "games" | "troubleshoot" | "health"
+export type KioskTab = "session" | "screensaver" | "launchers" | "games" | "power" | "troubleshoot" | "health"
 type Tab = KioskTab
 const TABS: { id: Tab; label: string; icon: typeof Timer }[] = [
   { id: "session", label: "Session end", icon: Timer },
   { id: "screensaver", label: "Screensaver", icon: Moon },
   { id: "launchers", label: "Launchers", icon: Gamepad2 },
   { id: "games", label: "Game loading", icon: Zap },
+  { id: "power", label: "Power", icon: Power },
   { id: "troubleshoot", label: "Troubleshoot", icon: Wrench },
   { id: "health", label: "PC health", icon: HeartPulse },
 ]
@@ -132,7 +133,7 @@ export function KioskPcSettings({ vendorId, initialTab = "session" }: { vendorId
   const isOwner = activeStaff?.role === "owner"
   const canEdit = can("account.manage")
   const [tab, setTab] = useState<Tab>(initialTab)
-  const [data, setData] = useState<KioskSettingsResponse | null>(null)
+  const [data, setData] = useState<(KioskSettingsResponse & { power_supported?: boolean }) | null>(null)
   const [draft, setDraft] = useState<KioskSettings>(DEFAULT_KIOSK_SETTINGS)
   const [imageText, setImageText] = useState("")
   const [error, setError] = useState("")
@@ -142,7 +143,8 @@ export function KioskPcSettings({ vendorId, initialTab = "session" }: { vendorId
 
   const load = useCallback(async () => {
     if (!vendorId) return
-    const result = await cafeCall<KioskSettingsResponse>(`/${vendorId}/kiosk-settings`)
+    const raw = await cafeCall<KioskSettingsResponse>(`/${vendorId}/kiosk-settings`)
+    const result = { ...raw, settings: withDefaults(raw.settings), power_supported: !!raw.settings?.power }
     setData(result); setDraft(result.settings); setImageText(result.settings.screensaver.image_urls.join("\n")); setError("")
   }, [vendorId])
 
@@ -186,7 +188,8 @@ export function KioskPcSettings({ vendorId, initialTab = "session" }: { vendorId
     if (!vendorId || !data) return
     setSaving(true); setError("")
     try {
-      const result = await cafeCall<KioskSettingsResponse>(`/${vendorId}/kiosk-settings`, { version: data.version, settings: patch }, "PUT")
+      const raw = await cafeCall<KioskSettingsResponse>(`/${vendorId}/kiosk-settings`, { version: data.version, settings: patch }, "PUT")
+      const result = { ...raw, settings: withDefaults(raw.settings), power_supported: !!raw.settings?.power }
       setData(result); setDraft(result.settings); setImageText(result.settings.screensaver.image_urls.join("\n"))
       toast.success("Saved. Linked PCs apply it within a minute.")
     } catch (e) {
@@ -212,6 +215,8 @@ export function KioskPcSettings({ vendorId, initialTab = "session" }: { vendorId
   if (!vendorId) return null
   const counts = healthCounts(health?.items ?? [], health?.settings_version ?? 0)
   const ss = draft.screensaver
+  const power = draft.power
+  const powerLocked = locked || !data?.power_supported
 
   return (
     <div className="space-y-4 pb-24">
@@ -228,7 +233,7 @@ export function KioskPcSettings({ vendorId, initialTab = "session" }: { vendorId
       {error && <Notice tone="bad">{error}</Notice>}
 
       {/* At a glance */}
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
         <SummaryTile icon={draft.session_end.mode === "staff_decision" ? UserCheck : Timer} label="Session end" active={tab === "session"} onClick={() => setTab("session")}
           value={draft.session_end.mode === "staff_decision" ? "Ask staff first" : "Ends automatically"} tone={draft.session_end.mode === "staff_decision" ? "on" : "neutral"} />
         <SummaryTile icon={Moon} label="Screensaver" active={tab === "screensaver"} onClick={() => setTab("screensaver")}
@@ -237,6 +242,8 @@ export function KioskPcSettings({ vendorId, initialTab = "session" }: { vendorId
           value={draft.launchers.allowed.length ? `${draft.launchers.allowed.length} allowed` : "None allowed"} tone={draft.launchers.allowed.length ? "on" : "warn"} />
         <SummaryTile icon={Zap} label="Game loading" active={tab === "games"} onClick={() => setTab("games")}
           value={draft.games.cache_enabled ? "Fast start on" : "Scan every session"} tone={draft.games.cache_enabled ? "on" : "warn"} />
+        <SummaryTile icon={Power} label="Power" active={tab === "power"} onClick={() => setTab("power")}
+          value={power.sleep_when_idle ? `Sleeps after ${power.idle_sleep_minutes} min` : "Always awake"} tone={power.sleep_when_idle ? "on" : "neutral"} />
         <SummaryTile icon={HeartPulse} label="PC health" active={tab === "health"} onClick={() => setTab("health")}
           value={health ? (counts.attention ? `${counts.attention} need attention` : `${counts.ok} healthy`) : "…"} tone={!health ? "neutral" : counts.attention ? "warn" : "on"} />
       </div>
@@ -373,6 +380,20 @@ export function KioskPcSettings({ vendorId, initialTab = "session" }: { vendorId
               <Stepper value={draft.switching.launch_timeout_seconds} min={15} max={300} step={15} unit="s" disabled={locked} onChange={v => set("switching", "launch_timeout_seconds", v)} />
             </Row>
           </Group>
+        </Panel>
+      )}
+
+      {!loading && tab === "power" && (
+        <Panel icon={Power} title="Power" description="Whether a PC nobody is using may go to sleep. A sleeping PC can't take a session started from here, a remote action or a game download until someone wakes it.">
+          {data && !data.power_supported && <Notice tone="warn">This setting needs the latest server update. Until then PCs never sleep on their own.</Notice>}
+          <Group>
+            <ToggleRow label="Let idle PCs sleep" hint="Off: PCs stay awake. On: a PC with no session and no input sleeps after the time below. PCs never sleep during a session or a game download."
+              checked={power.sleep_when_idle} disabled={powerLocked} onChange={v => set("power", "sleep_when_idle", v)} />
+            <Row label="Sleep after" hint="Minutes with no session and no mouse, keyboard or controller input" muted={!power.sleep_when_idle}>
+              <Stepper value={power.idle_sleep_minutes} min={5} max={240} step={5} unit="min" disabled={powerLocked || !power.sleep_when_idle} onChange={v => set("power", "idle_sleep_minutes", v)} />
+            </Row>
+          </Group>
+          <p className="px-1 pb-3 text-xs text-muted-foreground">Needs kiosk app support (after 1.2.29). Older kiosk apps keep their own sleep timer. Check Windows power settings too: a Windows sleep timer can still put the PC to sleep.</p>
         </Panel>
       )}
 
