@@ -36,7 +36,31 @@ export type TvStation = {
   linked: boolean; deviceKind: "PC_KIOSK" | "CONSOLE_TV" | null
   device: TvDevice | null; session: TvSession | null; display: TvDisplay | null
 }
-export type TvApp = { latestVersion: string | null; minVersion: string | null; downloadUrl: string | null; sha256: string | null; packageName: string }
+export type TvApp = {
+  latestVersion: string | null; minVersion: string | null; downloadUrl: string | null; sha256: string | null; packageName: string
+  notes?: string; publishedAt?: string | null; autoUpdate?: boolean; source?: "super_admin" | "settings" | null
+}
+
+function versionKey(value: string | null | undefined): number[] {
+  const parts = String(value || "").split(/[.+-]/).map(p => (/^\d+$/.test(p) ? Number(p) : 0))
+  return [...parts, 0, 0, 0, 0].slice(0, 4)
+}
+
+export function olderVersion(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false
+  const x = versionKey(a), y = versionKey(b)
+  for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i]
+  return false
+}
+
+/** "Update required" / "Update available" for one TV against the published release. */
+export function appUpdateState(s: TvStation, app: TvApp | null | undefined): null | { tone: Tone; label: string } {
+  const current = s.device?.heartbeat?.appVersion || s.device?.appVersion
+  if (!app?.latestVersion || !current) return null
+  if (olderVersion(current, app.minVersion)) return { tone: "bad", label: `Update required (${current} → ${app.latestVersion})` }
+  if (olderVersion(current, app.latestVersion)) return { tone: "warn", label: `Update available: ${app.latestVersion}` }
+  return null
+}
 export type TvFleet = {
   serverTime: string; stations: TvStation[]; offlineAfterSeconds: number; role?: Role
   features?: { psTvV2: boolean }; commandTypes?: TvCommandType[]; commandCapability?: Record<string, string>
