@@ -429,15 +429,18 @@ function DownloadLine({ summary }: { summary: NonNullable<ReturnType<typeof down
   const { download: d, tone, text, more } = summary
   const name = downloadName(d)
   if (tone === "busy") {
+    const pct = d.state === "downloading" && d.progress != null ? `${Math.round(d.progress)}%` : d.state === "waiting" ? "Waiting" : ""
+    const detail = d.state === "waiting" ? text : d.message || text
     return (
-      <div className="mx-4 mt-3">
+      <div className="mx-4 mt-3" title={[`${name}: ${text}`, d.message].filter(Boolean).join(" · ")}>
         <div className="flex items-center justify-between gap-2 text-[11px]">
-          <span className="inline-flex min-w-0 items-center gap-1 text-blue-300" title={d.message || undefined}>
-            <Download className="h-3 w-3 shrink-0" /><span className="truncate"><span className="font-medium text-foreground">{name}</span> · {text}</span>
+          <span className="inline-flex min-w-0 items-center gap-1">
+            <Download className="h-3 w-3 shrink-0 text-blue-300" /><span className="truncate font-medium">{name}</span>
           </span>
-          {more > 0 && <span className="shrink-0 text-muted-foreground">+{more} more</span>}
+          <span className="shrink-0 tabular-nums text-blue-300">{pct}</span>
         </div>
         <ProgressBar className="mt-1.5" value={d.state === "downloading" ? d.progress : 0} />
+        <p className="mt-1 truncate text-[11px] text-muted-foreground">{detail}{more > 0 ? ` · +${more} more` : ""}</p>
       </div>
     )
   }
