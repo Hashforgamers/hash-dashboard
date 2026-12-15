@@ -51,3 +51,12 @@ test('a refresh is answered only by a report made after asking',()=>{
  assert.equal(k.reportArrived(null,asked),false)
  assert.equal(k.seconds(2100),'2.1 s');assert.equal(k.seconds(null),'–')
 })
+test('power defaults to never sleep and a missing section is not an unsaved change',()=>{
+ const old=clone(k.DEFAULT_KIOSK_SETTINGS);delete old.power
+ const filled=k.withDefaults(old)
+ assert.deepEqual(filled.power,{sleep_when_idle:false,idle_sleep_minutes:30})
+ assert.deepEqual(k.settingsPatch(filled,clone(filled)),{})
+ const draft=clone(filled);draft.power.sleep_when_idle=true
+ assert.deepEqual(k.settingsPatch(filled,draft),{power:{sleep_when_idle:true}})
+ assert.deepEqual(k.withDefaults({...old,power:{sleep_when_idle:true,idle_sleep_minutes:45}}).power,{sleep_when_idle:true,idle_sleep_minutes:45})
+})
