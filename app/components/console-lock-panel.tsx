@@ -28,7 +28,8 @@ export type ConsoleTvStation = {
     appVersion: string | null; online: boolean; lastHeartbeatAt: string | null; heartbeat: Record<string, unknown> | null;
     controlCapabilities: Record<string, boolean>; capabilityVerification: Record<string, Verification>; pairedAt: string | null };
   session: ConsoleTvSession | null;
-  display: null | { controlStatus: string; lockState: string; security: "SESSION_ACTIVE" | "SECURE" | "NOT_SECURE";
+  display: null | { controlStatus: string; lockState: string; security: "SESSION_ACTIVE" | "SECURE" | "NOT_SECURE" | "MAINTENANCE";
+    maintenance?: { active: boolean; until: string | null; by: string | null };
     securelyLocked: boolean; warning: string | null;
     lastCommand: null | { commandId: string; commandType: string; commandStatus: string; issuedAt: string; completedAt: string | null; failureReason: string | null };
     lastSuccessfulLock: null | { completedAt: string }; lastSuccessfulUnlock: null | { completedAt: string };
@@ -37,7 +38,8 @@ export type ConsoleTvStation = {
 type DeviceEvent = { id: number; type: string; direction: string; createdAt: string; actor: string | null };
 
 const api = (vendorId: number, path = "") => `${DASHBOARD_URL}/api/vendors/${vendorId}/console-devices${path}`;
-const CAPABILITY_LABELS: Record<string, string> = { switchToApp: "Open Hash app", switchToHdmi: "Switch to HDMI", lockEnforcement: "Enforce lock" };
+const CAPABILITY_LABELS: Record<string, string> = { switchToApp: "Open Hash app", switchToHdmi: "Switch to HDMI", lockEnforcement: "Enforce lock",
+  showMessage: "Messages", volumeControl: "Volume", consolePower: "Console power", screenPower: "Screen on/off", appRestart: "Restart app", tvReboot: "Restart TV", appUpdate: "App update" };
 
 function errorText(error: unknown) {
   const data = (error as { response?: { data?: { code?: string; message?: string; error?: string } } })?.response?.data;
@@ -81,6 +83,7 @@ export function ConsoleLockBadge({ station }: { station?: ConsoleTvStation }) {
   if (!station || station.deviceKind !== "CONSOLE_TV" || !station.device) return null;
   if (!station.device.online) return <Badge variant="danger">TV offline</Badge>;
   if (station.display?.security === "NOT_SECURE") return <Badge variant="warning">Not securely locked</Badge>;
+  if (station.display?.security === "MAINTENANCE") return <Badge variant="warning">Maintenance</Badge>;
   return <Badge variant="success">TV online</Badge>;
 }
 
@@ -153,7 +156,7 @@ export default function ConsoleLockPanel({ vendorId, consoleId, onChanged }: { v
             </div>
             <p className="text-xs text-muted-foreground">Last heartbeat {device.lastHeartbeatAt ? new Date(device.lastHeartbeatAt).toLocaleString("en-IN") : "never"}{device.appVersion ? ` · App ${device.appVersion}` : ""}</p>
             <ul className="grid gap-1 sm:grid-cols-3">
-              {Object.keys(CAPABILITY_LABELS).map((key) => {
+              {Object.keys(CAPABILITY_LABELS).filter((key) => ["switchToApp", "switchToHdmi", "lockEnforcement"].includes(key) || key in (device.controlCapabilities || {})).map((key) => {
                 const verification = device.capabilityVerification?.[key]?.status || "UNVERIFIED";
                 return <li key={key} className="rounded border px-2 py-1 text-xs">
                   <span className="font-medium">{CAPABILITY_LABELS[key]}</span>
@@ -166,7 +169,7 @@ export default function ConsoleLockPanel({ vendorId, consoleId, onChanged }: { v
           <section className={`space-y-2 rounded-md border p-3 ${display?.security === "NOT_SECURE" ? "border-amber-500/60" : ""}`}>
             <div className="flex items-center gap-2 font-medium">
               {display?.security === "NOT_SECURE" ? <ShieldAlert className="h-4 w-4 text-amber-400" /> : <ShieldCheck className="h-4 w-4 text-emerald-400" />}
-              {display?.security === "SESSION_ACTIVE" ? "Session running" : display?.security === "SECURE" ? "Locked (reported by TV)" : "Station is not securely locked"}
+              {display?.security === "SESSION_ACTIVE" ? "Session running" : display?.security === "MAINTENANCE" ? "Unlocked by staff for maintenance" : display?.security === "SECURE" ? "Locked (reported by TV)" : "Station is not securely locked"}
             </div>
             {display?.warning && <p className="text-xs text-amber-300">{display.warning}.</p>}
             <p className="text-xs text-muted-foreground">
