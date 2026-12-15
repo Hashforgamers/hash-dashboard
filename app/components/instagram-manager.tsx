@@ -807,13 +807,40 @@ function Messages({ vendorId }: { vendorId: string }) {
   );
 }
 
+type PendingConnect = { code: string | null; state: string | null; denied: string | null };
+const PENDING_KEY = "hash:instagram-connect";
+type ConnectResult = IgStatus | { ads: AdsStatus };
+let connecting: { code: string; promise: Promise<ConnectResult> } | null = null;
+
+function savePending(value: PendingConnect) {
+  try { sessionStorage.setItem(PENDING_KEY, JSON.stringify(value)); } catch { /* private mode: the URL still worked once */ }
+}
+function readPending(): PendingConnect | null {
+  try { return JSON.parse(sessionStorage.getItem(PENDING_KEY) || "null"); } catch { return null; }
+}
+function clearPending() {
+  try { sessionStorage.removeItem(PENDING_KEY); } catch { /* ignore */ }
+}
+
+/** One connect request per sign-in code, however often the page mounts. The code works only once. */
+function connectOnce(vendorId: string, pending: PendingConnect) {
+  const code = pending.code || "";
+  if (!connecting || connecting.code !== code) {
+    connecting = {
+      code,
+      promise: igCall<ConnectResult>(vendorId, "/connect", { body: { code, state: pending.state } }).finally(() => clearPending()),
+    };
+  }
+  return connecting.promise;
+}
+
 /* ------------------------------------------------------------------ page */
 
 export function InstagramManager() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const { selectedCafeId, can } = useAccess();
+  const { selectedCafeId, can, activeStaff } = useAccess();
   const vendorId = selectedCafeId;
   const allowed = can("account.manage");
   const [status, setStatus] = useState<IgStatus | null>(null);
@@ -827,7 +854,6 @@ export function InstagramManager() {
   const [boostTarget, setBoostTarget] = useState<IgMedia | null>(null);
   const [pending, setPending] = useState<IgPost[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
-  const handledCode = useRef(false);
 
   const loadStatus = useCallback(async () => {
     if (!vendorId) return;
@@ -835,28 +861,34 @@ export function InstagramManager() {
     catch (e) { setError(errorText(e, "Could not load Instagram")); setStatus((s) => s ?? { configured: true, connected: false }); }
   }, [vendorId]);
 
-  // Coming back from Instagram's sign-in page: finish connecting, then clean the URL.
-  const connecting = useRef(false);
+  // Coming back from Instagram's (or Facebook's) sign-in page. The page can re-render (sign-in
+  // refresh, subscription check) right after the redirect, so the code is kept in sessionStorage and
+  // the one connect request is shared, instead of living in this component only.
   useEffect(() => {
-    if (!vendorId) return;
     const code = params.get("code");
-    const state = params.get("state");
     const denied = params.get("error");
-    if (!code && !denied) {
-      if (!connecting.current) void loadStatus();
-      return;
-    }
-    if (handledCode.current) return;
-    handledCode.current = true;
+    if (!code && !denied) return;
+    savePending({ code: code ? code.replace(/#_$/, "") : null, state: params.get("state"), denied: denied ? (params.get("error_description") || denied) : null });
     router.replace(pathname, { scroll: false });
-    if (denied) {
+  }, [params, pathname, router]);
+
+  useEffect(() => {
+    if (!vendorId || !allowed) return;
+    const pending = readPending();
+    if (!pending) { void loadStatus(); return; }
+    if (pending.denied) {
+      clearPending();
       setError("Instagram was not connected because access was not allowed. Press Connect Instagram to try again.");
+      void loadStatus();
       return;
     }
-    connecting.current = true;
+    // Wait until the dashboard has the cafe's signed-in session, or the request goes out without it.
+    if (!activeStaff) return;
+    let live = true;
     setBusy(true);
-    igCall<IgStatus | { ads: AdsStatus }>(vendorId, "/connect", { body: { code, state } })
+    connectOnce(vendorId, pending)
       .then((s) => {
+        if (!live) return;
         if ("ads" in s) {
           // Back from Facebook: Meta ads are connected, Instagram is unchanged.
           setAdsStatus(s.ads); setTab("ads"); void loadStatus();
@@ -864,9 +896,10 @@ export function InstagramManager() {
         } else { setStatus(s); setNotice(`Instagram @${s.profile?.username || s.username} is connected.`); }
         setError("");
       })
-      .catch((e) => { setError(errorText(e, "Could not connect")); void loadStatus(); })
-      .finally(() => { connecting.current = false; setBusy(false); });
-  }, [vendorId, params, pathname, router, loadStatus]);
+      .catch((e) => { if (live) { setError(errorText(e, "Could not connect")); void loadStatus(); } })
+      .finally(() => { if (live) setBusy(false); });
+    return () => { live = false; };
+  }, [vendorId, allowed, activeStaff, loadStatus]);
 
   useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(""), 6000); return () => clearTimeout(t); }, [notice]);
 
