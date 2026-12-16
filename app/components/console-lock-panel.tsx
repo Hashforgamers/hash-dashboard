@@ -3,7 +3,7 @@
 // Session start / extend stay in the existing booking and Live session flows;
 // this panel adds pairing, TV health, lock state and display controls.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import axios from "axios";
+import { tvHttp } from "@/lib/tv-http"
 import { toast } from "sonner";
 import { Loader2, Lock, LockOpen, MonitorPlay, Link2, Unlink, ShieldAlert, ShieldCheck, RefreshCw } from "lucide-react";
 import { DASHBOARD_URL } from "@/src/config/env";
@@ -75,7 +75,7 @@ export function useConsoleTvStations(vendorId: number | null, pollMs = 30000) {
   const refresh = useCallback(async () => {
     if (!vendorId) return;
     try {
-      const response = await axios.get(api(vendorId));
+      const response = await tvHttp.get(api(vendorId));
       setStations(response.data?.stations || []); setAvailable(true); setError(null);
     } catch (err) {
       const status = (err as { response?: { status?: number } })?.response?.status;
@@ -117,7 +117,7 @@ export default function ConsoleLockPanel({ vendorId, consoleId, onChanged }: { v
   useEffect(() => { setInput(station?.hdmiInput || ""); }, [station?.hdmiInput]);
   const loadEvents = useCallback(async () => {
     if (!deviceId) { setEvents([]); return; }
-    try { setEvents((await axios.get(api(vendorId, `/${deviceId}/events?limit=15`))).data.events || []); } catch { /* health log is optional */ }
+    try { setEvents((await tvHttp.get(api(vendorId, `/${deviceId}/events?limit=15`))).data.events || []); } catch { /* health log is optional */ }
   }, [vendorId, deviceId]);
   useEffect(() => { void loadEvents(); }, [loadEvents, station?.display?.lastCommand?.commandId]);
 
@@ -129,7 +129,7 @@ export default function ConsoleLockPanel({ vendorId, consoleId, onChanged }: { v
     finally { setBusy(null); }
   }
   const command = (commandType: string, success: string) =>
-    run(commandType, () => axios.post(api(vendorId, `/${deviceId}/commands`), { commandType }), success);
+    run(commandType, () => tvHttp.post(api(vendorId, `/${deviceId}/commands`), { commandType }), success);
 
   if (!available) return <p className="text-sm text-muted-foreground">Console Lock is not enabled on the server yet.</p>;
   if (!station && error) return (
@@ -164,7 +164,7 @@ export default function ConsoleLockPanel({ vendorId, consoleId, onChanged }: { v
             <Input aria-label="Pairing code" placeholder="ABCD-2345" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="w-36 font-mono" maxLength={9} />
             <Input aria-label="HDMI input" placeholder="HDMI_1" value={input} onChange={(e) => setInput(e.target.value.toUpperCase())} className="w-28" maxLength={32} />
             <Button size="sm" disabled={!!busy || code.replace("-", "").length !== 8}
-              onClick={() => run("pair", () => axios.post(api(vendorId, "/pairing/approve"), { pairingCode: code, consoleId, hdmiInput: input || undefined }), "Pairing approved. The TV finishes setup on its own.")}>
+              onClick={() => run("pair", () => tvHttp.post(api(vendorId, "/pairing/approve"), { pairingCode: code, consoleId, hdmiInput: input || undefined }), "Pairing approved. The TV finishes setup on its own.")}>
               {busy === "pair" ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Link2 className="mr-1 h-4 w-4" />}Approve pairing
             </Button>
           </div>
@@ -208,8 +208,8 @@ export default function ConsoleLockPanel({ vendorId, consoleId, onChanged }: { v
             {display?.lastHdmiTest && display.lastHdmiTest.completedAt && !display.lastHdmiTest.staffVerification && (
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span>HDMI test: TV reported {display.lastHdmiTest.commandStatus.toLowerCase()}. Did the TV actually switch?</span>
-                <Button size="sm" disabled={!!busy} onClick={() => run("verify", () => axios.post(api(vendorId, `/${deviceId}/commands/${display.lastHdmiTest!.commandId}/verify`), { observed: true }), "Recorded as confirmed")}>Yes, it switched</Button>
-                <Button size="sm" variant="outline" disabled={!!busy} onClick={() => run("verify", () => axios.post(api(vendorId, `/${deviceId}/commands/${display.lastHdmiTest!.commandId}/verify`), { observed: false }), "Recorded as not working")}>No</Button>
+                <Button size="sm" disabled={!!busy} onClick={() => run("verify", () => tvHttp.post(api(vendorId, `/${deviceId}/commands/${display.lastHdmiTest!.commandId}/verify`), { observed: true }), "Recorded as confirmed")}>Yes, it switched</Button>
+                <Button size="sm" variant="outline" disabled={!!busy} onClick={() => run("verify", () => tvHttp.post(api(vendorId, `/${deviceId}/commands/${display.lastHdmiTest!.commandId}/verify`), { observed: false }), "Recorded as not working")}>No</Button>
               </div>
             )}
           </section>
@@ -220,7 +220,7 @@ export default function ConsoleLockPanel({ vendorId, consoleId, onChanged }: { v
               <div className="flex gap-2">
                 <Input aria-label="HDMI input" value={input} onChange={(e) => setInput(e.target.value.toUpperCase())} placeholder="HDMI_1" maxLength={32} />
                 <Button size="sm" variant="outline" disabled={!!busy}
-                  onClick={() => run("input", () => axios.put(api(vendorId, `/stations/${consoleId}/display`), { hdmiInput: input || null }), "HDMI source saved")}>Save</Button>
+                  onClick={() => run("input", () => tvHttp.put(api(vendorId, `/stations/${consoleId}/display`), { hdmiInput: input || null }), "HDMI source saved")}>Save</Button>
               </div>
             </div>
             <div className="space-y-2 rounded-md border p-3">
@@ -231,9 +231,9 @@ export default function ConsoleLockPanel({ vendorId, consoleId, onChanged }: { v
                   {freeStations.map((s) => <option key={s.stationId} value={s.stationId}>{s.stationName} ({s.consoleType})</option>)}
                 </select>
                 <Button size="sm" variant="outline" disabled={!!busy || !target}
-                  onClick={() => run("move", () => axios.post(api(vendorId, `/${deviceId}/reassign`), { consoleId: Number(target) }), "TV moved")}>Move</Button>
+                  onClick={() => run("move", () => tvHttp.post(api(vendorId, `/${deviceId}/reassign`), { consoleId: Number(target) }), "TV moved")}>Move</Button>
                 <Button size="sm" variant="outline" className="text-red-400" disabled={!!busy}
-                  onClick={() => run("revoke", () => axios.post(api(vendorId, `/${deviceId}/revoke`)), "TV unpaired. Its credentials no longer work.")}><Unlink className="mr-1 h-4 w-4" />Unpair</Button>
+                  onClick={() => run("revoke", () => tvHttp.post(api(vendorId, `/${deviceId}/revoke`)), "TV unpaired. Its credentials no longer work.")}><Unlink className="mr-1 h-4 w-4" />Unpair</Button>
               </div>
             </div>
           </section>

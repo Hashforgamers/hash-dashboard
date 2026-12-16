@@ -1,6 +1,6 @@
 "use client"
 import { useCallback, useEffect, useState } from "react"
-import axios from "axios"
+import { tvHttp } from "@/lib/tv-http"
 import { useSearchParams } from "next/navigation"
 import { Download, History, Settings2, Tv } from "lucide-react"
 import { DASHBOARD_URL } from "@/src/config/env"
@@ -32,7 +32,7 @@ export function PsTvHub() {
 
   const refresh = useCallback(async () => {
     if (!vendorId) return
-    try { setFleet((await axios.get(`${DASHBOARD_URL}/api/vendors/${vendorId}/console-devices`)).data); setAvailable(true) }
+    try { setFleet((await tvHttp.get(`${DASHBOARD_URL}/api/vendors/${vendorId}/console-devices`)).data); setAvailable(true) }
     catch (e) { if ((e as { response?: { status?: number } })?.response?.status === 503) setAvailable(false) }
   }, [vendorId])
 

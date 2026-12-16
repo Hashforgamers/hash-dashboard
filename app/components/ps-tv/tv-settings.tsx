@@ -1,6 +1,6 @@
 "use client"
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
-import axios from "axios"
+import { tvHttp } from "@/lib/tv-http"
 import { toast } from "sonner"
 import { Loader2, Settings2 } from "lucide-react"
 import { DASHBOARD_URL } from "@/src/config/env"
@@ -51,7 +51,7 @@ export function TvSettingsPanel({ vendorId, role }: { vendorId: number; role?: R
 
   const load = useCallback(async () => {
     try {
-      const doc = (await axios.get(url(vendorId))).data
+      const doc = (await tvHttp.get(url(vendorId))).data
       setSaved(doc.settings); setDraft(doc.settings); setVersion(doc.settingsVersion)
       setWarnText(doc.settings.warnings.minutes_before_end.join(", ")); setError("")
     } catch (e) { setError(errorText(e)) }
@@ -72,7 +72,7 @@ export function TvSettingsPanel({ vendorId, role }: { vendorId: number; role?: R
     if (!warnMinutes) { toast.error("Warning minutes: up to 4 numbers between 1 and 30"); return }
     setSaving(true)
     try {
-      const doc = (await axios.put(url(vendorId), patch)).data
+      const doc = (await tvHttp.put(url(vendorId), patch)).data
       setSaved(doc.settings); setDraft(doc.settings); setVersion(doc.settingsVersion)
       setWarnText(doc.settings.warnings.minutes_before_end.join(", "))
       toast.success("Saved. Every TV picks this up within seconds.")

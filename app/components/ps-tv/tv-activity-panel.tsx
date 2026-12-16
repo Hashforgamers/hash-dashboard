@@ -1,6 +1,6 @@
 "use client"
 import { useCallback, useEffect, useState } from "react"
-import axios from "axios"
+import { tvHttp } from "@/lib/tv-http"
 import { History, Loader2 } from "lucide-react"
 import { DASHBOARD_URL } from "@/src/config/env"
 import { Button } from "@/components/ui/button"
@@ -21,7 +21,7 @@ export function TvActivityPanel({ vendorId }: { vendorId: number }) {
 
   const load = useCallback(async () => {
     try {
-      const r = (await axios.get(url(vendorId, "limit=60"))).data
+      const r = (await tvHttp.get(url(vendorId, "limit=60"))).data
       setItems(r.events); setNext(r.nextBefore); setError("")
     } catch (e) { setError(errorText(e)) }
   }, [vendorId])
@@ -38,7 +38,7 @@ export function TvActivityPanel({ vendorId }: { vendorId: number }) {
     if (!next) return
     setLoadingMore(true)
     try {
-      const r = (await axios.get(url(vendorId, `limit=60&before=${next}`))).data
+      const r = (await tvHttp.get(url(vendorId, `limit=60&before=${next}`))).data
       setItems(list => [...(list || []), ...r.events]); setNext(r.nextBefore)
     } finally { setLoadingMore(false) }
   }

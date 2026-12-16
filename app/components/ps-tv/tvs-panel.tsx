@@ -1,6 +1,6 @@
 "use client"
 import { useMemo, useState } from "react"
-import axios from "axios"
+import { tvHttp } from "@/lib/tv-http"
 import { toast } from "sonner"
 import {
   BellRing, CheckSquare, Gamepad2, Link2, Loader2, Lock, LockOpen, MessageSquare, MoreHorizontal, Power, RotateCcw,
@@ -59,10 +59,10 @@ export function TvsPanel({ vendorId, fleet, available, refresh }: {
     setBusy(commandType)
     try {
       if (targets.length === 1) {
-        await axios.post(api(vendorId, `/${targets[0].device!.deviceId}/commands`), { commandType, ...extra })
+        await tvHttp.post(api(vendorId, `/${targets[0].device!.deviceId}/commands`), { commandType, ...extra })
         toast.success(`${COMMAND_LABELS[commandType]} sent to ${targets[0].stationName}`)
       } else {
-        const r = (await axios.post(api(vendorId, "/commands"), { commandType, deviceIds: targets.map(s => s.device!.deviceId), ...extra })).data
+        const r = (await tvHttp.post(api(vendorId, "/commands"), { commandType, deviceIds: targets.map(s => s.device!.deviceId), ...extra })).data
         if (r.refused) toast.warning(`${COMMAND_LABELS[commandType]}: sent to ${r.sent}, ${r.refused} TV${r.refused === 1 ? "" : "s"} refused`)
         else toast.success(`${COMMAND_LABELS[commandType]} sent to ${r.sent} TVs`)
       }
@@ -246,7 +246,7 @@ function PairDialog({ vendorId, stations, onClose, onPaired }: { vendorId: numbe
   async function approve() {
     setBusy(true)
     try {
-      await axios.post(api(vendorId, "/pairing/approve"), { pairingCode: code, consoleId: Number(station), hdmiInput: input || undefined })
+      await tvHttp.post(api(vendorId, "/pairing/approve"), { pairingCode: code, consoleId: Number(station), hdmiInput: input || undefined })
       toast.success("Pairing approved. The TV finishes setup on its own.")
       onPaired()
     } catch (e) { toast.error(errorText(e)) } finally { setBusy(false) }
