@@ -54,6 +54,15 @@ function errorText(error: unknown) {
   return (data?.code && messages[data.code]) || data?.message || data?.error || "Request failed";
 }
 
+/** Why the station list could not load, in words staff can act on (never an endless skeleton). */
+export function loadErrorText(error: unknown, status?: number) {
+  if (status === 401) return "Your sign-in has expired. Sign in again to manage this TV.";
+  if (status === 403) return `You don't have access to Console Lock here (${errorText(error)}).`;
+  if (status === 404) return "Console Lock isn't available on the server yet (the backend needs the Console Lock TV update).";
+  if (!status) return "Can't reach the Hash server. Check the connection and try again.";
+  return `Console Lock didn't load: ${errorText(error)} (HTTP ${status}).`;
+}
+
 export function clock(value: string | null | undefined, format: TimeFormat = "12h") {
   return value ? formatClock(new Date(value), format, { fallback: "--" }) : "--";
 }
@@ -61,14 +70,20 @@ export function clock(value: string | null | undefined, format: TimeFormat = "12
 export function useConsoleTvStations(vendorId: number | null, pollMs = 30000) {
   const [stations, setStations] = useState<ConsoleTvStation[]>([]);
   const [available, setAvailable] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const refresh = useCallback(async () => {
     if (!vendorId) return;
     try {
       const response = await axios.get(api(vendorId));
-      setStations(response.data?.stations || []); setAvailable(true);
-    } catch (error) {
+      setStations(response.data?.stations || []); setAvailable(true); setError(null);
+    } catch (err) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
       // 503 until the Console Lock migration runs: keep the console list as it was.
-      if ((error as { response?: { status?: number } })?.response?.status === 503) setAvailable(false);
+      if (status === 503) setAvailable(false);
+      else setError(loadErrorText(err, status));
+    } finally {
+      setLoaded(true);
     }
   }, [vendorId]);
   useEffect(() => {
@@ -76,7 +91,7 @@ export function useConsoleTvStations(vendorId: number | null, pollMs = 30000) {
     const timer = setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, pollMs);
     return () => clearInterval(timer);
   }, [refresh, pollMs]);
-  return { stations, available, refresh };
+  return { stations, available, refresh, loaded, error };
 }
 
 export function ConsoleLockBadge({ station }: { station?: ConsoleTvStation }) {
@@ -88,7 +103,7 @@ export function ConsoleLockBadge({ station }: { station?: ConsoleTvStation }) {
 }
 
 export default function ConsoleLockPanel({ vendorId, consoleId, onChanged }: { vendorId: number; consoleId: number; onChanged?: () => void }) {
-  const { stations, available, refresh } = useConsoleTvStations(vendorId, 10000);
+  const { stations, available, refresh, loaded, error } = useConsoleTvStations(vendorId, 10000);
   const { format: clockFormat } = useTimeFormat();
   const station = stations.find((s) => s.stationId === consoleId);
   const [busy, setBusy] = useState<string | null>(null);
@@ -117,6 +132,13 @@ export default function ConsoleLockPanel({ vendorId, consoleId, onChanged }: { v
     run(commandType, () => axios.post(api(vendorId, `/${deviceId}/commands`), { commandType }), success);
 
   if (!available) return <p className="text-sm text-muted-foreground">Console Lock is not enabled on the server yet.</p>;
+  if (!station && error) return (
+    <div className="space-y-2 text-sm">
+      <p className="text-muted-foreground">{error}</p>
+      <Button size="sm" variant="outline" onClick={() => void refresh()}><RefreshCw className="mr-1.5 h-4 w-4" />Try again</Button>
+    </div>
+  );
+  if (!station && loaded) return <p className="text-sm text-muted-foreground">This station isn&apos;t in the Console Lock list. Refresh the page; if it stays missing, check the station still exists under Gaming Stations.</p>;
   if (!station) return <SectionSkeleton variant="panel" rows={2} label="Loading station" />;
   if (station.consoleType === "PC") return <p className="text-sm text-muted-foreground">PC stations are controlled by the PC kiosk.</p>;
 
