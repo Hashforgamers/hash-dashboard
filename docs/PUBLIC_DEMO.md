@@ -51,3 +51,22 @@ The same source runs two deployments:
 6. **Check:** open the site, click Try Demo, pick a cafe and enter PIN 0000. Edit something:
    the banner counter should go up, and the Network tab should show no POST/PUT/PATCH/DELETE
    going to the APIs.
+
+## Same-origin API proxy
+
+Set `NEXT_PUBLIC_API_PROXY=true` on the demo Vercel project. The browser then calls
+`/api/hfg/<service>/...` on demo.hashforgamers.com and `middleware.ts` forwards to
+the backend (`dashboard`, `login`, `booking`, `onboard`, `user`), so DevTools never
+shows the onrender hosts. The socket (`NEXT_PUBLIC_SOCKET_DASHBOARD_URL`) stays
+direct, since Vercel can't proxy websockets.
+
+Set `DEMO_PROXY_SECRET` (server-only, no `NEXT_PUBLIC_` prefix) to the same random
+value here and on all five backends. The proxy sends the visitor's IP in
+`X-Hash-Client-IP` with that secret, so the backends' per-IP demo limits count the
+visitor and not Vercel. Without a matching secret the header is ignored.
+
+## Demo shift
+
+The cash drawer shift is kept in the tab's sessionStorage in demo mode
+(`lib/demo-shift.ts`), so Start shift, cash drops, handover and End shift work
+without reaching a backend.

@@ -9,6 +9,8 @@ import {CashDropDialog} from '@/app/components/shift/cash-drop-dialog';
 import {SHIFT_REQUIRED_EVENT, noteShiftRequired} from '@/lib/shift-events';
 import axios from 'axios';
 import {toast} from 'sonner';
+import {DEMO_MODE} from '@/lib/demo';
+import {demoCloseShift, demoCurrentShift, demoDropCash, demoOpenShift, demoShiftOpen} from '@/lib/demo-shift';
 
 /**
  * The cash drawer has one open shift per cafe. Staff start it when they begin
@@ -64,13 +66,17 @@ export function ShiftProvider({children, active = true}: {children: React.ReactN
   const [ending, setEnding] = useState<Shift | null>(null);
   const endOpen = ending !== null;
   const afterEnd = useRef<(() => void) | null>(null);
+  // Demo mode keeps the shift in this tab; the backend never sees demo writes.
+  const demoActor = activeStaff ? {id: activeStaff.id, name: activeStaff.name, role: activeStaff.role} : null;
 
   const refresh = useCallback(async () => {
     if (!enabled) return;
     const requestedFor = context;
     setLoading(true);
     try {
-      const result = await cafeCall<CurrentShift>(`/${selectedCafeId}/shifts/current`);
+      const result = DEMO_MODE && demoActor
+        ? demoCurrentShift(selectedCafeId!, demoActor)
+        : await cafeCall<CurrentShift>(`/${selectedCafeId}/shifts/current`);
       if (contextRef.current === requestedFor) { setCurrent(result); setLoadedFor(requestedFor); }
     } finally {
       if (contextRef.current === requestedFor) setLoading(false);
@@ -106,6 +112,7 @@ export function ShiftProvider({children, active = true}: {children: React.ReactN
     if (!enabled) return;
     let last = 0;
     const required = (event: Event) => {
+      if (DEMO_MODE && demoShiftOpen(selectedCafeId)) return; // the demo shift is open in this tab
       if (Date.now() - last < 2000) return; // one prompt even if several clients report the same refusal
       last = Date.now();
       toast.error((event as CustomEvent).detail?.message || 'Start a shift before taking cash.');
@@ -126,12 +133,14 @@ export function ShiftProvider({children, active = true}: {children: React.ReactN
       axios.interceptors.response.eject(interceptor);
       if (window.fetch === watchedFetch) window.fetch = originalFetch;
     };
-  }, [enabled]);
+  }, [enabled, selectedCafeId]);
 
   const announce = () => window.dispatchEvent(new CustomEvent('cafe-desk-updated', {detail: {source: 'shift'}}));
 
   const start = useCallback(async (openingCash: number, openingNote?: string, handover?: {counted_cash: number; note?: string}) => {
-    const row = await cafeCall<Shift>(`/${selectedCafeId}/shifts/open`, {
+    const row = DEMO_MODE && demoActor
+      ? demoOpenShift(selectedCafeId!, demoActor, openingCash, openingNote, handover)
+      : await cafeCall<Shift>(`/${selectedCafeId}/shifts/open`, {
       opening_cash: openingCash, ...(openingNote ? {opening_note: openingNote} : {}), ...(handover ? {handover} : {}),
     });
     await refresh().catch(() => {});
@@ -142,7 +151,9 @@ export function ShiftProvider({children, active = true}: {children: React.ReactN
   const end = useCallback(async (countedCash: number, note?: string, cashToOwner?: number) => {
     const open = current?.shift;
     if (!open) throw new Error('There is no open shift to end');
-    const row = await cafeCall<Shift>(`/${selectedCafeId}/shifts/${open.id}/close`, {
+    const row = DEMO_MODE && demoActor
+      ? demoCloseShift(selectedCafeId!, demoActor, countedCash, note, cashToOwner)
+      : await cafeCall<Shift>(`/${selectedCafeId}/shifts/${open.id}/close`, {
       counted_cash: countedCash, ...(note ? {note} : {}), ...(cashToOwner ? {cash_to_owner: cashToOwner} : {}),
     });
     await refresh().catch(() => {});
@@ -153,7 +164,9 @@ export function ShiftProvider({children, active = true}: {children: React.ReactN
   const dropCash = useCallback(async (amount: number, receivedBy?: string, note?: string) => {
     const open = current?.shift;
     if (!open) throw new Error('There is no open shift');
-    const row = await cafeCall<Shift>(`/${selectedCafeId}/shifts/${open.id}/cash-drops`, {
+    const row = DEMO_MODE && demoActor
+      ? demoDropCash(selectedCafeId!, demoActor, amount, receivedBy, note)
+      : await cafeCall<Shift>(`/${selectedCafeId}/shifts/${open.id}/cash-drops`, {
       amount, ...(receivedBy ? {received_by: receivedBy} : {}), ...(note ? {note} : {}),
     });
     await refresh().catch(() => {});
