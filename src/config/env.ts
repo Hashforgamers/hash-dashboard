@@ -1,7 +1,9 @@
 // src/config/env.ts
 // NEXT_PUBLIC_API_PROXY=true sends API calls through this site's own domain
 // (see middleware.ts), so the backend hosts never show in the browser.
-export const API_PROXY = process.env.NEXT_PUBLIC_API_PROXY === "true";
+// NEXT_PUBLIC_API_GATEWAY=true goes further: calls are sealed and sent to /api/g
+// (lib/api-gateway.ts), so the network tab shows neither hosts nor paths.
+export const API_PROXY = process.env.NEXT_PUBLIC_API_PROXY === "true" || process.env.NEXT_PUBLIC_API_GATEWAY === "true";
 export const DASHBOARD_URL = API_PROXY ? "/api/hfg/dashboard" : process.env.NEXT_PUBLIC_DASHBOARD_URL!;
 export const LOGIN_URL = API_PROXY ? "/api/hfg/login" : process.env.NEXT_PUBLIC_LOGIN_URL!;
 export const USER_ONBOARD_URL = API_PROXY ? "/api/hfg/user" : process.env.NEXT_PUBLIC_USER_ONBOARD!;

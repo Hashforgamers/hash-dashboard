@@ -65,6 +65,56 @@ value here and on all five backends. The proxy sends the visitor's IP in
 `X-Hash-Client-IP` with that secret, so the backends' per-IP demo limits count the
 visitor and not Vercel. Without a matching secret the header is ignored.
 
+## Encrypted API gateway (optional)
+
+`NEXT_PUBLIC_API_GATEWAY=true` goes one step past the proxy. Every backend call is
+sealed with AES-256-GCM in the browser and sent as `POST /api/g`. The Network tab
+then shows only `/api/g`, with ciphertext both ways, and no backend hosts, paths,
+methods or JSON. `app/api/g/route.ts` (Node) opens the request, checks the service
+(`dashboard`, `login`, `booking`, `onboard`, `user`), forwards it with the caller's
+`Authorization` plus `X-Hash-Client-IP`/`X-Hash-Proxy-Secret`, and seals the
+answer.
+
+The key: on first use the tab fetches the server's P-256 public key from `GET /api/g/hs`,
+makes its own ephemeral ECDH key, and derives an AES key with HKDF-SHA256 and a random
+salt. That key is held in memory only. Every request carries a timestamp and nonce:
+the server refuses one older than 60 s, or a nonce it has already seen. If the server
+key changes (redeploy with a new key), the server answers 409 and the tab redoes the
+handshake once.
+
+Server-only env vars on the Vercel project (none are `NEXT_PUBLIC_`):
+
+| Var | Value |
+| --- | --- |
+| `GATEWAY_PRIVATE_KEY` | base64 of a P-256 PKCS#8 PEM, see the command below |
+| `GATEWAY_DASHBOARD_URL` | `https://hfg-dashboard.onrender.com` |
+| `GATEWAY_LOGIN_URL` | `https://hfg-login.onrender.com` |
+| `GATEWAY_BOOKING_URL` | `https://hfg-booking.onrender.com` |
+| `GATEWAY_VENDOR_ONBOARD_URL` | `https://hfg-onboard.onrender.com` |
+| `GATEWAY_USER_ONBOARD_URL` | `https://hfg-user-onboard.onrender.com` |
+| `DEMO_PROXY_SECRET` | already set; same value as on the backends |
+
+```bash
+openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt | base64 | tr -d '\n'
+```
+
+Once the `GATEWAY_*_URL` vars are set, remove the `NEXT_PUBLIC_DASHBOARD_URL`,
+`NEXT_PUBLIC_LOGIN_URL`, `NEXT_PUBLIC_BOOKING_URL`, `NEXT_PUBLIC_VENDOR_ONBOARD` and
+`NEXT_PUBLIC_USER_ONBOARD` vars from the demo project, so the hosts aren't
+in the JS bundle at all. Keep `NEXT_PUBLIC_SOCKET_DASHBOARD_URL`, because the
+websocket stays direct. Demo write interception still runs before the gateway, so
+writes never leave the tab. FormData uploads can't be sealed and fail with a message.
+The demo has none. Axios instances outside the global interceptors (`lib/tv-http.ts`)
+fall back to the plain `/api/hfg` proxy.
+
+**This is obfuscation, not security.** The browser holds the key, so anyone can read
+their own traffic with a debugger, and the endpoints the server forwards are the
+same ones as before. Its value is that casual DevTools inspection shows nothing
+useful. What actually protects the APIs is still on the servers: signed tokens,
+permission checks, the demo guard (read-only, cafes 41/98 only), private-field
+masking and rate limits. For local testing only, `GATEWAY_FORWARD_ORIGIN` pins the
+Origin sent to the backends.
+
 ## Demo shift
 
 The cash drawer shift is kept in the tab's sessionStorage in demo mode

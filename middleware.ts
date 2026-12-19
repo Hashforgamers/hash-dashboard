@@ -21,7 +21,9 @@ function clientIp(req: NextRequest) {
 }
 
 export function middleware(req: NextRequest) {
-  if (process.env.NEXT_PUBLIC_API_PROXY !== "true") return NextResponse.next()
+  // Gateway mode keeps this proxy as a fallback for the few axios instances
+  // that bypass the global interceptors (e.g. lib/tv-http.ts).
+  if (process.env.NEXT_PUBLIC_API_PROXY !== "true" && process.env.NEXT_PUBLIC_API_GATEWAY !== "true") return NextResponse.next()
   const [, , , service, ...rest] = req.nextUrl.pathname.split("/")
   const base = TARGETS[service || ""]
   if (!base || !base.startsWith("https://")) {

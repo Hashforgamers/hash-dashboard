@@ -18,6 +18,10 @@ type DecodedLoginToken = {
 };
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
+  // Install during the first client render: child effects run before this
+  // provider's effect, and their first calls must already go through the runtime
+  // (demo write interception, encrypted gateway). Idempotent.
+  if (typeof window !== "undefined") installNetworkRuntime();
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const router = useRouter();
 

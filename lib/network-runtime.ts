@@ -1,6 +1,7 @@
 "use client"
 
-import axios from "axios"
+import axios, { AxiosError } from "axios"
+import { gatewayFetch, isGatewayUrl } from "@/lib/api-gateway"
 import { ensureFreshLoginToken, getPreferredAuthToken, refreshLoginToken, renewRequestAuthorization, shouldAttachAuth } from "@/lib/auth-session"
 import { demoInstagramAnswer, demoJsonResponse, isLocalDemoToken, recordDemoWrite, shouldInterceptWrite } from "@/lib/demo"
 
@@ -59,6 +60,12 @@ export function installNetworkRuntime() {
 
   const originalFetch = window.fetch.bind(window)
   window.__hashOriginalFetch = originalFetch
+  // Encrypted gateway mode: backend calls are sealed and posted to /api/g.
+  const send = async (input: RequestInfo | URL, init: RequestInit, url: string) => {
+    if (!isGatewayUrl(url)) return originalFetch(input, init)
+    const body = init.body ?? (input instanceof Request && !["GET", "HEAD"].includes(input.method) ? await input.clone().text() : undefined)
+    return gatewayFetch(url, { ...init, body }, originalFetch)
+  }
   const defaultTimeoutMs = 12_000
   const getRetries = 1
 
@@ -109,22 +116,22 @@ export function installNetworkRuntime() {
         ? requestedTimeout : defaultTimeoutMs
       const { signal, cleanup } = withTimeoutSignal(timeoutMs, init?.signal || (input instanceof Request ? input.signal : null))
       try {
-        const response = await originalFetch(input, {
+        const response = await send(input, {
           ...init,
           method,
           headers: requestHeaders,
           signal,
-        })
+        }, rawUrl)
         if (response.status === 401 && !skipAuthRefresh && shouldAttachAuth(rawUrl) && requestHeaders.get("Authorization") === `Bearer ${localStorage.getItem("jwtToken")}`) {
           const refreshed = await refreshLoginToken("401")
           if (refreshed) {
             requestHeaders.set("Authorization", `Bearer ${refreshed}`)
-            const retryResponse = await originalFetch(input, {
+            const retryResponse = await send(input, {
               ...init,
               method,
               headers: requestHeaders,
               signal,
-            })
+            }, rawUrl)
             return retryResponse
           }
         }
@@ -141,7 +148,7 @@ export function installNetworkRuntime() {
       }
     }
 
-    return originalFetch(input, init)
+    return send(input, init || {}, rawUrl)
   }
 
   axios.defaults.timeout = 12_000
@@ -170,6 +177,35 @@ export function installNetworkRuntime() {
         request: {},
       })
       return config
+    }
+    if (isGatewayUrl(fullUrl)) {
+      // Runs after every interceptor, so the final headers (auth included) are sealed.
+      config.adapter = async (cfg) => {
+        const target = axios.getUri(cfg)
+        const headers: Record<string, string> = {}
+        Object.entries((cfg.headers as any)?.toJSON?.() ?? cfg.headers ?? {}).forEach(([name, value]) => {
+          if (value != null && typeof value !== "object") headers[name] = String(value)
+        })
+        const res = await gatewayFetch(target, {
+          method: String(cfg.method || "get").toUpperCase(), headers,
+          body: cfg.data == null ? undefined : typeof cfg.data === "string" ? cfg.data : JSON.stringify(cfg.data),
+          signal: (cfg.signal as AbortSignal | undefined) ?? (cfg.timeout ? AbortSignal.timeout(cfg.timeout) : undefined),
+        }, originalFetch)
+        const text = await res.text()
+        let data: unknown = text
+        if ((res.headers.get("content-type") || "").includes("json") && text) {
+          try { data = JSON.parse(text) } catch { /* keep the text */ }
+        }
+        const responseHeaders: Record<string, string> = {}
+        res.headers.forEach((value, name) => { responseHeaders[name] = value })
+        const response = { data, status: res.status, statusText: res.statusText, headers: responseHeaders, config: cfg, request: {} }
+        const ok = cfg.validateStatus ? cfg.validateStatus(res.status) : res.status >= 200 && res.status < 300
+        if (!ok) {
+          throw new AxiosError(`Request failed with status code ${res.status}`,
+            res.status >= 500 ? AxiosError.ERR_BAD_RESPONSE : AxiosError.ERR_BAD_REQUEST, cfg as any, {}, response as any)
+        }
+        return response as any
+      }
     }
     if (config.headers && !config.headers.Authorization && shouldAttachAuth(url)) {
       await ensureFreshLoginToken(90)
