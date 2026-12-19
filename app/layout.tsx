@@ -1,4 +1,5 @@
 import { PublicRouteBoundary } from "./PublicRouteBoundary";
+import { DemoBanner } from "./components/demo-banner";
 import type { Metadata, Viewport } from "next";
 
 import "./globals.css";
@@ -67,6 +68,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <head />
       <body className="bg-background text-foreground">
+        <DemoBanner />
         <PublicRouteBoundary>{children}</PublicRouteBoundary>
       </body>
     </html>

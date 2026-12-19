@@ -2,6 +2,7 @@
 
 import axios from "axios"
 import { ensureFreshLoginToken, getPreferredAuthToken, refreshLoginToken, renewRequestAuthorization, shouldAttachAuth } from "@/lib/auth-session"
+import { demoJsonResponse, isLocalDemoToken, recordDemoWrite, shouldInterceptWrite } from "@/lib/demo"
 
 const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504])
 
@@ -38,6 +39,14 @@ function withTimeoutSignal(timeoutMs: number, originalSignal?: AbortSignal | nul
   }
 }
 
+// Demo staff sessions use browser-made tokens; the servers only know the demo login.
+function demoAuthorization(value: string) {
+  const token = value.replace(/^Bearer /, "")
+  if (!isLocalDemoToken(token)) return value
+  const login = localStorage.getItem("jwtToken")
+  return login ? `Bearer ${login}` : value
+}
+
 function shouldRetry(status?: number) {
   if (typeof status !== "number") return false
   return RETRYABLE_STATUS.has(status)
@@ -64,6 +73,11 @@ export function installNetworkRuntime() {
     const retries = method === "GET" || method === "HEAD" ? getRetries : 0
     const skipAuthRefresh = (new Headers(init?.headers || undefined)).get("X-Skip-Auth-Refresh") === "1"
 
+    // Public demo: writes are answered from the sessionStorage overlay, never sent.
+    if (shouldInterceptWrite(method, rawUrl)) {
+      return demoJsonResponse(recordDemoWrite(method, rawUrl, init?.body ?? null))
+    }
+
     for (let attempt = 0; attempt <= retries; attempt += 1) {
       const requestHeaders = new Headers(input instanceof Request ? input.headers : undefined)
       const initHeaders = new Headers(init?.headers || undefined)
@@ -81,6 +95,9 @@ export function installNetworkRuntime() {
 
       if (!skipAuthRefresh && requestHeaders.has("Authorization")) {
         requestHeaders.set("Authorization", await renewRequestAuthorization(requestHeaders.get("Authorization")!))
+      }
+      if (requestHeaders.has("Authorization")) {
+        requestHeaders.set("Authorization", demoAuthorization(requestHeaders.get("Authorization")!))
       }
       // httpJson owns its timeout and cancellation. Do not shorten a booking's
       // explicit deadline with the global fallback used for raw fetch callers.
@@ -129,6 +146,20 @@ export function installNetworkRuntime() {
   axios.defaults.headers.common["X-Client-Source"] = "dashboard"
   axios.interceptors.request.use(async (config) => {
     const url = String(config.url || "")
+    const method = String(config.method || "get").toUpperCase()
+    const fullUrl = /^https?:/i.test(url) ? url : `${config.baseURL || ""}${url}`
+    if (shouldInterceptWrite(method, fullUrl)) {
+      // Public demo: answer locally; the adapter replaces the network call.
+      config.adapter = async (cfg) => ({
+        data: recordDemoWrite(method, fullUrl, cfg.data ?? null),
+        status: 200,
+        statusText: "OK",
+        headers: { "x-demo-mode": "1" },
+        config: cfg,
+        request: {},
+      })
+      return config
+    }
     if (config.headers && !config.headers.Authorization && shouldAttachAuth(url)) {
       await ensureFreshLoginToken(90)
       const token = getPreferredAuthToken()
@@ -137,7 +168,7 @@ export function installNetworkRuntime() {
       }
     }
     if (config.headers?.Authorization) {
-      config.headers.Authorization = await renewRequestAuthorization(String(config.headers.Authorization))
+      config.headers.Authorization = demoAuthorization(await renewRequestAuthorization(String(config.headers.Authorization)))
     }
     return config
   })
