@@ -8,11 +8,11 @@ import { NextRequest, NextResponse } from "next/server"
 // in X-Hash-Client-IP. Backends trust it only when X-Hash-Proxy-Secret matches their
 // DEMO_PROXY_SECRET, a server-only value that never reaches the browser.
 const TARGETS: Record<string, string | undefined> = {
-  dashboard: process.env.NEXT_PUBLIC_DASHBOARD_URL,
-  login: process.env.NEXT_PUBLIC_LOGIN_URL,
-  booking: process.env.NEXT_PUBLIC_BOOKING_URL,
-  onboard: process.env.NEXT_PUBLIC_VENDOR_ONBOARD,
-  user: process.env.NEXT_PUBLIC_USER_ONBOARD,
+  dashboard: process.env.GATEWAY_DASHBOARD_URL || process.env.NEXT_PUBLIC_DASHBOARD_URL,
+  login: process.env.GATEWAY_LOGIN_URL || process.env.NEXT_PUBLIC_LOGIN_URL,
+  booking: process.env.GATEWAY_BOOKING_URL || process.env.NEXT_PUBLIC_BOOKING_URL,
+  onboard: process.env.GATEWAY_VENDOR_ONBOARD_URL || process.env.NEXT_PUBLIC_VENDOR_ONBOARD,
+  user: process.env.GATEWAY_USER_ONBOARD_URL || process.env.NEXT_PUBLIC_USER_ONBOARD,
 }
 
 function clientIp(req: NextRequest) {
