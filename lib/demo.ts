@@ -194,3 +194,22 @@ export function clearDemoSession() {
     if (key.startsWith("hash_demo_")) sessionStorage.removeItem(key)
   }
 }
+
+// Public demo: the demo cafes are real cafes, and one of them has a real Instagram
+// account linked. Instagram and Meta ads calls never leave the browser in demo mode:
+// they are answered as for a cafe with nothing connected.
+const INSTAGRAM_PATH = /\/api\/vendors\/\d+\/instagram(\/.*)?$/
+
+export function demoInstagramAnswer(url: string): { status: number; body: unknown } | null {
+  if (!DEMO_MODE) return null
+  const match = INSTAGRAM_PATH.exec(pathOf(url))
+  if (!match) return null
+  const rest = (match[1] || "").replace(/\/$/, "")
+  if (rest === "") return { status: 200, body: { configured: true, connected: false, demo: true } }
+  if (rest === "/ads") return { status: 200, body: { configured: true, connected: false, demo: true } }
+  if (/^\/(ads\/)?connect(-url)?$/.test(rest)) {
+    return { status: 403, body: { error: "Instagram can't be connected in the demo.", code: "demo_mode", demo: true } }
+  }
+  if (rest.startsWith("/ads")) return { status: 409, body: { error: "Connect Meta ads first.", code: "ads_not_connected", demo: true } }
+  return { status: 409, body: { error: "Connect your Instagram account first.", code: "not_connected", demo: true } }
+}

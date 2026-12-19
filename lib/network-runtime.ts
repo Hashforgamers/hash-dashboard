@@ -2,7 +2,7 @@
 
 import axios from "axios"
 import { ensureFreshLoginToken, getPreferredAuthToken, refreshLoginToken, renewRequestAuthorization, shouldAttachAuth } from "@/lib/auth-session"
-import { demoJsonResponse, isLocalDemoToken, recordDemoWrite, shouldInterceptWrite } from "@/lib/demo"
+import { demoInstagramAnswer, demoJsonResponse, isLocalDemoToken, recordDemoWrite, shouldInterceptWrite } from "@/lib/demo"
 
 const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504])
 
@@ -73,6 +73,9 @@ export function installNetworkRuntime() {
     const retries = method === "GET" || method === "HEAD" ? getRetries : 0
     const skipAuthRefresh = (new Headers(init?.headers || undefined)).get("X-Skip-Auth-Refresh") === "1"
 
+    // Public demo: Instagram/Meta reads as "not connected" and is never sent.
+    const instagram = demoInstagramAnswer(rawUrl)
+    if (instagram) return demoJsonResponse(instagram.body, instagram.status)
     // Public demo: writes are answered from the sessionStorage overlay, never sent.
     if (shouldInterceptWrite(method, rawUrl)) {
       return demoJsonResponse(recordDemoWrite(method, rawUrl, init?.body ?? null))
@@ -148,6 +151,14 @@ export function installNetworkRuntime() {
     const url = String(config.url || "")
     const method = String(config.method || "get").toUpperCase()
     const fullUrl = /^https?:/i.test(url) ? url : `${config.baseURL || ""}${url}`
+    const instagram = demoInstagramAnswer(fullUrl)
+    if (instagram) {
+      config.adapter = async (cfg) => ({
+        data: instagram.body, status: instagram.status, statusText: "", headers: { "x-demo-mode": "1" }, config: cfg, request: {},
+      })
+      config.validateStatus = () => instagram.status < 400
+      return config
+    }
     if (shouldInterceptWrite(method, fullUrl)) {
       // Public demo: answer locally; the adapter replaces the network call.
       config.adapter = async (cfg) => ({

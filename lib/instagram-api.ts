@@ -1,4 +1,5 @@
 import { DASHBOARD_URL } from "@/src/config/env";
+import { demoInstagramAnswer } from "@/lib/demo";
 
 /** Instagram for this cafe. Every call goes through the dashboard service with the cafe's own
  * connected account; the Instagram token never reaches the browser. */
@@ -112,6 +113,13 @@ export async function igCall<T>(vendorId: string | number, path: string, init?: 
   const method = init?.method ?? (init?.body !== undefined || init?.form ? "POST" : "GET");
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
   if (init?.body !== undefined) headers["Content-Type"] = "application/json";
+  // Public demo: never call Instagram; answer as a cafe with nothing connected.
+  const demo = demoInstagramAnswer(`/api/vendors/${vendorId}/instagram${path.split("?")[0]}`);
+  if (demo) {
+    const body = demo.body as { error?: string; code?: string };
+    if (demo.status >= 400) throw new InstagramApiError(body.error || fallback(demo.status), demo.status, body.code);
+    return demo.body as T;
+  }
   let response: Response;
   try {
     response = await fetch(`${DASHBOARD_URL}/api/vendors/${vendorId}/instagram${path}`, {
