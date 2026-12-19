@@ -1,0 +1,53 @@
+# Public demo: demo.hashforgamers.com
+
+The same source runs two deployments:
+
+| Site | Vercel project | `NEXT_PUBLIC_DEMO_MODE` |
+| --- | --- | --- |
+| dashboard.hashforgamers.com | existing project | unset (real dashboard) |
+| demo.hashforgamers.com | new project, e.g. `hash-dashboard-demo` | `true` |
+
+## What demo mode does (`lib/demo.ts`)
+
+- **Login:** one "Try Demo" button (`app/components/auth/demo-login.tsx`). It calls
+  `POST {LOGIN_URL}/api/auth/demo-login`, which needs no credentials and returns the demo
+  cafes and a 2-hour demo token. On the cafe screen, `/api/validatePin` is sent with
+  `Authorization: Bearer <demo token>` and the owner PIN `0000`, shown as a hint.
+- **No writes leave the browser:** `lib/network-runtime.ts` answers every
+  POST/PUT/PATCH/DELETE (fetch wrapper and axios) from a sessionStorage overlay
+  (`hash_demo_overlay_v1`) with a success JSON that echoes the body, so the UI reacts.
+  Three read-only POSTs still go out: `getSlotsBatch`, `flex-booking/quote` and
+  `bookings/pricing-preview`, as do the two demo auth calls. The backends refuse any
+  demo-token write anyway (`403 {"demo": true}`).
+- **Staff:** `lib/access-api.ts` keeps visitor-created staff, their PINs and role
+  permissions in sessionStorage. The owner session is made in the browser, so
+  `/access/session/owner` is never called and no staff-session row is written. Browser-made
+  staff tokens are swapped for the demo token before any request is sent.
+- **Banner:** a "Demo mode: nothing is saved" banner with a link to the PS TV demo
+  (https://hash-ps-tv.vercel.app).
+- Without `NEXT_PUBLIC_DEMO_MODE=true` none of this is active.
+
+## Deploy steps
+
+1. **Backends first.** Merge and deploy `feature/public-demo` in hfg-login-service (demo-login),
+   hfg-dashboard-service, hfg-booking, hfg-user-onboard and hfg-onboard. Their defaults
+   already fit: `DEMO_VENDOR_IDS=41,98`, `DEMO_ACCOUNT_ID=17`, `DEMO_OWNER_PIN=0000`,
+   `DEMO_ALLOWED_ORIGINS=https://demo.hashforgamers.com`.
+2. **Vercel project.** Vercel → Add New → Project → import `Hashforgamers/hash-dashboard`, with
+   the same framework and build settings as the real dashboard. Production branch: `main`.
+3. **Environment variables (Production).** Copy every `NEXT_PUBLIC_*` value from the real
+   dashboard project (`NEXT_PUBLIC_DASHBOARD_URL`, `NEXT_PUBLIC_LOGIN_URL`,
+   `NEXT_PUBLIC_BOOKING_URL`, `NEXT_PUBLIC_VENDOR_ONBOARD`, `NEXT_PUBLIC_USER_ONBOARD`,
+   `NEXT_PUBLIC_SOCKET_DASHBOARD_URL`, ...). All of them must be `https://` URLs. Then add:
+   - `NEXT_PUBLIC_DEMO_MODE=true`
+   - `NEXT_PUBLIC_DEMO_OWNER_PIN=0000` (optional; it must match the login service's `DEMO_OWNER_PIN`)
+   Don't add any server secret: the demo needs none, and `NEXT_PUBLIC_*` values ship to browsers.
+4. **Domain.** In the project, go to Settings → Domains → add `demo.hashforgamers.com`. In DNS for
+   hashforgamers.com, add `CNAME demo → cname.vercel-dns.com` (or the record Vercel shows),
+   then wait for Vercel to issue the certificate.
+5. **CORS on the backends.** If a backend restricts `CORS_ALLOWED_ORIGINS`, add
+   `https://demo.hashforgamers.com`. To try a Vercel preview URL, add it to
+   `DEMO_ALLOWED_ORIGINS` on every backend, since demo tokens from other origins are refused.
+6. **Check:** open the site, click Try Demo, pick a cafe and enter PIN 0000. Edit something:
+   the banner counter should go up, and the Network tab should show no POST/PUT/PATCH/DELETE
+   going to the APIs.

@@ -1,7 +1,10 @@
 "use client"
 
 import { jwtDecode } from "jwt-decode"
-import { DASHBOARD_URL, LOGIN_URL } from "@/src/config/env"
+import { BOOKING_URL, DASHBOARD_URL, LOGIN_URL, USER_ONBOARD_URL, VENDOR_ONBOARD_URL } from "@/src/config/env"
+import { DEMO_MODE, clearDemoSession, isLocalDemoToken } from "@/lib/demo"
+
+const DEMO_BACKENDS = [DASHBOARD_URL, BOOKING_URL, VENDOR_ONBOARD_URL, USER_ONBOARD_URL]
 
 const LOGIN_TOKEN_KEY = "jwtToken"
 const RBAC_TOKEN_KEY = "rbac_access_token_v1"
@@ -61,6 +64,7 @@ export function clearAuthSession() {
   localStorage.removeItem(TOKEN_EXPIRY_KEY)
   localStorage.removeItem(RBAC_TOKEN_KEY)
   localStorage.removeItem("active_staff_session_v1")
+  if (DEMO_MODE) clearDemoSession()
   retryAfter.clear()
   document.cookie = "jwt=; max-age=0; path=/; SameSite=Lax; Secure"
 }
@@ -132,7 +136,7 @@ export async function refreshLoginToken(_reason = "manual"): Promise<string | nu
 export async function ensureFreshAccessToken(): Promise<string | null> {
   if (typeof window === "undefined") return null
   const existing = localStorage.getItem(RBAC_TOKEN_KEY)
-  if (!existing || !shouldRefreshSoon(existing)) return existing
+  if (!existing || !shouldRefreshSoon(existing) || isLocalDemoToken(existing)) return existing
   if (accessRefreshPromise) return accessRefreshPromise
   if (!navigator.onLine || Date.now() < (retryAfter.get(RBAC_TOKEN_KEY) || 0)) return existing
   let claims: TokenClaims
@@ -234,6 +238,8 @@ export function stopBackgroundTokenRefresh() {
 export function shouldAttachAuth(url: string) {
   if (!url || isLoginAuthEndpoint(url)) return false
   if (url.startsWith("/")) return true
+  // Demo sessions read every backend with the demo token (they may run on other hosts).
+  if (DEMO_MODE && DEMO_BACKENDS.some((base) => base && url.startsWith(base))) return true
   if (typeof window === "undefined") return false
   try {
     const parsed = new URL(url, window.location.origin)

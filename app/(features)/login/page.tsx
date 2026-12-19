@@ -20,6 +20,8 @@ import { AuthSteps } from "@/app/components/auth/auth-steps";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { LOGIN_URL } from "../../../src/config/env";
+import { DEMO_MODE } from "@/lib/demo";
+import { DemoLogin } from "@/app/components/auth/demo-login";
 
 const formSchema = z.object({
   email: z.string().email({ message: "Invalid email address" }),
@@ -352,6 +354,8 @@ export default function LoginPage() {
     form.reset({ email: "", password: "", parent_type: "vendor" });
     setLoginError("");
   }, [form]);
+
+  if (DEMO_MODE) return <DemoLogin />;
 
   return (
     <>

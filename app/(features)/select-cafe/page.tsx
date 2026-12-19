@@ -15,6 +15,7 @@ import { toast } from "sonner"
 import { useAccess } from "@/app/context/AccessContext"
 import { subscriptionApi } from "@/lib/api"
 import { accessApi } from "@/lib/access-api"
+import { DEMO_MODE, DEMO_OWNER_PIN, demoLoginToken } from "@/lib/demo"
 import { DashboardLayout } from "../../(layout)/dashboard-layout"
 import { PinCode } from "@/app/components/auth/pin-code"
 
@@ -416,9 +417,11 @@ export default function SelectCafePage() {
       const timestamp = Date.now()
       const validateUrl = `${LOGIN_URL}/api/validatePin?t=${timestamp}`
 
+      const demoToken = DEMO_MODE ? demoLoginToken() : null
       const response = await fetch(validateUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        // Public demo: the demo owner PIN is accepted only with the demo token.
+        headers: { "Content-Type": "application/json", ...(demoToken ? { Authorization: `Bearer ${demoToken}` } : {}) },
         body: JSON.stringify({
           vendor_id: selectedCafeData.id,
           pin,
@@ -609,6 +612,11 @@ export default function SelectCafePage() {
             </span>
             <DialogTitle>Unlock {selectedCafeData?.name}</DialogTitle>
             <p>Enter your 4-digit PIN to open the dashboard.</p>
+            {DEMO_MODE && (
+              <p className="hx-demo-pin-hint">
+                Demo owner PIN: <strong>{DEMO_OWNER_PIN}</strong>. Staff you create get their own PINs, kept only in this tab.
+              </p>
+            )}
           </div>
 
           <PinCode
