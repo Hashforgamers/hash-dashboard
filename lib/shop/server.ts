@@ -62,8 +62,11 @@ function peekJwt(token: string): any {
 let configCache: { value: any; exp: number } | null = null
 async function storeConfig() {
   if (configCache && configCache.exp > Date.now()) return configCache.value
-  const data = await call(MEDUSA_URL(), "/hash-store/config")
-  if (data?.version !== 1 || !String(data.publishable_api_key || "").startsWith("pk_") || !data.region_id || !data.sales_channel_id) {
+  const valid = (d: any) => d?.version === 1 && String(d.publishable_api_key || "").startsWith("pk_") && !!d.region_id && !!d.sales_channel_id
+  // Cafes buy on the B2B (gaming) channel so they see business prices; fall back to the default channel until the backend serves it.
+  let data = await call(MEDUSA_URL(), "/hash-store/config?channel=gaming").catch(() => null)
+  if (!valid(data)) data = await call(MEDUSA_URL(), "/hash-store/config")
+  if (!valid(data)) {
     throw new ShopError(503, "The marketplace is temporarily unavailable. Try again.")
   }
   configCache = { value: data, exp: Date.now() + 5 * 60_000 }
