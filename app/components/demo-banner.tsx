@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { DEMO_MODE, PS_TV_DEMO_URL, demoOverlay } from "@/lib/demo";
+import { DEMO_MODE, PS_TV_DEMO_URL, SIGNUP_URL, demoOverlay } from "@/lib/demo";
 
 /** Always-visible strip on demo.hashforgamers.com. Renders nothing elsewhere. */
 export function DemoBanner() {
@@ -28,6 +28,14 @@ export function DemoBanner() {
       <span>Demo mode: nothing is saved{changes ? ` (${changes} change${changes === 1 ? "" : "s"} this session)` : ""}</span>
       <a className="underline underline-offset-2" href={PS_TV_DEMO_URL} target="_blank" rel="noopener noreferrer">
         PS TV software demo
+      </a>
+      <a
+        className="rounded-full bg-black px-2.5 py-0.5 text-amber-300 hover:bg-neutral-800"
+        href={SIGNUP_URL}
+        target="_blank"
+        rel="noopener"
+      >
+        Like it? Set up your cafe →
       </a>
     </div>
   );

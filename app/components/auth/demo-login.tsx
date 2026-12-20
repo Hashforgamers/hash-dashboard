@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { ArrowRight, Loader2, MonitorPlay, Shield, Sparkles } from "lucide-react";
+import { ArrowRight, Loader2, MonitorPlay, Shield, Sparkles, Store } from "lucide-react";
 import { AuthShell } from "@/app/components/auth/auth-shell";
 import { AuthSteps } from "@/app/components/auth/auth-steps";
 import { LOGIN_URL } from "@/src/config/env";
-import { DEMO_OWNER_PIN, PS_TV_DEMO_URL, clearDemoSession, storeDemoLoginToken } from "@/lib/demo";
+import { DEMO_OWNER_PIN, PS_TV_DEMO_URL, SIGNUP_URL, clearDemoSession, storeDemoLoginToken } from "@/lib/demo";
 
 /** Login screen of the public demo: one button, no credentials. */
 export function DemoLogin() {
@@ -76,6 +76,12 @@ export function DemoLogin() {
           </>
         )}
       </button>
+
+      <a className="hx-button wide" href={SIGNUP_URL} target="_blank" rel="noopener">
+        <Store className="h-4 w-4" />
+        Have a cafe? Sign up your cafe
+        <ArrowRight className="h-4 w-4" />
+      </a>
 
       <small className="hx-auth-foot">
         Owner PIN for the demo cafes: <strong>{DEMO_OWNER_PIN}</strong>. Staff PINs are the ones you create

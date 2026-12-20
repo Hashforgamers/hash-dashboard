@@ -15,6 +15,8 @@
 export const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "true"
 export const DEMO_OWNER_PIN = process.env.NEXT_PUBLIC_DEMO_OWNER_PIN || "0000"
 export const PS_TV_DEMO_URL = "https://hash-ps-tv.vercel.app"
+/** Cafe signup site, linked from the demo so visitors who like it can start. */
+export const SIGNUP_URL = "https://onboard.hashforgamers.com"
 export const DEMO_MESSAGE = "Demo mode: changes are not saved"
 
 const OVERLAY_KEY = "hash_demo_overlay_v1"
