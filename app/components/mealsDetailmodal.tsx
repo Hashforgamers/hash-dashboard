@@ -8,9 +8,16 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
   X, ChefHat, Loader2, Plus, Minus, Search,
   Save, UtensilsCrossed, Eye, PlusCircle, AlertTriangle,
-  CheckCircle2, Users, User, Phone
+  CheckCircle2, Users, User, Phone, Undo2
 } from 'lucide-react';
 import { BOOKING_URL, DASHBOARD_URL } from '@/src/config/env';
+import { DEMO_MODE } from '@/lib/demo';
+import { creditAuthHeaders } from '@/lib/credit-auth';
+import {
+  applyLineReturn, demoAddedLines, demoReturns, mergeLineReturns, newReturnKey, refundFor,
+  remainingOf, saveDemoAddedLines, saveDemoReturn,
+} from '@/lib/meal-return';
+import MealReturnDialog, { type ReturnChoice } from './meal-return-dialog';
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 /** Account settings section that renders the cafe payment settings (Self QR & Wallet). */
@@ -27,6 +34,9 @@ interface MealDetail {
   quantity: number;
   unit_price: number;
   total_price: number;
+  /** Handed back after ordering; quantity/total_price are what was kept. */
+  returned_quantity?: number;
+  menu_item_id?: number;
 }
 
 interface MealImage {
@@ -213,6 +223,11 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
   const [foodVendorBlocked, setFoodVendorBlocked] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
   const [menuSearch, setMenuSearch] = useState('');
+  // Returning part of an order (e.g. 1 of 5 Coke).
+  const [returnLine, setReturnLine] = useState<MealDetail | null>(null);
+  const [returnBusy, setReturnBusy] = useState(false);
+  const [returnError, setReturnError] = useState('');
+  const [returnKey, setReturnKey] = useState(newReturnKey);
 
   // Reset state when modal opens
   useEffect(() => {
@@ -289,11 +304,13 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
         setSquadMembers([]);
       }
       
-      if (data.success && data.booking && Array.isArray(data.booking.extra_services)) {
-        setMealDetails(data.booking.extra_services);
-      } else {
-        setMealDetails([]);
+      let lines: MealDetail[] = data.success && data.booking && Array.isArray(data.booking.extra_services)
+        ? data.booking.extra_services : [];
+      if (DEMO_MODE && bookingId) {
+        // Demo writes are not saved on the server: show this tab's added and returned meals.
+        lines = mergeLineReturns([...lines, ...demoAddedLines<MealDetail>(bookingId)], demoReturns('booking', bookingId));
       }
+      setMealDetails(lines);
     } catch (err) {
       console.error('❌ Error fetching meal details:', err);
       setError(err instanceof Error ? err.message : 'Failed to load meal details');
@@ -417,6 +434,18 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
       const result = await response.json();
       
       if (result.success) {
+        if (result.demo && bookingId) {
+          saveDemoAddedLines<MealDetail>(bookingId, selectedMeals.map((meal, index) => ({
+            id: -(Date.now() % 1_000_000_000) - index,
+            menu_item_id: meal.menu_item_id,
+            menu_item_name: meal.name,
+            category_name: meal.category,
+            quantity: meal.quantity,
+            unit_price: meal.price,
+            total_price: meal.total,
+            returned_quantity: 0,
+          })));
+        }
         // Success - refresh existing meals and switch back to view mode
         await fetchMealDetails();
         setSelectedMeals([]);
@@ -436,6 +465,54 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
       setMenuError(error instanceof Error ? error.message : 'Failed to add meals');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const openReturn = (meal: MealDetail) => {
+    setReturnError('');
+    setReturnKey(newReturnKey());
+    setReturnLine(meal);
+  };
+
+  const handleReturn = async (choice: ReturnChoice, quantity: number, reason: string, restock: boolean) => {
+    if (!returnLine || !bookingId || returnBusy) return;
+    setReturnBusy(true);
+    setReturnError('');
+    const amount = refundFor(choice.unitPrice, quantity);
+    try {
+      const response = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/bookings/${bookingId}/meals/return`, {
+        method: 'POST',
+        headers: creditAuthHeaders(),
+        body: JSON.stringify({
+          items: [{ booking_extra_service_id: choice.key, quantity }],
+          reason: reason || undefined,
+          restock,
+          idempotency_key: returnKey,
+        }),
+      });
+      const data = await response.json().catch(() => null);
+      if (response.status === 404 && !data?.error) throw new Error('Returns are not switched on for this cafe yet. Ask Hash support to update the booking service.');
+      if (!response.ok || !data?.success) throw new Error(data?.error || data?.message || 'Could not return the item. The bill was not changed.');
+      if (data.demo) {
+        saveDemoReturn('booking', bookingId, choice.key, quantity);
+        setMealDetails((lines) => applyLineReturn(lines, choice.key, quantity));
+        setSuccessMessage(`Demo: ${quantity}× ${choice.name} returned, ₹${amount} off the bill. Not saved.`);
+      } else {
+        await fetchMealDetails();
+        const refunded = Number(data.refunded || 0);
+        const mode = String(data.refund_mode || '').toUpperCase();
+        setSuccessMessage(refunded > 0
+          ? `${quantity}× ${choice.name} returned. Give back ₹${refunded}${mode ? ` by ${mode === 'CASH' ? 'cash' : mode}` : ''}.`
+          : `${quantity}× ${choice.name} returned. ₹${Number(data.bill_reduced || amount)} off the bill.`);
+      }
+      setReturnLine(null);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('refresh-dashboard'));
+      }
+    } catch (err) {
+      setReturnError(err instanceof Error ? err.message : 'Could not return the item.');
+    } finally {
+      setReturnBusy(false);
     }
   };
 
@@ -696,9 +773,14 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                     </div>
                     <ul>
                       {mealDetails.map((meal, index) => (
-                        <li key={meal.id || index} className="flex items-center gap-3 border-b border-border px-4 py-2.5 last:border-0">
+                        <li key={meal.id || index} className={cn("flex items-center gap-3 border-b border-border px-4 py-2.5 last:border-0", Number(meal.quantity) <= 0 && "opacity-60")}>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium text-foreground">{meal.menu_item_name}</p>
+                            <p className="flex min-w-0 items-center gap-2 text-sm font-medium text-foreground">
+                              <span className={cn("truncate", Number(meal.quantity) <= 0 && "line-through")}>{meal.menu_item_name}</span>
+                              {Number(meal.returned_quantity || 0) > 0 && (
+                                <span className="dash-chip shrink-0 bg-amber-500/10 text-amber-300">Returned {Number(meal.returned_quantity)}</span>
+                              )}
+                            </p>
                             <p className="truncate text-xs text-muted-foreground">
                               {meal.category_name}
                               {isSquadBooking && <> · {(mealToMemberLabels[String(meal.menu_item_name || "").trim().toLowerCase()] || []).join(", ") || "Not tagged"}</>}
@@ -706,6 +788,13 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                           </div>
                           <span className="text-xs tabular-nums text-muted-foreground">₹{meal.unit_price} × {meal.quantity}</span>
                           <span className="w-20 text-right text-sm font-semibold tabular-nums text-foreground">₹{meal.total_price}</span>
+                          {vendorId && bookingId && remainingOf(meal) > 0 ? (
+                            <button type="button" onClick={() => openReturn(meal)}
+                              aria-label={`Return ${meal.menu_item_name}`} title="Return some of this item"
+                              className={cn(buttonVariants({ variant: "outline" }), "h-7 gap-1 px-2 text-xs")}>
+                              <Undo2 className="h-3.5 w-3.5" /><span className="hidden text-xs sm:inline">Return</span>
+                            </button>
+                          ) : <span className="w-7 sm:w-[74px]" aria-hidden />}
                         </li>
                       ))}
                     </ul>
@@ -897,6 +986,21 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
               </button>
             </footer>
           ) : null}
+          <MealReturnDialog
+            open={Boolean(returnLine)}
+            choices={returnLine ? [{
+              key: Number(returnLine.id),
+              name: returnLine.menu_item_name,
+              unitPrice: Number(returnLine.unit_price || 0),
+              remaining: remainingOf(returnLine),
+            }] : []}
+            refundOf={(choice, quantity) => refundFor(choice.unitPrice, quantity)}
+            note="Unpaid: it comes off this session's bill. Already paid: give the amount back. Items go back into stock."
+            busy={returnBusy}
+            error={returnError}
+            onClose={() => setReturnLine(null)}
+            onConfirm={handleReturn}
+          />
         </motion.div>
       </motion.div>
     </AnimatePresence>
