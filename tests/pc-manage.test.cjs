@@ -147,3 +147,11 @@ test('update all PCs: kiosk version rule and who gets the installer',()=>{
 test('PC list reads PC1, PC2, PC 10 however the names are spaced',()=>{
  assert.deepEqual(m.sortPcs([pc({console_name:'PC 10'}),pc({console_name:'PC2'}),pc({console_name:'PC1'})]).map(p=>p.console_name),['PC1','PC2','PC 10'])
 })
+
+test('wallpaper: file rule and how it reads in the activity log',()=>{
+ assert.equal(m.wallpaperProblem({type:'image/png',size:5e6}),null)
+ assert.match(m.wallpaperProblem({type:'image/gif',size:10}),/JPG, PNG or WEBP/)
+ assert.match(m.wallpaperProblem({type:'image/jpeg',size:11*1024*1024}),/10 MB/)
+ assert.equal(m.describeCommand({action:'set_wallpaper',label:'Change wallpaper',params:{image_url:'https://x'}}),'Change wallpaper')
+ assert.equal(m.describeCommand({action:'set_wallpaper',label:'Change wallpaper',params:{reset:true}}),'Back to the default wallpaper')
+})

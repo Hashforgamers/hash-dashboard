@@ -248,12 +248,20 @@ export function describeCommand(c: Pick<Command, "label" | "params" | "action">)
   const name = typeof p.name === "string" ? p.name : typeof p.game_id === "string" ? `${STORE_LABELS[String(p.store)] || p.store} ${p.game_id}` : ""
   if (c.action === "show_message") return `${c.label}: “${p.text}”`
   if (c.action === "kill_process") return `${c.label}: ${p.process}`
+  if (c.action === "set_wallpaper") return p.reset ? "Back to the default wallpaper" : c.label
   if (c.action === "set_volume") return `${c.label} to ${p.percent}%`
   if (c.action === "cleanup_disk") return `${c.label}: ${(p.targets as string[] | undefined || []).map(t => CLEANUP_LABELS[t]?.label || t).join(", ")}`
   if (c.action === "copy_game_lan") return `Copy ${name} from ${p.source_console_name || "another PC"}`
   if (c.action === "restart_launcher") return `${c.label}: ${p.launcher}`
   if (name) return `${c.label}: ${name}`
   return c.label
+}
+
+/** Why a file can't be the kiosk wallpaper, or null. Same rule as the server (pc_wallpaper.py). */
+export function wallpaperProblem(file: { type: string; size: number }): string | null {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) return "The wallpaper must be a JPG, PNG or WEBP image"
+  if (file.size > 10 * 1024 * 1024) return "Keep the wallpaper under 10 MB"
+  return null
 }
 
 /** Windows computer name from a station name, same rule as the server: "PC 08" -> "PC-08" (≤15, letters/digits/hyphens). */
