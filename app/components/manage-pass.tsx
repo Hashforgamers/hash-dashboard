@@ -41,6 +41,8 @@ import { SectionSkeleton } from "@/components/ui/section-skeleton"
 import { HashLoader } from "@/components/ui/hash-loader"
 import { FieldError } from "@/components/ui/field-error";
 import { amountError, intError, lengthError, nameError } from "@/lib/validation";
+import { MembershipsSection, SellDialog, type SellItem } from "./memberships";
+import { ShoppingCart } from "lucide-react";
 
 /* ------------------------------------------------------------------ */
 /*                          TYPE DEFINITIONS                           */
@@ -76,6 +78,7 @@ export default function ManagePassesPage() {
   const [passTypes, setPassTypes] = useState<PassType[]>([]);
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [selling, setSelling] = useState<SellItem | null>(null);
   const [viewMode, setViewMode] = useState<"grid" | "table">("table");
   const [hasMounted, setHasMounted] = useState(false);
   const [activeVendorId, setActiveVendorId] = useState<string>("");
@@ -272,6 +275,10 @@ export default function ManagePassesPage() {
   };
 
 
+  const sellPass = (pass: CafePass) => setSelling({
+    kind: "pass", id: pass.id, name: pass.name, price: Number(pass.price),
+    detail: pass.pass_mode === "hour_based" ? `${pass.total_hours} hours · valid ${pass.days_valid} days` : `valid ${pass.days_valid} days`,
+  });
   const datePasses = passes.filter((p) => p.pass_mode === "date_based");
   const hourPasses = passes.filter((p) => p.pass_mode === "hour_based");
   const primaryButtonClass = cn(buttonVariants(), "ui-action-primary h-9 gap-1.5 px-4");
@@ -334,24 +341,26 @@ export default function ManagePassesPage() {
               {hourPasses.length > 0 && (
                 <PassGroup title="Hour-based passes" icon={Clock} count={hourPasses.length}>
                   {hourPasses.map((pass) => (
-                    <PassCard key={pass.id} pass={pass} passTypes={passTypes} onEdit={handleEditPass} onDelete={handleDeletePass} deletingId={deletingId} />
+                    <PassCard key={pass.id} pass={pass} passTypes={passTypes} onEdit={handleEditPass} onDelete={handleDeletePass} deletingId={deletingId} onSell={sellPass} />
                   ))}
                 </PassGroup>
               )}
               {datePasses.length > 0 && (
                 <PassGroup title="Date-based passes" icon={CalendarDays} count={datePasses.length}>
                   {datePasses.map((pass) => (
-                    <PassCard key={pass.id} pass={pass} passTypes={passTypes} onEdit={handleEditPass} onDelete={handleDeletePass} deletingId={deletingId} />
+                    <PassCard key={pass.id} pass={pass} passTypes={passTypes} onEdit={handleEditPass} onDelete={handleDeletePass} deletingId={deletingId} onSell={sellPass} />
                   ))}
                 </PassGroup>
               )}
             </>
           ) : (
             /* TABLE VIEW */
-            <PassesTable passes={passes} passTypes={passTypes} onEdit={handleEditPass} onDelete={handleDeletePass} deletingId={deletingId} />
+            <PassesTable passes={passes} passTypes={passTypes} onEdit={handleEditPass} onDelete={handleDeletePass} deletingId={deletingId} onSell={sellPass} />
           )}
+          <MembershipsSection vendorId={activeVendorId ? Number(activeVendorId) : null} />
         </div>
       </div>
+      {activeVendorId && <SellDialog vendorId={Number(activeVendorId)} item={selling} onClose={() => setSelling(null)} />}
     </>
   );
 }
@@ -365,9 +374,10 @@ function ModePill({ mode }: { mode: CafePass["pass_mode"] }) {
     : <Pill tone="success" icon={CalendarDays}>Date</Pill>;
 }
 
-function PassActions({ pass, passTypes, onEdit, onDelete, deletingId }: any) {
+function PassActions({ pass, passTypes, onEdit, onDelete, deletingId, onSell }: any) {
   return (
     <div className="flex items-center justify-end gap-0.5">
+      {onSell && pass.is_active !== false && <GhostIconButton label={`Sell ${pass.name}`} onClick={() => onSell(pass)}><ShoppingCart /></GhostIconButton>}
       <EditPassDialog passTypes={passTypes} passObj={pass} onSave={onEdit} />
       <GhostIconButton danger label={`Delete ${pass.name}`} onClick={() => onDelete(pass.id)} disabled={deletingId === pass.id}>
         {deletingId === pass.id ? <Loader2 className="animate-spin" /> : <Trash2 />}
@@ -392,7 +402,7 @@ function PassGroup({ title, icon: Icon, count, children }: { title: string; icon
 /* ------------------------------------------------------------------ */
 /*                          TABLE VIEW                                 */
 /* ------------------------------------------------------------------ */
-function PassesTable({ passes, passTypes, onEdit, onDelete, deletingId }: any) {
+function PassesTable({ passes, passTypes, onEdit, onDelete, deletingId, onSell }: any) {
   return (
     <section className="gaming-panel overflow-hidden rounded-xl border border-border" aria-label="Passes">
       <div className="overflow-x-auto">
@@ -443,7 +453,7 @@ function PassesTable({ passes, passTypes, onEdit, onDelete, deletingId }: any) {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <PassActions pass={pass} passTypes={passTypes} onEdit={onEdit} onDelete={onDelete} deletingId={deletingId} />
+                    <PassActions pass={pass} passTypes={passTypes} onEdit={onEdit} onDelete={onDelete} deletingId={deletingId} onSell={onSell} />
                   </td>
                 </tr>
               );
@@ -458,7 +468,7 @@ function PassesTable({ passes, passTypes, onEdit, onDelete, deletingId }: any) {
 /* ------------------------------------------------------------------ */
 /*                           PASS CARD (Grid)                          */
 /* ------------------------------------------------------------------ */
-function PassCard({ pass, passTypes, onEdit, onDelete, deletingId }: any) {
+function PassCard({ pass, passTypes, onEdit, onDelete, deletingId, onSell }: any) {
   const isHourBased = pass.pass_mode === "hour_based";
 
   return (
@@ -470,7 +480,7 @@ function PassCard({ pass, passTypes, onEdit, onDelete, deletingId }: any) {
           <p className="mt-0.5 line-clamp-2 min-h-[32px] text-xs text-muted-foreground">{pass.description || "No description"}</p>
         </div>
         <div className="-mr-1.5 -mt-1.5 shrink-0">
-          <PassActions pass={pass} passTypes={passTypes} onEdit={onEdit} onDelete={onDelete} deletingId={deletingId} />
+          <PassActions pass={pass} passTypes={passTypes} onEdit={onEdit} onDelete={onDelete} deletingId={deletingId} onSell={onSell} />
         </div>
       </div>
       <div className="mt-4 flex items-end justify-between gap-3 border-t border-border pt-3">

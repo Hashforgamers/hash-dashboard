@@ -48,6 +48,8 @@ export function deskBill(input: {
   controllerLabel?: string // e.g. "Extra controllers × 2 · 2h" when charged per hour
   addOns?: number
   addOnCount?: number
+  memberDiscount?: number
+  memberLabel?: string // e.g. "Pro member: 30 free min, 10% off"
 }): { lines: BillLine[]; total: number } {
   const players = Math.max(1, input.players || 1)
   const lines: BillLine[] = []
@@ -57,6 +59,7 @@ export function deskBill(input: {
   if ((input.staffDiscount || 0) > 0) lines.push({ key: "discount", label: "Discount", amount: -rupee(input.staffDiscount || 0), tone: "discount" })
   if ((input.controllers || 0) > 0) lines.push({ key: "controllers", label: input.controllerLabel || `Extra controller${(input.controllerQty || 0) > 1 ? `s × ${input.controllerQty}` : ""}`, amount: rupee(input.controllers || 0) })
   if ((input.addOns || 0) > 0) lines.push({ key: "addons", label: `Snacks & add-ons${input.addOnCount ? ` (${input.addOnCount})` : ""}`, amount: rupee(input.addOns || 0) })
+  if ((input.memberDiscount || 0) > 0) lines.push({ key: "member", label: input.memberLabel || "Member discount", amount: -rupee(input.memberDiscount || 0), tone: "discount" })
   const total = Math.max(0, rupee(lines.reduce((sum, line) => sum + line.amount, 0)))
   return { lines, total }
 }

@@ -178,6 +178,7 @@ import { getBookingSettings } from "@/lib/booking-settings"
 import { slotOffer, slotUnitPrice } from "@/lib/slot-price"
 import { useTimeFormat } from "@/app/hooks/useTimeFormat"
 import { formatClock, formatMinutes } from "@/lib/time-format"
+import { freeTime, useMemberQuote, useMembership } from "@/lib/memberships"
 import { TimeField } from "@/app/components/time-field"
 import {
   normalizeConsoleSlug as normalizeCatalogSlug,
@@ -1857,9 +1858,31 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     : 0
   const gamingNet = Math.max(0, consoleTotal - squadDiscountAmount)
   // No time-based discount: the price covers exactly the booked minutes (same inputs, same price).
+  // Cafe membership (Basic / Pro / Elite ...): the booking service works out the member's saving
+  // for this exact session; the desk shows it and sends it back so the bill can't silently change.
+  const { membership } = useMembership(isOpen ? settingsVendorId : null, { userId: matchedPrimaryUser?.id ?? null },
+    normalizeBookedDate(flexMode ? startDate : selectedSlots[0]?.date || "") || undefined)
+  const [useMember, setUseMember] = useState(true)
+  const memberApplies = !!membership && useMember && paymentType !== 'Pass' && !isExtend
+  const memberSpans = flexMode
+    ? (flexQuote ? [{ start: flexQuote.window.start_at, end: flexQuote.window.end_at }] : [])
+    : selectedSlots.map(slot => ({ start: `${normalizeBookedDate(slot.date)}T${slot.start_time}`, end: `${normalizeBookedDate(slot.date)}T${slot.end_time}` }))
+  const { discount: memberQuote, loading: memberQuoteLoading, error: memberQuoteError } = useMemberQuote(
+    isOpen ? settingsVendorId : null,
+    { userId: membership?.user_id ?? null, gameId: flexMode && flexQuote ? Number(flexQuote.game_id) : Number(activePickerConsole) || 0,
+      spans: memberSpans, gamingNet, mealsTotal },
+    memberApplies,
+  )
+  const memberDiscount = memberApplies && memberQuote ? memberQuote.total : 0
+  const memberLabel = membership && memberQuote ? [
+    `${membership.plan.name} member`,
+    memberQuote.free_minutes ? `${freeTime(memberQuote.free_minutes)} free` : "",
+    memberQuote.gaming_discount ? `${memberQuote.gaming_percent}% off gaming` : "",
+    memberQuote.food_discount ? `${memberQuote.food_percent}% off food` : "",
+  ].filter(Boolean).join(" · ") : ""
   const totalAmount = Math.max(
     0,
-    consoleTotal - squadDiscountAmount - waiveOffAmount + extraControllerFare + mealsTotal
+    consoleTotal - squadDiscountAmount - waiveOffAmount - memberDiscount + extraControllerFare + mealsTotal
   )
 
   const paymentMethodMeta: Record<string, {
@@ -2251,6 +2274,8 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         pass_verification_token: paymentType === 'Pass' ? passVerificationToken : undefined,
         bookingType: isSquadMode ? 'squad' : 'direct',
         waiveOffAmount, // staff-entered discount only
+        applyMembership: memberApplies && !!memberQuote ? true : undefined,
+        membershipDiscount: memberApplies && memberQuote ? memberQuote.total : undefined,
         extraControllerQty: supportsExtraController ? extraControllerQty : 0,
         extraControllerFare: supportsExtraController ? extraControllerFare : 0,
         selectedMeals: selectedMeals.map(meal => ({
@@ -2412,6 +2437,8 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
     controllerQty: extraControllerQty,
     addOns: mealsTotal,
     addOnCount: selectedMeals.reduce((n, meal) => n + meal.quantity, 0),
+    memberDiscount,
+    memberLabel,
   })
   const windowStart = flexQuote && flexMode ? flexQuote.window.start : selectedSlots[0]?.start_time
   const windowEnd = flexQuote && flexMode ? flexQuote.window.end : selectedSlots[selectedSlots.length - 1]?.end_time
@@ -2427,6 +2454,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
     || (!!deskCard && !stationAuto && !(flexMode ? flexConsoleIds : deskConsoleIds))
     || deskRatesLoading || !!deskRateError || (variantPricingRequired && !effectiveDeskChoice) || (!!deskCard && deskPrice === null)
     || (paymentType === 'Monthly Credit' && (!creditAccount?.is_active || availableCreditAmount < totalAmount))
+    || (memberApplies && memberQuoteLoading)
   const timeStatus = flexMode
     ? (flexLoading ? "Checking…" : flexProblem ? flexProblem.message : flexQuote && !flexQuote.available ? "No station free for the whole time." : "")
     : selectedSlots.length === 0 ? `No free ${pickerConsoleItem?.name || "console"} at ${startClock || "that time"}.`
@@ -3117,6 +3145,19 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                 <strong className="text-3xl font-semibold leading-tight tabular-nums">{priceKnown ? formatRupees(totalAmount) : "—"}</strong>
               </div>
             </div>
+            {membership && !isExtend && (
+              <label className="flex items-center justify-between gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/5 px-3 py-2 text-xs">
+                <span className="min-w-0">
+                  <span className="font-semibold text-emerald-300">{membership.plan.name} member</span>
+                  <span className="text-muted-foreground"> · till {new Date(`${membership.ends_on}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+                    {membership.plan.free_offpeak_minutes ? ` · ${freeTime(membership.free_minutes_left)} free off-peak PC left` : ""}
+                    {membership.birthday_month ? " · Birthday month" : ""}
+                    {paymentType === 'Pass' ? " · not with pass payment" : ""}</span>
+                  {memberQuoteError && <span role="alert" className="block text-amber-400">{memberQuoteError} Billing without the member discount.</span>}
+                </span>
+                <input type="checkbox" className="h-4 w-4 shrink-0" checked={useMember} onChange={event => setUseMember(event.target.checked)} aria-label="Apply member discount" />
+              </label>
+            )}
             {bill.lines.length > 0 && priceKnown && (
               <dl className="space-y-1 rounded-lg border border-border bg-muted/25 px-3 py-2 text-xs" aria-label="Bill">
                 {bill.lines.map(line => (
