@@ -1,17 +1,41 @@
 "use client"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Eye, Maximize2, MonitorOff, Pause, Play, X } from "lucide-react"
+import { Eye, Maximize2, MonitorOff, MonitorPlay, Pause, Play, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useSocket } from "@/app/context/SocketContext"
 import { DASHBOARD_URL } from "@/src/config/env"
 import { cn } from "@/lib/utils"
 import { ago, pcStatus, watchablePcs, type Pc } from "@/lib/pc-manage"
+import { type StartOptions } from "@/lib/pc-remote-control"
+import { RemoteConnectDialog, RemoteDesktopView, type RemoteRequest } from "./remote-desktop"
 import { usePcFleet } from "./pcs-panel"
 import { Empty, Tone, sendAction } from "./shared"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 const WATCH_SECONDS = 60
 const RENEW_MS = 45_000
+/** A picture older than this is shown dimmed as "Old picture". */
+const STALE_MS = 30_000
+
+type Shot = { url: string; at: string | null; black?: boolean }
+
+/** True when a decoded screen picture is (almost) all black: the PC's screen copy failed, not a dark game.
+ * Samples a 32x18 copy; JPEG noise stays well under the threshold. */
+export function isBlackPicture(img: HTMLImageElement): boolean {
+  try {
+    const c = document.createElement("canvas")
+    c.width = 32; c.height = 18
+    const g = c.getContext("2d", { willReadFrequently: true })
+    if (!g || !img.naturalWidth) return false
+    g.drawImage(img, 0, 0, c.width, c.height)
+    const d = g.getImageData(0, 0, c.width, c.height).data
+    for (let i = 0; i < d.length; i += 4) if (d[i] > 16 || d[i + 1] > 16 || d[i + 2] > 16) return false
+    return true
+  } catch { return false }
+}
+
+/** When the picture was taken: the image's own header, else the fleet's last screen time. */
+const takenAt = (pc: Pc, shot?: Shot) => shot?.at || pc.screen_at || null
 
 /** Screen wall: a live thumbnail of every PC while this tab is open; click one for a bigger, faster view.
  * PCs only send their screen while someone watches (the server refuses it otherwise) and show a small
@@ -19,8 +43,14 @@ const RENEW_MS = 45_000
 export function ScreensPanel({ vendorId, focusId, onFocus }: { vendorId: number; focusId: number | null; onFocus: (id: number | null) => void }) {
   const { socket } = useSocket()
   const { data } = usePcFleet(vendorId)
-  const [paused, setPaused] = useState(false)
-  const [images, setImages] = useState<Record<number, { url: string; at: string | null }>>({})
+  const [pausedByUser, setPaused] = useState(false)
+  const [liveOpen, setLiveOpen] = useState(false)
+  const paused = pausedByUser || liveOpen
+  const [images, setImages] = useState<Record<number, Shot>>({})
+  const [connect, setConnect] = useState<RemoteRequest | null>(null)
+  const [remote, setRemote] = useState<{ pc: Pc; opts: StartOptions } | null>(null)
+  const markBlack = useCallback((consoleId: number, url: string, black: boolean) =>
+    setImages(m => m[consoleId]?.url === url && !!m[consoleId].black !== black ? { ...m, [consoleId]: { ...m[consoleId], black } } : m), [])
   const inflight = useRef<Set<number>>(new Set())
   const urls = useRef<Record<number, string>>({})
 
@@ -40,10 +70,14 @@ export function ScreensPanel({ vendorId, focusId, onFocus }: { vendorId: number;
       const url = URL.createObjectURL(blob)
       const old = urls.current[consoleId]
       urls.current[consoleId] = url
-      setImages(m => ({ ...m, [consoleId]: { url, at: r.headers.get("X-Captured-At") } }))
+      setImages(m => ({ ...m, [consoleId]: { url, at: r.headers.get("X-Captured-At"), black: m[consoleId]?.black } }))
       if (old) setTimeout(() => URL.revokeObjectURL(old), 1000)
     } catch { /* next frame */ } finally { inflight.current.delete(consoleId) }
   }, [vendorId])
+
+  // Live view (WebRTC) uses another screen capture on the PC, so it works even when the wall's pictures come back
+  // black. The wall pauses while it is open so the PC isn't asked for both.
+  useEffect(() => { setLiveOpen(!!connect || !!remote) }, [connect, remote])
 
   useEffect(() => () => { Object.values(urls.current).forEach(u => URL.revokeObjectURL(u)) }, [])
 
@@ -84,9 +118,9 @@ export function ScreensPanel({ vendorId, focusId, onFocus }: { vendorId: number;
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-muted-foreground"><Eye className="mr-1 inline h-4 w-4" />
-          {paused ? "Paused." : `Live from ${watchable.length} PC${watchable.length === 1 ? "" : "s"}.`} Gamers see a small mark while their screen is viewed.</p>
+          {pausedByUser ? "Paused." : liveOpen ? "Paused while a live view is open." : `Live from ${watchable.length} PC${watchable.length === 1 ? "" : "s"}.`} Gamers see a small mark while their screen is viewed.</p>
         <Button size="sm" variant="outline" className="ml-auto" onClick={() => setPaused(p => !p)}>
-          {paused ? <><Play className="mr-1.5 h-3.5 w-3.5" />Resume</> : <><Pause className="mr-1.5 h-3.5 w-3.5" />Pause</>}
+          {pausedByUser ? <><Play className="mr-1.5 h-3.5 w-3.5" />Resume</> : <><Pause className="mr-1.5 h-3.5 w-3.5" />Pause</>}
         </Button>
       </div>
 
@@ -94,10 +128,15 @@ export function ScreensPanel({ vendorId, focusId, onFocus }: { vendorId: number;
         <div className="rounded-xl border bg-card p-3">
           <div className="mb-2 flex items-center gap-2">
             <p className="font-semibold">{focus.console_name}</p><Tone tone={pcStatus(focus).tone}>{pcStatus(focus).label}</Tone>
-            <span className="text-xs text-muted-foreground">{images[focus.console_id]?.at ? ago(images[focus.console_id].at) : ""}</span>
-            <Button size="sm" variant="ghost" className="ml-auto h-8 w-8 p-0" onClick={() => onFocus(null)} aria-label="Close"><X className="h-4 w-4" /></Button>
+            <span className="text-xs text-muted-foreground">{takenAt(focus, images[focus.console_id]) ? ago(takenAt(focus, images[focus.console_id])) : ""}</span>
+            {focus.supports.includes("remote_control") && (
+              <Button size="sm" variant="outline" className="ml-auto" onClick={() => setConnect({ pc: focus, mode: "view" })}>
+                <MonitorPlay className="mr-1.5 h-3.5 w-3.5" />Watch live
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" className={cn("h-8 w-8 p-0", !focus.supports.includes("remote_control") && "ml-auto")} onClick={() => onFocus(null)} aria-label="Close"><X className="h-4 w-4" /></Button>
           </div>
-          <Frame pc={focus} image={images[focus.console_id]} large />
+          <Frame pc={focus} image={images[focus.console_id]} onBlack={markBlack} large />
         </div>
       )}
 
@@ -106,7 +145,7 @@ export function ScreensPanel({ vendorId, focusId, onFocus }: { vendorId: number;
         {pcs.map(pc => (
           <button key={pc.console_id} type="button" onClick={() => onFocus(pc.console_id)} disabled={!watchable.includes(pc)}
             className={cn("group rounded-xl border bg-card p-2 text-left transition hover:border-foreground/30", focusId === pc.console_id && "border-primary")}>
-            <Frame pc={pc} image={images[pc.console_id]} />
+            <Frame pc={pc} image={images[pc.console_id]} onBlack={markBlack} />
             <div className="mt-2 flex items-center gap-2 px-1">
               <span className="truncate text-sm font-medium">{pc.console_name}</span>
               <Tone tone={pcStatus(pc).tone} className="ml-auto">{pcStatus(pc).label}</Tone>
@@ -115,19 +154,35 @@ export function ScreensPanel({ vendorId, focusId, onFocus }: { vendorId: number;
           </button>
         ))}
       </div>
+      {connect && <RemoteConnectDialog vendorId={vendorId} request={connect} onClose={() => setConnect(null)}
+        onStart={opts => { setRemote({ pc: connect.pc, opts }); setConnect(null) }} />}
+      {remote && <RemoteDesktopView pc={remote.pc} opts={remote.opts} onClose={() => setRemote(null)} />}
     </div>
   )
 }
 
-function Frame({ pc, image, large }: { pc: Pc; image?: { url: string; at: string | null }; large?: boolean }) {
-  const stale = image?.at ? Date.now() - Date.parse(image.at) > 30_000 : false
+function Frame({ pc, image, onBlack, large }: {
+  pc: Pc; image?: Shot; onBlack: (consoleId: number, url: string, black: boolean) => void; large?: boolean
+}) {
+  const at = takenAt(pc, image)
+  const t = at ? Date.parse(at.endsWith("Z") || at.includes("+") ? at : at + "Z") : NaN
+  const stale = Number.isFinite(t) && Date.now() - t > STALE_MS
   return (
     <div className={cn("relative flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-black", large && "max-h-[70vh]")}>
-      {image ? <img src={image.url} alt={`${pc.console_name} screen`} className={cn("h-full w-full object-contain", stale && "opacity-50")} />
+      {image ? <img src={image.url} alt={`${pc.console_name} screen`} className={cn("h-full w-full object-contain", stale && "opacity-50")}
+          onLoad={e => onBlack(pc.console_id, image.url, isBlackPicture(e.currentTarget))} />
         : <span className="px-4 text-center text-xs text-muted-foreground">
             {!pc.linked ? "Kiosk not linked" : !pc.online ? "PC is off or offline" : !pc.supports.includes("screen_watch") ? "Needs the latest kiosk app" : "Waiting for the first picture…"}
           </span>}
-      {stale && <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1.5 text-[10px] text-amber-300">Old picture</span>}
+      {image?.black && (
+        <span className="absolute inset-x-3 top-1/2 -translate-y-1/2 text-center text-xs text-muted-foreground">
+          This PC is sending a black picture.
+          <span className="block text-[11px] opacity-80">
+            {pc.supports.includes("remote_control") ? "Open it and use Watch live to see the real screen." : "Its screen copy isn't working: update the kiosk app."}
+          </span>
+        </span>
+      )}
+      {stale && <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1.5 text-[10px] text-amber-300">Old picture{at ? ` · ${ago(at)}` : ""}</span>}
     </div>
   )
 }
