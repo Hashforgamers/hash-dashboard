@@ -19,6 +19,18 @@ export async function cafeCall<T>(path: string, body?: unknown, method = body ==
   return result;
 }
 
+/** Sends a file. No Content-Type header (the browser adds the form boundary) and more time than a normal call. */
+export async function cafeUpload<T>(path: string, form: FormData): Promise<T> {
+  const response = await fetch(`${DASHBOARD_URL}/api/cafe${path}`, {
+    method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(90000), body: form,
+    headers: {Authorization: `Bearer ${localStorage.getItem('rbac_access_token_v1') ?? ''}`},
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok) throw new CafeApiError(result?.error || cafeErrorFallback(response.status, result?.message), response.status);
+  if (result === null) throw new CafeApiError('The server sent an unreadable reply. Nothing was saved; try again.', response.status);
+  return result;
+}
+
 /** Plain words for a failure that came without a server message (never just "Request failed"). */
 function cafeErrorFallback(status: number, message?: string) {
   if (status === 404 || status === 405) return 'This needs the latest server update, which is not live yet. Nothing was saved.';

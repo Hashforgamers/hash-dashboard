@@ -11,7 +11,10 @@ import {
   type ActionCatalog, type ActionInfo, type Pc,
 } from "@/lib/pc-manage"
 import { LAUNCHER_LABELS } from "@/lib/kiosk-settings"
+import { cafeUpload } from "@/lib/cafe-api"
+import { toast } from "sonner"
 import { sendAction } from "./shared"
+import { WallpaperPicker, type WallpaperChoice } from "./wallpaper-picker"
 
 const HIDDEN = new Set(["screen_watch", "rename_pc", "install_game", "update_game", "copy_game_lan", "verify_game", "uninstall_game"])
 const DURING: Record<string, string> = {
@@ -27,13 +30,14 @@ export function ActionDialog({ open, onOpenChange, vendorId, catalog, pcs, prese
 }) {
   const [key, setKey] = useState<string>("")
   const [params, setParams] = useState<Record<string, unknown>>({})
+  const [wallpaper, setWallpaper] = useState<WallpaperChoice>(null)
   const [force, setForce] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [sending, setSending] = useState(false)
 
   useEffect(() => {
     if (!open) return
-    setKey(preset?.action || ""); setParams(preset?.params || {}); setForce(false); setConfirm(false)
+    setKey(preset?.action || ""); setParams(preset?.params || {}); setWallpaper(null); setForce(false); setConfirm(false)
   }, [open, preset])
 
   const action: ActionInfo | undefined = catalog.actions.find(a => a.key === key)
@@ -53,6 +57,7 @@ export function ActionDialog({ open, onOpenChange, vendorId, catalog, pcs, prese
 
   const valid = !!action && action.allowed && recipients > 0 && (
     key !== "show_message" || (typeof params.text === "string" && params.text.trim().length > 0)) && (
+    key !== "set_wallpaper" || !!wallpaper) && (
     key !== "kill_process" || /^[\w .()-]{1,64}\.exe$/i.test(String(params.process || "").trim())) && (
     key !== "cleanup_disk" || (Array.isArray(params.targets) && params.targets.length > 0)) && (
     !needsConfirm || confirm)
@@ -61,8 +66,17 @@ export function ActionDialog({ open, onOpenChange, vendorId, catalog, pcs, prese
     if (!action || !targets) return
     setSending(true)
     const ids = [...targets.ok, ...(force ? targets.busy : [])].map(p => p.console_id)
-    const clean = { ...params }
+    let clean = { ...params }
     if (key === "kill_process") clean.process = String(params.process || "").trim()
+    if (key === "set_wallpaper" && wallpaper) {
+      if ("reset" in wallpaper) clean = { reset: true }
+      else {
+        const form = new FormData()
+        form.append("image", wallpaper.file)
+        try { clean = { image_url: (await cafeUpload<{ image_url: string }>(`/${vendorId}/pc-wallpapers`, form)).image_url } }
+        catch (e) { toast.error(e instanceof Error ? e.message : "Could not upload the image"); setSending(false); return }
+      }
+    }
     const result = await sendAction(vendorId, action.key, ids, clean, force && targets.busy.length > 0)
     setSending(false)
     if (result) { onSent?.(); onOpenChange(false) }
@@ -115,6 +129,7 @@ export function ActionDialog({ open, onOpenChange, vendorId, catalog, pcs, prese
                 </label>
               </div>
             )}
+            {key === "set_wallpaper" && <WallpaperPicker value={wallpaper} onChange={setWallpaper} />}
             {key === "set_volume" && (
               <label className="flex items-center gap-3 text-sm">
                 <input type="range" min={0} max={100} value={Number(params.percent ?? 50)} className="w-56"
@@ -209,7 +224,7 @@ export function ActionDialog({ open, onOpenChange, vendorId, catalog, pcs, prese
         )}
 
         <DialogFooter className="gap-2">
-          {action && !preset && <Button variant="ghost" onClick={() => { setKey(""); setParams({}) }}>Back</Button>}
+          {action && !preset && <Button variant="ghost" onClick={() => { setKey(""); setParams({}); setWallpaper(null) }}>Back</Button>}
           <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
           {action && (
             <Button disabled={!valid || sending} onClick={send}>

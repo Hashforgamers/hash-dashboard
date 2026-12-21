@@ -1,7 +1,7 @@
 "use client"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {
-  AlertTriangle, CheckCircle2, Cpu, Download, FolderUp, Gamepad2, HardDrive, LayoutGrid, Loader2, Lock, Monitor, MonitorOff, MonitorPlay, MoreHorizontal, Power, RefreshCw, Search, Send, Sparkles,
+  AlertTriangle, CheckCircle2, Cpu, Download, FolderUp, Gamepad2, HardDrive, ImageIcon, LayoutGrid, Loader2, Lock, Monitor, MonitorOff, MonitorPlay, MoreHorizontal, Power, RefreshCw, Search, Send, Sparkles,
   Unlock, Wifi, X, XCircle,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -166,6 +166,9 @@ export function PcsPanel({ vendorId, view, onView, focusId, onFocus }: {
           <span className="text-sm font-medium">{selected.size} selected</span>
           <Button size="sm" onClick={() => setDialog({ pcs: chosen })}><Sparkles className="mr-1.5 h-3.5 w-3.5" />Actions</Button>
           <Button size="sm" variant="outline" onClick={() => setDialog({ pcs: chosen, preset: { action: "show_message" } })}><Send className="mr-1.5 h-3.5 w-3.5" />Message</Button>
+          {data.catalog.actions.some(a => a.key === "set_wallpaper" && a.allowed) && (
+            <Button size="sm" variant="outline" onClick={() => setDialog({ pcs: chosen, preset: { action: "set_wallpaper" } })}><ImageIcon className="mr-1.5 h-3.5 w-3.5" />Wallpaper</Button>
+          )}
           <Button size="sm" variant="outline" onClick={() => setDialog({ pcs: chosen, preset: { action: "cleanup_disk" } })}>Clean up</Button>
           <Button size="sm" variant="outline" onClick={() => setDialog({ pcs: chosen, preset: { action: "restart_pc" } })}><Power className="mr-1.5 h-3.5 w-3.5" />Restart</Button>
           <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected(new Set())}><X className="h-4 w-4" /></Button>
