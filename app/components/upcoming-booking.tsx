@@ -25,6 +25,7 @@ import MealDetailsModal from "./mealsDetailmodal";
 import { useSocket } from "../context/SocketContext";
 import { useApiClient } from "@/app/hooks/useApiClient";
 import { useTimeFormat } from "@/app/hooks/useTimeFormat";
+import { LateCheckInNote } from "./session-timing-link";
 import { backToBackRuns, combinedPaymentLabel, visitGroupKey } from "@/lib/booking-visits";
 
 
@@ -555,7 +556,11 @@ export function UpcomingBookings({
         const bookingDate = parseBookingDateLocal(booking.date);
         const selected = parseBookingDateLocal(selectedDate);
         if (!bookingDate || !selected) return false;
-        return toDateKey(bookingDate) === toDateKey(selected);
+        const day = toDateKey(selected);
+        if (toDateKey(bookingDate) === day) return true;
+        // Just after midnight, last night's 11:40 PM - 1:40 AM booking still belongs to "today".
+        const range = getBookingTimeRange(booking);
+        return day === toDateKey(getNowIST()) && !!range && range.start < selected && range.end > getNowIST();
       } catch (error) {
         console.warn('Date filtering error for booking:', booking);
         return false;
@@ -955,6 +960,7 @@ export function UpcomingBookings({
           loading={isLoading}
           submitting={isSubmitting}
           error={consoleError}
+          note={startCard ? <LateCheckInNote vendorId={Number(vendorId) || null} booking={mergedBookings.find((b: any) => (b.merged_booking_ids || [b.bookingId]).map(String).includes(String(selectedBookingId)))} /> : undefined}
           onSelect={handleConsoleSelection}
           onRetry={() => { if (selectedGameId) fetchAvailableConsoles(selectedGameId, String(vendorId)); }}
           onStart={() => void handleSubmit()}

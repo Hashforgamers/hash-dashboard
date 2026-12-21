@@ -7,6 +7,7 @@ import { BOOKING_URL } from "@/src/config/env"
 import { creditAuthHeaders } from "@/lib/credit-auth"
 import { cn } from "@/lib/utils"
 import { UNUSED_POLICIES, UNUSED_POLICY_LABELS, type UnusedPolicy } from "@/lib/desk-bill"
+import { SettingBlock } from "./session-timing-link"
 
 type Settings = { policy: UnusedPolicy; min_unused_minutes: number }
 const DEFAULTS: Settings = { policy: "credit_default", min_unused_minutes: 5 }
@@ -61,11 +62,12 @@ export function UnusedTimeSettings({ vendorId, canEdit }: { vendorId: number | n
     <Card className="account-panel mt-4">
       <CardHeader className="pb-3">
         <CardTitle className="account-section-title">Ending early</CardTitle>
-        <CardDescription>When a gamer frees the PC before the booked end, the unpaid-for minutes are worked out at what they paid.</CardDescription>
+        <CardDescription>What happens to time a gamer paid for but did not play. Example: paid ₹100 for 1 hour and left after 30 minutes, so ₹50 is left over.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {!ready && <p role="status" className="rounded-md border border-border bg-muted/30 p-3 text-sm text-muted-foreground">Needs a booking database update before it can be changed. Gamer credit is used meanwhile.</p>}
         {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
+        <SettingBlock id="ending-early" title="Paid time left over">
         <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Unused time">
           {UNUSED_POLICIES.map(policy => (
             <button key={policy} type="button" role="radio" aria-checked={draft.policy === policy} disabled={locked}
@@ -83,6 +85,7 @@ export function UnusedTimeSettings({ vendorId, canEdit }: { vendorId: number | n
             className="h-8 w-16 rounded-md border border-border bg-background px-2 text-sm tabular-nums" />
           <span className="text-muted-foreground">min</span>
         </label>
+        </SettingBlock>
         <Button type="button" size="sm" disabled={locked || !changed} onClick={save}>{saving ? "Saving…" : "Save"}</Button>
       </CardContent>
     </Card>

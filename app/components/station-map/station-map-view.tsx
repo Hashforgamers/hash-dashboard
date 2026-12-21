@@ -19,6 +19,7 @@ import {
   type Cell, type Station, type StationState, type Zone,
 } from "@/lib/station-map"
 import { formatRupees } from "@/lib/desk-bill"
+import { istDate } from "@/lib/flex-booking"
 import { bookingWindowOf, dropValidity, extensionStart, type WindowBooking } from "@/lib/schedule-map"
 import { BookingDetailsDialog } from "../dashboard/booking-card"
 import { useCheckIn } from "../dashboard/booking-actions"
@@ -351,7 +352,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
     const next = extensionStart(s, now)
     const handled = requestStationBooking({
       type: s.type, gameId: s.gameId ?? undefined, stationId: s.id, mode: "extend",
-      startClock: istClockOf(next.start), durationMin: minutes + next.overtimeMinutes,
+      date: istDate(new Date(next.start)), startClock: istClockOf(next.start), durationMin: minutes + next.overtimeMinutes,
       customer: s.player ? { name: s.player, phone: s.phone } : undefined,
       extendsBookingId: next.extendsBookingId ?? undefined,
     })

@@ -98,6 +98,22 @@ export function startChoices(nowClock: string, slotStarts: string[], flex: boole
   return out
 }
 
+/** Start chips that follow the clock while the form is open, instead of a fixed time. */
+export const isRollingStart = (key: string) => key === "now" || key === "+15" || key === "+30"
+
+const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+
+/**
+ * The IST date a custom-start session begins on. A clock that already went by
+ * today belongs to tomorrow: "+30m" at 23:45 is 00:15 the next day, and so is
+ * 00:30 typed at 23:50 (but 23:30 typed at 23:50 is a walk-in from today).
+ */
+export function flexStartDate(day: string, today: string, startKey: string, startClock: string, nowClock: string): string {
+  if (day !== today || !startClock || startClock >= nowClock) return day
+  if (startKey === "custom" && toMinutes(nowClock) - toMinutes(startClock) <= 720) return day
+  return nextDay(day)
+}
+
 /** How many back-to-back slots a duration needs (at least one). */
 export function slotsForDuration(minutes: number, slotMinutes: number): number {
   if (!(slotMinutes > 0)) return 1

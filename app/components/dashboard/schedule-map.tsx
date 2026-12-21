@@ -9,6 +9,7 @@ import { useTimeFormat } from "@/app/hooks/useTimeFormat"
 import { useSocket } from "@/app/context/SocketContext"
 import { buildStations, isLiveState, istClockOf, phoneTail, type Station } from "@/lib/station-map"
 import { applyLocalPositions, zoomKey } from "@/lib/station-map-storage"
+import { istDate } from "@/lib/flex-booking"
 import {
   bookingWindowOf, extensionStart, gapStartAt, liveActions, hourlyDensity, paymentLabel, istAt, istDayOf, istMinutesOf, slotCapacityFor, stationDayBlocks, windowAvailability,
   type StationWindow, type WindowBooking, type WindowState,
@@ -174,7 +175,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
     const next = extensionStart(st, now)
     onBook({
       type: st.type, gameId: st.gameId ?? undefined, stationId: st.id, mode: "extend",
-      startClock: istClockOf(next.start), durationMin: minutes + next.overtimeMinutes,
+      date: istDate(new Date(next.start)), startClock: istClockOf(next.start), durationMin: minutes + next.overtimeMinutes,
       customer: st.player ? { name: st.player, phone: st.phone } : undefined,
       extendsBookingId: next.extendsBookingId ?? undefined,
     })

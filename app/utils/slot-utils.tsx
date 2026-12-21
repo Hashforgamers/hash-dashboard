@@ -1,3 +1,5 @@
+import { istWindow } from "@/lib/station-map";
+
 export interface Booking {
   slotId: string;
   username: string;
@@ -78,12 +80,12 @@ export const mergeConsecutiveBookings = (bookings: Booking[]): Booking[] => {
   // Create a deep copy to avoid mutating the original
   const bookingsCopy = JSON.parse(JSON.stringify(bookings));
   
-  // Group bookings by user, console type, console number, and date
+  // Group bookings by user, console type and console number
   const groupedBookings: Record<string, Booking[]> = {};
   
   for (const booking of bookingsCopy) {
     // A closed, unpaid session must not merge into the same gamer's live one.
-    const key = `${booking.username}_${booking.consoleType}_${booking.consoleNumber}_${booking.date}${(booking as any).awaitingPayment ? "_due" : ""}`;
+    const key = `${booking.username}_${booking.consoleType}_${booking.consoleNumber}${(booking as any).awaitingPayment ? "_due" : ""}`;
     if (!groupedBookings[key]) {
       groupedBookings[key] = [];
     }
@@ -94,32 +96,25 @@ export const mergeConsecutiveBookings = (bookings: Booking[]): Booking[] => {
   const result: Booking[] = [];
   
   for (const key in groupedBookings) {
-    const group = groupedBookings[key];
-    
-    // Sort by start time
-    group.sort((a, b) => parseTimeString(a.startTime) - parseTimeString(b.startTime));
-    
-    // Take the first booking as the base
-    const mergedBooking: Booking = {
-      ...group[0],
-      bookings: group
-    };
-    
-    // Set the end time to the latest end time in the group
-    const latestEndTime = group.reduce((latest, booking) => {
-      const endTime = parseTimeString(booking.endTime);
-      return endTime > latest ? endTime : latest;
-    }, parseTimeString(group[0].endTime));
-    
-    const latestEndTimeBooking = group.find(
-      b => parseTimeString(b.endTime) === latestEndTime
-    );
-    
-    if (latestEndTimeBooking) {
-      mergedBooking.endTime = latestEndTimeBooking.endTime;
+    const windows = groupedBookings[key]
+      .map((booking) => ({ booking, window: istWindow(booking.date, booking.startTime, booking.endTime) }))
+      .sort((a, b) => (a.window?.start ?? 0) - (b.window?.start ?? 0));
+
+    let current: { merged: Booking; end: number | null } | null = null;
+    for (const { booking, window } of windows) {
+      // Same date, or straight on from the previous one: 11:00 PM - 12:00 AM and
+      // 12:00 AM - 1:00 AM are one session over two dates.
+      if (current && (current.merged.date === booking.date || (window && window.start === current.end))) {
+        current.merged.bookings!.push(booking);
+        if (window && (current.end === null || window.end > current.end)) {
+          current.end = window.end;
+          current.merged.endTime = booking.endTime;
+        }
+      } else {
+        current = { merged: { ...booking, bookings: [booking] }, end: window?.end ?? null };
+        result.push(current.merged);
+      }
     }
-    
-    result.push(mergedBooking);
   }
   
   return result;
