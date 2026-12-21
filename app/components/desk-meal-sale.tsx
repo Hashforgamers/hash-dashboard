@@ -9,6 +9,7 @@ import {useSocket} from '@/app/context/SocketContext';
 import {BOOKING_URL, DASHBOARD_URL} from '@/src/config/env';
 import {creditAuthHeaders} from '@/lib/credit-auth';
 import {CartLine, MenuItem, cartSubtotal, inr, parseDiscount, quantityOf, saleSummary, setQuantity, validPhone} from '@/lib/meal-sale';
+import {percentOf, useMembership} from '@/lib/memberships';
 import {DEMO_MODE} from '@/lib/demo';
 import {addReturn, demoReturns, newReturnKey, saleRefund, saleReturnables, saveDemoReturn} from '@/lib/meal-return';
 import MealReturnDialog, {type ReturnChoice} from './meal-return-dialog';
@@ -118,8 +119,13 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
 
   const subtotal = cartSubtotal(cart);
   const discount = parseDiscount(discountText, subtotal);
-  const total = discount == null ? null : subtotal - discount;
   const phoneOk = validPhone(phone);
+  // A cafe member (found by phone) gets their plan's food % after any staff discount.
+  const {membership} = useMembership(vendorId, {phone: phoneOk ? phone : ''});
+  const [useMember, setUseMember] = useState(true);
+  const memberPercent = membership && useMember ? membership.plan.food_discount_percent : 0;
+  const memberDiscount = discount == null ? 0 : Math.min(subtotal - discount, percentOf(subtotal - discount, memberPercent));
+  const total = discount == null ? null : subtotal - discount - memberDiscount;
   const items = useMemo(() => categories.find(c => c.id === category)?.menus ?? [], [categories, category]);
   const todayTotal = sales.reduce((sum, sale) => sum + sale.collect - Number(sale.refunded || 0), 0);
 
@@ -142,6 +148,7 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
         body: JSON.stringify({
           items: cart.map(line => ({menu_item_id: line.item.id, quantity: line.quantity})),
           mode_of_payment: method, discount: discount ?? 0, expected_total: total,
+          apply_membership: memberPercent > 0 || undefined,
           customer_name: name.trim() || undefined, customer_phone: phone.trim() || undefined,
           idempotency_key: requestKey,
         }),
@@ -265,11 +272,16 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
           <label className="text-xs font-medium">Phone (optional)<Input value={phone} inputMode="tel" maxLength={16} onChange={e => setPhone(e.target.value)} className="mt-1 h-9" aria-invalid={!phoneOk}/></label>
         </div>
         {!phoneOk && <p role="alert" className="text-xs text-amber-500">Enter a 10-digit phone number, or leave it empty.</p>}
+        {membership && <label className="flex items-center justify-between gap-2 rounded border border-emerald-500/40 px-2 py-1.5 text-xs">
+          <span><b>{membership.plan.name} member</b>{membership.customer_name ? ` · ${membership.customer_name}` : ''} · {membership.plan.food_discount_percent}% off food{membership.birthday_month ? ' · Birthday month' : ''}</span>
+          <input type="checkbox" checked={useMember} onChange={e => { setUseMember(e.target.checked); setRequestKey(newKey()); }} aria-label="Apply member discount"/>
+        </label>}
         <label className="block text-xs font-medium">Discount (₹, optional)<Input value={discountText} inputMode="numeric" onChange={e => { setDiscountText(e.target.value); setRequestKey(newKey()); }} className="mt-1 h-9" aria-invalid={discount == null}/></label>
         {discount == null && <p role="alert" className="text-xs text-amber-500">Discount must be whole rupees, up to {inr(subtotal)}.</p>}
         <div className="space-y-1 border-t pt-2 text-sm">
-          {!!discount && <div className="flex justify-between text-muted-foreground"><span>Items</span><span>{inr(subtotal)}</span></div>}
+          {!!(discount || memberDiscount) && <div className="flex justify-between text-muted-foreground"><span>Items</span><span>{inr(subtotal)}</span></div>}
           {!!discount && <div className="flex justify-between text-muted-foreground"><span>Discount</span><span>− {inr(discount)}</span></div>}
+          {!!memberDiscount && <div className="flex justify-between text-emerald-500"><span>Member {memberPercent}% off</span><span>− {inr(memberDiscount)}</span></div>}
           <div className="flex justify-between text-base font-semibold"><span>To collect</span><span className="tabular-nums">{inr(total ?? subtotal)}</span></div>
           <p className="text-[11px] text-muted-foreground">If your cafe adds GST on top, the saved bill shows it.</p>
         </div>
