@@ -130,6 +130,8 @@ export function MyAccount() {
     const url = new URL(window.location.href);
     const slug = sectionSlug(page);
     if (url.searchParams.get("section") === slug) return;
+    // A linked section opens after this first render: keep its ?setting= until then.
+    if (!linkedSectionRef.current && slug !== "session-timing") url.searchParams.delete("setting");
     url.searchParams.set("section", slug);
     url.hash = "";
     window.history.replaceState(window.history.state, "", url.toString());

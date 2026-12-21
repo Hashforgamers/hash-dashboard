@@ -1,7 +1,7 @@
 "use client"
 // Check in on the floor map: the booking's console type, its own station
 // preselected, one tap + Start. Same start call as before (updateDeviceStatus).
-import { useMemo } from "react"
+import { useMemo, type ReactNode } from "react"
 import { ArrowRightLeft, Loader2, Play, RefreshCw } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -11,7 +11,8 @@ import { zoomKey } from "@/lib/station-map-storage"
 import { FloorCanvas, SELECTED_TILE, SelectedBadge, StateLegend, useStationLayout } from "../station-map/station-picker"
 import { StationTile } from "../station-map/station-tile"
 
-export function CheckInMapDialog({ open, title, subtitle, gameId, freeIds, selected, need, loading, submitting, error, onSelect, onStart, onRetry, onClose, held = [], changing = false, onChangeStation }: {
+export function CheckInMapDialog({ open, title, subtitle, gameId, freeIds, selected, need, loading, submitting, error, onSelect, onStart, onRetry, onClose, note, held = [], changing = false, onChangeStation }: {
+  note?: ReactNode // e.g. when a late gamer will stop
   held?: number[] // the station(s) the booking is reserved on
   changing?: boolean
   onChangeStation?: () => void
@@ -79,6 +80,7 @@ export function CheckInMapDialog({ open, title, subtitle, gameId, freeIds, selec
             }}
           />
         </div>
+        {note}
         {error && (
           <p role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
             {error}<button type="button" className="inline-flex items-center gap-1 font-semibold underline" onClick={onRetry}><RefreshCw className="h-3 w-3" />Retry</button>

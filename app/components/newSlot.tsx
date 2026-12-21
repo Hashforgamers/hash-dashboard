@@ -20,8 +20,9 @@ import { RateCardSheet } from "./rate-card-sheet"
 import { bestCardsForStation } from "@/lib/rate-card-builder"
 import { useFlexQuote, useFlexSettings } from "./booking/flex-start-picker"
 import { istClock, istDate } from "@/lib/flex-booking"
+import { SessionTimingLink } from "./session-timing-link"
 import { controllerCharge, controllerLineLabel, controllerPricingEntry, normalizeChargeMode, type ChargeMode } from "@/lib/controller-charge"
-import { CUSTOM_STEP_MINUTES, DURATION_CHIPS, chipDurationLabel, deskBill, durationLabel, formatRupees, sessionWindowLabel, slotsForDuration, startChoices } from "@/lib/desk-bill"
+import { CUSTOM_STEP_MINUTES, DURATION_CHIPS, chipDurationLabel, deskBill, durationLabel, flexStartDate, formatRupees, isRollingStart, sessionWindowLabel, slotsForDuration, startChoices } from "@/lib/desk-bill"
 import { creditAuthHeaders } from "@/lib/credit-auth"
 import { useAccess } from "@/app/context/AccessContext"
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -557,7 +558,11 @@ export function SlotBookingForm({
   // A booking shortcut or console switch changes the default; let it win over an earlier pick.
   useEffect(() => { setPickerConsole("") }, [defaultConsoleId])
   const slotDates = Object.keys(allSlots).sort()
-  const activePickerDate = pickerDate || selectedSlots[0]?.date || istDate() || slotDates[0] || ""
+  // "Now", "+15m" and "+30m" count from today, also when the form stays open past
+  // midnight or the slots they hold are already tomorrow's.
+  const today = istDate()
+  const rollingStart = timeMode === "quick" && isRollingStart(startKey) && (!pickerDate || pickerDate <= today)
+  const activePickerDate = (rollingStart ? today : pickerDate || selectedSlots[0]?.date || today) || slotDates[0] || ""
   const activePickerConsole = String(pickerConsole || selectedSlots[0]?.console_id || defaultConsoleId || availableConsoles[0]?.id || "")
   const pickerConsoleItem = availableConsoles.find((item) => String(item.id) === activePickerConsole)
   const pickerSlots = (allSlots[activePickerDate] || []).filter((slot: any) =>
@@ -581,7 +586,8 @@ export function SlotBookingForm({
     openedRef.current = true
     clearTypedTimes()
     const now = istClock()
-    const presetDate = preset?.date && preset.date > istDate() ? preset.date : ""
+    // An extension keeps the date the booking ends on, which may be yesterday or tomorrow.
+    const presetDate = preset?.date && (preset.mode === "extend" || preset.date > istDate()) ? preset.date : ""
     setNowClock(now); setPickerDate(presetDate); setShowOtherTime(false); setStationAuto(true); setStationIds([])
     setShowDiscount(false)
     setPreferredStation(preset?.stationId ?? null)
@@ -658,6 +664,16 @@ export function SlotBookingForm({
   const [selectedMeals, setSelectedMeals] = useState<SelectedMeal[]>([])
   const [isMealSelectorOpen, setIsMealSelectorOpen] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
+  // Staff can take minutes to fill the form in: keep "Now" at the current time, so a
+  // form opened at 8:21 and confirmed at 8:34 books from 8:34.
+  useEffect(() => {
+    if (!isOpen || isSubmitting) return
+    const tick = () => setNowClock(istClock())
+    tick()
+    const timer = window.setInterval(tick, 5_000)
+    window.addEventListener("focus", tick)
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", tick) }
+  }, [isOpen, isSubmitting])
   const submittingRef = useRef(false)
   const [upiQrBooking, setUpiQrBooking] = useState<{ vendorId: number; bookingIds: number[]; result: any } | null>(null)
   const [submitError, setSubmitError] = useState("")
@@ -1438,9 +1454,9 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
   const choices = startChoices(nowClock, pickerSlots.map((slot: any) => slot.start_time), flexMode)
   const startClock = startKey === "custom" ? customClock : (choices.find(choice => choice.key === startKey) || choices[0])?.clock || ""
   // +15m/+30m late at night roll into the next day.
-  const startDate = flexMode && activePickerDate === istDate() && startClock && startClock < nowClock && startKey !== "custom"
-    ? new Date(new Date(`${activePickerDate}T12:00:00+05:30`).getTime() + 86400000).toISOString().slice(0, 10)
-    : activePickerDate
+  const startDate = flexMode && preset?.mode !== "extend" ? flexStartDate(activePickerDate, today, startKey, startClock, nowClock) : activePickerDate
+  // A walk-in: the booking service starts it at the moment it is confirmed.
+  const startsNow = flexMode && rollingStart && startKey === "now" && preset?.mode !== "extend"
   const deviceCards = deskCards.filter(card => card.game_id === Number(activePickerConsole) && card.is_active !== false && !card.archived && (card.pricing_mode !== "slot" || !!card.definition.game_variant?.trim()))
   useEffect(() => { setDeskChoice(""); setPricingGame(""); setRateStation(isOpen ? preset?.stationId ?? null : null) }, [activePickerConsole, settingsVendorId, isOpen])// eslint-disable-line react-hooks/exhaustive-deps
   const variantPricingRequired = deskCards.some(card => card.game_id === Number(activePickerConsole) && card.pricing_mode === "variants") || (!!pricingGame && deviceCards.some(card => card.definition.game_variant === pricingGame))
@@ -1503,7 +1519,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     enabled: isOpen && flexMode, vendor: settingsVendorId, gameId: Number(activePickerConsole), date: startDate,
     clock: startClock, minutes: durationMin, players: isSquadMode ? squadPlayerCount : 1, squad: isSquadMode,
     deskProfile: deskCard?.profile, deskRevision: deskCard?.revision, pricingGame,
-    extendsBookingId: extensionOf,
+    extendsBookingId: extensionOf, startNow: rollingStart,
   })
   const flexUnits = flexQuote?.units || 1
   // Station now or at start: "Auto-assign" leaves it to the server (now) or to the start dialog (later).
@@ -1621,7 +1637,9 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     && !pickerStations.some(st => st.id === preferredStation && st.available)
   const sameSlots = (next: SelectedSlot[]) => next.length === selectedSlots.length &&
     next.every((slot, i) => slot.slot_id === selectedSlots[i]?.slot_id && slot.date === selectedSlots[i]?.date && Number(slot.console_id) === Number(selectedSlots[i]?.console_id))
-  useEffect(() => { setStationIds([]) }, [activePickerConsole, startClock, durationMin, flexUnits])
+  // A new time drops the station pick; "Now" moving on by a minute is not a new time.
+  const stationPickKey = rollingStart ? startKey : startClock
+  useEffect(() => { setStationIds([]) }, [activePickerConsole, stationPickKey, durationMin, flexUnits])
   // Keep the selected slots (what the booking holds) in step with the chips.
   useEffect(() => {
     if (!isOpen || !flexMode || !onReplaceSlots || flexLoading) return
@@ -2296,6 +2314,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
           durationMinutes: flexQuote.window.duration_minutes,
           flexConsoleIds: flexConsoleIds || undefined,
           extendsBookingId: flexQuote.extends_booking_id || undefined,
+          startNow: startsNow || undefined,
         } : {}),
         deskRevision: deskCard?.revision,
         deskSubtotal: deskPrice ?? undefined,
@@ -2442,10 +2461,13 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
   })
   const windowStart = flexQuote && flexMode ? flexQuote.window.start : selectedSlots[0]?.start_time
   const windowEnd = flexQuote && flexMode ? flexQuote.window.end : selectedSlots[selectedSlots.length - 1]?.end_time
+  // Slot-only cafes sell the running slot to its end, so say how long that really is.
+  const slotMinutesLeft = !flexMode && activePickerDate === today && selectedSlots.length > 0 && windowEnd
+    ? Math.max(0, Math.round((getSlotEndTimestampIST(selectedSlots[0].date, selectedSlots[0].start_time, windowEnd) - istAt(today, clockToMinutes(nowClock) ?? 0)) / 60000)) : null
   const contextLine = [
     pickerConsoleItem?.name || selectedSlots[0]?.console_name,
     windowStart && windowEnd ? sessionWindowLabel(windowStart, windowEnd, sessionMinutes, showClock) : null,
-    activePickerDate !== istDate() ? new Date(`${startDate}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null,
+    startDate !== today ? new Date(`${startDate}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null,
   ].filter(Boolean).join(" · ")
   // A quote that did not come back must not look like a ₹0 session.
   const priceKnown = !flexMode || !!flexQuote
@@ -2743,6 +2765,9 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                         <button type="button" aria-expanded={showOtherTime} className={cn(segItem(startKey === "custom"), "tabular-nums")}
                           onClick={() => setShowOtherTime(v => !v)}>{startKey === "custom" && customClock ? showClock(customClock) : "Other…"}</button>
                       </div>
+                      {!flexMode && startKey === "now" && slotMinutesLeft !== null && (
+                        <p className="text-xs text-muted-foreground">Ends at {showClock(clock(windowEnd || ""))}, {durationLabel(slotMinutesLeft)} from now. <SessionTimingLink setting="custom-start">Why?</SessionTimingLink></p>
+                      )}
                       {showOtherTime && (
                         <div className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-muted/20 p-2.5 text-xs text-muted-foreground">
                           <label>Date

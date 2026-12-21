@@ -1,5 +1,6 @@
 "use client";
 import { buttonVariants } from "@/components/ui/button-variants";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Check, Monitor, Play, RefreshCw } from "lucide-react";
 import { useStationLabels } from "@/app/hooks/useStationLabels";
@@ -7,8 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 export interface SessionConsole { consoleId: number; consoleModelNumber: string; brand: string; }
-export function SessionConsoleDialog({ open, onClose, consoles, selectedIds, requiredCount, system, loading, submitting, error, onSelect, onRetry, onStart }: {
-  open: boolean; onClose: () => void; consoles: SessionConsole[]; selectedIds: number[]; requiredCount: number; system: string; loading: boolean; submitting: boolean; error: string; onSelect: (id: number) => void; onRetry: () => void; onStart: () => void;
+export function SessionConsoleDialog({ open, onClose, consoles, selectedIds, requiredCount, system, loading, submitting, error, onSelect, onRetry, onStart, note }: {
+  open: boolean; onClose: () => void; consoles: SessionConsole[]; selectedIds: number[]; requiredCount: number; system: string; loading: boolean; submitting: boolean; error: string; onSelect: (id: number) => void; onRetry: () => void; onStart: () => void; note?: ReactNode;
 }) {
   const { labelFor } = useStationLabels();
   return <Dialog open={open} onOpenChange={(next) => { if (!next && !submitting) onClose(); }}>
@@ -18,6 +19,7 @@ export function SessionConsoleDialog({ open, onClose, consoles, selectedIds, req
         <DialogDescription className="mt-1 text-sm text-muted-foreground">{requiredCount > 1 ? `Pick ${requiredCount} stations, then Start.` : selectedIds.length ? "Station held for this booking. Start, or tap another." : "Tap a free station to start."}</DialogDescription>
       </div>
       <div className="min-h-0 overflow-y-auto p-4" aria-busy={loading}>
+        {note && <div className="mb-3">{note}</div>}
         {loading ? <SectionSkeleton variant="slots" label="Loading consoles" /> : <>
           <div className="mb-3 flex justify-between text-xs font-medium text-muted-foreground"><span>{consoles.length} available</span><span aria-live="polite">{selectedIds.length} of {requiredCount} selected</span></div>
           {consoles.length ? <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" aria-label="Available consoles">{consoles.map((console) => {

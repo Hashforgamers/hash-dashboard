@@ -71,6 +71,11 @@ const parseTwelveHourTime = (timeInput: string) => {
   };
 };
 
+// One live row. Two gamers on two PCs share a slot id, so that alone would give
+// both rows the first one's clock.
+const liveRowKey = (row: any): string =>
+  `${row?.bookingId || row?.bookId || row?.slotId}-${row?.consoleId || row?.consoleNumber || ""}`;
+
 const calculateElapsedTime = (startTime: string, date: string) => {
   if (!startTime) return 0;
   const dateKey = getIstDateKey(date);
@@ -81,13 +86,16 @@ const calculateElapsedTime = (startTime: string, date: string) => {
   return Math.max(Math.floor((Date.now() - startUtcMs) / 1000), 0);
 };
 
-const calculateExtraTime = (endTime: string, date: string) => {
+const calculateExtraTime = (endTime: string, date: string, startTime = "") => {
   if (!endTime) return 0;
   const dateKey = getIstDateKey(date);
   if (!dateKey) return 0;
   const [year, month, day] = dateKey.split("-").map(Number);
   const parsed = parseTwelveHourTime(endTime);
-  const endUtcMs = Date.UTC(year, month - 1, day, parsed.hours, parsed.minutes, 0) - IST_OFFSET_MS;
+  let endUtcMs = Date.UTC(year, month - 1, day, parsed.hours, parsed.minutes, 0) - IST_OFFSET_MS;
+  // The date is the start's: an 11:40 PM - 1:40 AM session ends the next day.
+  const start = parseTwelveHourTime(startTime);
+  if (startTime && parsed.hours * 60 + parsed.minutes <= start.hours * 60 + start.minutes) endUtcMs += 24 * 60 * 60 * 1000;
   return Math.max(Math.floor((Date.now() - endUtcMs) / 1000), 0);
 };
 
@@ -677,7 +685,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
   const prioritizedSlots = useMemo(() => [...filteredSlots].sort((a,b)=>{
     const priority=(booking:any)=>{
       const id=String(booking.bookingId||booking.booking_id||'');
-      const timer=timers.find((t:any)=>String(t.slotId)===String(booking.slotId));
+      const timer=timers.find((t:any)=>t.key===liveRowKey(booking));
       const overdue=Number(timer?.extraTime||0)>0;
       const due=Number(bookingOutstandingDue[id]||0)+Number(booking.runtime?.billing?.amount_due_paise||0)/100>0;
       return (overdue?2:0)+(due?1:0);
@@ -806,7 +814,6 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
         
         setCurrentSlots(prevSlots => {
             const exists = prevSlots.some(slot => 
-            slot.slotId === newSlot.slotId || 
             (newBookingId && getBookingIdString(slot) === newBookingId) ||
             (
               (slot.consoleId && newSlot.consoleId && Number(slot.consoleId) === Number(newSlot.consoleId)) ||
@@ -883,14 +890,14 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
     setFilteredSlots(filtered);
 
     const initialTimers = filtered.map((slot) => ({
-      slotId: slot.slotId,
+      key: liveRowKey(slot),
       startTime: slot.startTime,
       endTime: slot.endTime,
       date: slot.date,
       runtime: slot.runtime,
       closed: Boolean(slot.awaitingPayment),
       elapsedTime: slot.awaitingPayment ? calculateDuration(slot.startTime || '', slot.endTime || '') : slot.runtime ? Math.max(0,Math.floor((runtimeNow(slot.runtime)-Date.parse(slot.runtime.started_at))/1000)) : calculateElapsedTime(slot.startTime || '', slot.date || ''),
-      extraTime: slot.awaitingPayment ? 0 : slot.runtime ? Math.max(0,Math.floor((runtimeNow(slot.runtime)-Date.parse(slot.runtime.reserved_until))/1000)) : calculateExtraTime(slot.endTime || '', slot.date || ''),
+      extraTime: slot.awaitingPayment ? 0 : slot.runtime ? Math.max(0,Math.floor((runtimeNow(slot.runtime)-Date.parse(slot.runtime.reserved_until))/1000)) : calculateExtraTime(slot.endTime || '', slot.date || '', slot.startTime || ''),
       duration: slot.runtime ? Math.max(1,Math.floor((Date.parse(slot.runtime.reserved_until)-Date.parse(slot.runtime.started_at))/1000)) : calculateDuration(slot.startTime || '', slot.endTime || ''),
     }));
     setTimers(initialTimers);
@@ -983,7 +990,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
         prevTimers.map((timer) => timer.closed ? timer : ({
           ...timer,
           elapsedTime: timer.runtime ? Math.max(0,Math.floor((runtimeNow(timer.runtime)-Date.parse(timer.runtime.started_at))/1000)) : calculateElapsedTime(timer.startTime || '', timer.date || ''),
-          extraTime: timer.runtime ? Math.max(0,Math.floor((runtimeNow(timer.runtime)-Date.parse(timer.runtime.reserved_until))/1000)) : calculateExtraTime(timer.endTime || '', timer.date || ''),
+          extraTime: timer.runtime ? Math.max(0,Math.floor((runtimeNow(timer.runtime)-Date.parse(timer.runtime.reserved_until))/1000)) : calculateExtraTime(timer.endTime || '', timer.date || '', timer.startTime || ''),
         }))
       );
     }, 1000);
@@ -991,13 +998,13 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
   }, []);
 
   // Handle release slot with unique identifier
-  const handleRelease = async (consoleType: string, gameId: string, consoleId: string, vendorId: any, setRefreshSlots: any, slotId: string, uniqueKey: string) => {
+  const handleRelease = async (consoleType: string, gameId: string, consoleId: string, vendorId: any, setRefreshSlots: any, rowKey: string, uniqueKey: string) => {
     setReleasingSlots((prev) => ({ ...prev, [uniqueKey]: true }));
     try {
       const releaseResult = await releaseSlot(consoleType, gameId, consoleId, vendorId, setRefreshSlots);
       if (releaseResult.ok) {
         if (!releaseResult.partial_release) {
-          setCurrentSlots(prev => prev.filter(slot => slot.slotId !== slotId))
+          setCurrentSlots(prev => prev.filter(slot => liveRowKey(slot) !== rowKey))
         }
       } else {
         setError("Failed to release slot. Please try again.");
@@ -1172,7 +1179,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
               {Array.isArray(filteredSlots) && filteredSlots.length > 0 ? (
                 <div className="space-y-2">
                   {prioritizedSlots.map((booking) => {
-                    const timer = timers.find((t) => t.slotId === booking.slotId) || {
+                    const timer = timers.find((t) => t.key === liveRowKey(booking)) || {
                       elapsedTime: 0,
                       extraTime: 0,
                       duration: 3600,
@@ -1299,7 +1306,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
                                 String(booking.consoleId || booking.consoleNumber || ''),
                                 vendorId,
                                 setRefreshSlots,
-                                booking.slotId,
+                                liveRowKey(booking),
                                 uniqueKey
                               )}
                               disabled={isReleasing || !vendorId}
@@ -1348,7 +1355,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
                   {Array.isArray(filteredSlots) && filteredSlots.length > 0 ? (
                     <AnimatePresence mode="popLayout">
                       {prioritizedSlots.map((booking, index) => {
-                        const timer = timers.find((t) => t.slotId === booking.slotId) || {
+                        const timer = timers.find((t) => t.key === liveRowKey(booking)) || {
                           elapsedTime: 0,
                           extraTime: 0,
                           duration: 3600,
@@ -1777,7 +1784,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
                                     String(booking.consoleId || booking.consoleNumber || ''), 
                                     vendorId, 
                                     setRefreshSlots, 
-                                    booking.slotId, 
+                                    liveRowKey(booking), 
                                     uniqueKey
                                   )}
                                   disabled={isReleasing || !vendorId}

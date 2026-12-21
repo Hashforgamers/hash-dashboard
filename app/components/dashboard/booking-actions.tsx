@@ -14,6 +14,7 @@ import { BOOKING_URL, DASHBOARD_URL } from "@/src/config/env"
 import { useApiClient } from "@/app/hooks/useApiClient"
 import { type SessionConsole } from "../session-console-dialog"
 import { CheckInMapDialog } from "./check-in-dialog"
+import { LateCheckInNote } from "../session-timing-link"
 import { useStationLabels } from "@/app/hooks/useStationLabels"
 import { MOVE_SERVER_OUTDATED, heldConsoleIds, moveErrorText, moveUrl, needsMove } from "@/lib/station-move"
 import { visitBookingIds } from "@/lib/booking-visits"
@@ -154,6 +155,7 @@ export function useCheckIn(vendorId: number | null, onStarted: () => void) {
       loading={loading}
       submitting={submitting}
       error={error}
+      note={state ? <LateCheckInNote vendorId={vendorId} booking={state.booking} /> : undefined}
       onClose={() => { setState(null); request.current += 1 }}
       onSelect={id => {
         if (submitting || loading || !state) return

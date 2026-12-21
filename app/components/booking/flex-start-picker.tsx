@@ -186,24 +186,31 @@ type QuoteInput = {
   enabled: boolean
   // Additive: price/check an extension of this booking on the same station.
   extendsBookingId?: number | null
+  // The start is "Now": the clock moves on every minute while the form is open.
+  startNow?: boolean
 }
 
 /**
  * Server quote for a custom-start window (price, held slots, free stations), for the
  * click-only desk form. Same window, players and rate card always give the same price.
  */
-export function useFlexQuote({ vendor, gameId, date, clock, minutes, players, squad, deskProfile, deskRevision, pricingGame, enabled, extendsBookingId }: QuoteInput) {
+export function useFlexQuote({ vendor, gameId, date, clock, minutes, players, squad, deskProfile, deskRevision, pricingGame, enabled, extendsBookingId, startNow }: QuoteInput) {
   const [quote, setQuote] = useState<FlexQuote | null>(null)
   const [problem, setProblem] = useState<FlexQuoteError | null>(null)
   const [loading, setLoading] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const day = date || istDate()
+  // What was last quoted, apart from the time: when only "Now" moved on, the
+  // current quote stays usable while the new one loads.
+  const quotedFor = useRef("")
 
   useEffect(() => {
-    if (!enabled || !vendor || !gameId || !clock || !(minutes > 0)) { setQuote(null); setProblem(null); setLoading(false); return }
+    if (!enabled || !vendor || !gameId || !clock || !(minutes > 0)) { quotedFor.current = ""; setQuote(null); setProblem(null); setLoading(false); return }
     const abort = new AbortController()
     let timedOut = false
-    setLoading(true)
+    const request = JSON.stringify([vendor, gameId, minutes, players, squad, deskProfile, deskRevision, pricingGame, attempt])
+    const quiet = !!startNow && quotedFor.current === request
+    if (!quiet) { quotedFor.current = ""; setLoading(true) }
     const body = JSON.stringify({
       gameId, startAt: istStartAt(day, clock), durationMinutes: minutes, players,
       squadDetails: { enabled: squad, playerCount: players },
@@ -230,18 +237,19 @@ export function useFlexQuote({ vendor, gameId, date, clock, minutes, players, sq
       send(1)
         .then(({ ok, data }) => {
           if (abort.signal.aborted) return
-          if (ok && data?.success) { setQuote(data as FlexQuote); setProblem(null) }
-          else { setQuote(null); setProblem({ success: false, code: data?.code || "error", message: data?.message || data?.error || "Could not check this time.", ...data }) }
+          if (ok && data?.success) { quotedFor.current = startNow ? request : ""; setQuote(data as FlexQuote); setProblem(null) }
+          else if (quiet && !data?.code) return // The service hiccuped; the next minute asks again.
+          else { quotedFor.current = ""; setQuote(null); setProblem({ success: false, code: data?.code || "error", message: data?.message || data?.error || "Could not check this time.", ...data }) }
         })
         .catch(() => {
-          if (abort.signal.aborted) return
+          if (abort.signal.aborted || quiet) return
           setQuote(null)
           setProblem({ success: false, code: "network", message: timedOut ? "The booking service took too long to answer." : "Could not reach the booking service." })
         })
         .finally(() => { if (!abort.signal.aborted) setLoading(false) })
     }, 150)
     return () => { clearTimeout(timer); abort.abort() }
-  }, [enabled, vendor, gameId, day, clock, minutes, players, squad, deskProfile, deskRevision, pricingGame, extendsBookingId, attempt])
+  }, [enabled, vendor, gameId, day, clock, minutes, players, squad, deskProfile, deskRevision, pricingGame, extendsBookingId, startNow, attempt])
 
   const retry = useCallback(() => setAttempt(n => n + 1), [])
   return { quote, problem, loading, retry }
