@@ -127,3 +127,20 @@ test('an offline PC heard on the LAN says so',()=>{
  assert.equal(m.pcStatus(pc({online:false})).label,'Offline')
  assert.deepEqual(m.resolveTab('settings','power'),{tab:'settings',section:'power'})
 })
+
+test('update all PCs: kiosk version rule and who gets the installer',()=>{
+ assert.equal(m.kioskVersionNewer('1.2.31','1.2.30+39'),true)
+ assert.equal(m.kioskVersionNewer('1.2.30+39','1.2.30+39'),false)
+ assert.equal(m.kioskVersionNewer('1.2.30','1.2.30+39'),false)
+ const sup=['update_kiosk_app']
+ const plan=m.kioskUpdatePlan([
+  pc({console_id:1,app_version:'1.2.30+39',supports:sup}),
+  pc({console_id:2,app_version:'1.2.31+40',supports:sup}),
+  pc({console_id:3,app_version:'1.2.30+39',supports:sup,online:false}),
+  pc({console_id:4,app_version:'1.2.20+30',supports:[]}),
+  pc({console_id:5,app_version:'1.2.30+39',supports:sup,open_commands:[{action:'update_kiosk_app',status:'sent'}]}),
+  pc({console_id:6,linked:false}),
+ ],'1.2.31')
+ const ids=k=>plan[k].map(p=>p.console_id)
+ assert.deepEqual([ids('send'),ids('current'),ids('offline'),ids('unsupported'),ids('updating')],[[1],[2],[3],[4],[5]])
+})
