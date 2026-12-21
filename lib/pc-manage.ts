@@ -92,6 +92,9 @@ export type GamesResponse = { items: Game[]; pcs_total: number; pcs_reporting: n
 export type CreateResult = { batch_id: string; action: string; commands: Command[]; skipped: { console_id: number; console_name: string; reason: string; busy?: boolean }[] }
 
 export const HUB_TABS = ["pcs", "games", "screens", "activity", "settings"] as const
+/** The PCs tab shows the same PCs as cards or as a live screen wall (?view=, old ?tab=screens opens the wall). */
+export const PC_VIEWS = ["cards", "screens"] as const
+export type PcView = (typeof PC_VIEWS)[number]
 export type HubTab = (typeof HUB_TABS)[number]
 /** Kiosk settings sections (the old Settings > PC Kiosk tabs). "games" is this hub's Games tab. */
 export const SETTINGS_SECTIONS = ["session", "screensaver", "launchers", "power", "troubleshoot", "health"] as const
@@ -259,6 +262,14 @@ export function windowsName(name: string): string {
 }
 
 /** Screen wall: who to watch now. Only online, linked PCs whose kiosk can stream. */
+/** PC list order: online PCs first, then off ones, then PCs without the kiosk app; by name inside each
+ * group with numbers read as numbers (PC2 before PC10), so the list matches the room and doesn't jump around. */
+export function sortPcs(items: Pc[]): Pc[] {
+  const rank = (pc: Pc) => (!pc.linked ? 2 : pc.online ? 0 : 1)
+  return [...items].sort((a, b) => rank(a) - rank(b)
+    || a.console_name.localeCompare(b.console_name, undefined, { numeric: true, sensitivity: "base" }))
+}
+
 export const watchablePcs = (items: Pc[]) => items.filter(p => p.online && p.linked && p.supports.includes("screen_watch"))
 
 
