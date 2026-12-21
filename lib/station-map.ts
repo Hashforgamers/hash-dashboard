@@ -358,6 +358,7 @@ export function availabilitySummary(stations: Pick<Station, "state" | "type" | "
 export function layoutStations(
   stations: Pick<Station, "id" | "type" | "typeName" | "number" | "mapX" | "mapY">[],
   columns: number,
+  reserved: Zone[] = [],
 ): { cells: Map<number, Cell>; autoZones: Zone[]; rows: number; cols: number } {
   const cols = Math.max(4, Math.floor(columns))
   const cells = new Map<number, Cell>()
@@ -372,6 +373,46 @@ export function layoutStations(
     cells.set(s.id, { x: s.mapX, y: s.mapY })
     maxY = Math.max(maxY, s.mapY)
     maxX = Math.max(maxX, s.mapX)
+  }
+  // A station added after the floor was arranged joins its type's arranged block
+  // (a gap inside it, else a new row just under it, else a column beside it)
+  // instead of opening a second block for the same type.
+  const typeOf = new Map(stations.map(s => [s.id, s.type]))
+  const labelRows = new Set<string>()
+  for (const z of reserved) for (let i = 0; i < Math.max(1, z.w); i++) labelRows.add(`${z.x + i}:${z.y}`)
+  const blocked = (x: number, y: number) => taken.has(`${x}:${y}`) || labelRows.has(`${x}:${y}`)
+  const intoBlock = (type: string): Cell | null => {
+    const own = Array.from(cells).filter(([id]) => typeOf.get(id) === type).map(([, c]) => c)
+    if (!own.length) return null
+    const x0 = Math.min(...own.map(c => c.x)), x1 = Math.max(...own.map(c => c.x))
+    const y0 = Math.min(...own.map(c => c.y)), y1 = Math.max(...own.map(c => c.y))
+    // Gaps inside the block, only on rows that hold this type alone.
+    for (let y = y0; y <= y1; y++) {
+      let mixed = false
+      for (const [id, c] of cells) if (c.y === y && c.x >= x0 && c.x <= x1 && typeOf.get(id) !== type) mixed = true
+      if (mixed) continue
+      for (let x = x0; x <= x1; x++) if (!blocked(x, y)) return { x, y }
+    }
+    // A one-row block (e.g. a single arranged station) grows along its row first.
+    if (y0 === y1) for (let x = x1 + 1; x < x0 + cols; x++) { if (blocked(x, y0)) break; return { x, y: y0 } }
+    // A new row under the block when that whole row is empty.
+    let rowFree = true
+    for (let x = x0; x <= x1; x++) if (blocked(x, y1 + 1)) rowFree = false
+    if (rowFree) return { x: x0, y: y1 + 1 }
+    // A column beside the block when it is empty for the block's height.
+    let colFree = x1 + 1 < GRID_MAX
+    for (let y = y0; y <= y1; y++) if (blocked(x1 + 1, y)) colFree = false
+    return colFree ? { x: x1 + 1, y: y0 } : null
+  }
+  const loose = stations.filter(s => !cells.has(s.id))
+    .sort((a, b) => (a.number ?? 1e9) - (b.number ?? 1e9) || a.id - b.id)
+  for (const s of loose) {
+    const cell = intoBlock(s.type)
+    if (!cell) continue
+    cells.set(s.id, cell)
+    taken.add(`${cell.x}:${cell.y}`)
+    maxY = Math.max(maxY, cell.y)
+    maxX = Math.max(maxX, cell.x)
   }
   const pending = stations.filter(s => !cells.has(s.id))
   const groups = new Map<string, typeof pending>()

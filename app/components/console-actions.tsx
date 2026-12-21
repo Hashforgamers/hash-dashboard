@@ -92,8 +92,10 @@ export function useConsoleActions({ vendorId, onChanged, onDeleted }: {
         onDeleted?.(id);
         toast.success("Console deleted");
       }
-    } catch {
-      toast.error("Couldn't delete the console. Please try again.");
+    } catch (error: any) {
+      // The server says why (e.g. a session is still running on the station); nothing was changed.
+      const reason = error?.response?.data?.error;
+      toast.error(typeof reason === "string" && error?.response?.status === 409 ? reason : "Couldn't delete the console. Please try again.");
     } finally {
       setDeletingId(null);
     }

@@ -117,7 +117,7 @@ export function FloorCanvas<T extends FloorEntry>({
   legend?: React.ReactNode
   minHeight?: number
 }) {
-  const layout = useMemo(() => layoutStations(entries, MAP_COLUMNS), [entries])
+  const layout = useMemo(() => layoutStations(entries, MAP_COLUMNS, savedZones), [entries, savedZones])
   const zones = useMemo(() => {
     const savedCells = entries.filter(e => e.mapX !== null && e.mapY !== null).map(e => layout.cells.get(e.id)!).filter(Boolean)
     return mergeZones(zonesForCells(savedZones, savedCells), layout.autoZones)

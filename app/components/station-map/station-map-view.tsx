@@ -235,7 +235,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   }
   const occupied = stations.filter(s => isLiveState(s.state)).length
 
-  const layout = useMemo(() => layoutStations(stations, DEFAULT_COLUMNS), [stations])
+  const layout = useMemo(() => layoutStations(stations, DEFAULT_COLUMNS, mapLayout.zones), [stations, mapLayout.zones])
   const liveZones = useMemo(() => {
     return mergeZones(mapLayout.zones, layout.autoZones)
   }, [mapLayout.zones, layout.autoZones])
