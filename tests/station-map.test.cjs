@@ -72,9 +72,11 @@ test('saved cells win; the rest auto-flow by console type without collisions',()
   const {cells,autoZones}=m.layoutStations(list,6)
   assert.deepEqual({...cells.get(4)},{x:0,y:0})
   const keys=new Set(Array.from(cells.values()).map(c=>`${c.x}:${c.y}`));assert.equal(keys.size,list.length)
-  assert.deepEqual([...autoZones.map(z=>z.label)],['pc','playstation'].map(t=>list.find(s=>s.type===t).typeName))
+  // PCs join the arranged PC (its row first); only the type with nothing arranged gets a new block.
+  assert.deepEqual([...autoZones.map(z=>z.label)],[list.find(s=>s.type==='playstation').typeName])
+  for (const s of list.filter(s=>s.type==='pc')) assert.equal(cells.get(s.id).y,0)
   // Auto-placed blocks start below the saved part of the floor.
-  for (const s of list.filter(s=>s.id!==4)) assert.ok(cells.get(s.id).y>=2)
+  assert.ok(cells.get(5).y>=2)
 })
 
 test('station map is the Gaming Stations default and hosts the New session form',()=>{
@@ -97,7 +99,7 @@ test('New session is a two-panel dialog: floor map left, details right, pinned a
   assert.match(form,/if \(isOpen\) return\n    setName\(""\); setEmail\(""\); setPhone\(""\)/)
   assert.match(form,/slot-booking-modal-footer sticky bottom-0[\s\S]*\{paymentSelector\}[\s\S]*type="submit" form="slot-booking-form"/)
   const picker=fs.readFileSync(path.join(__dirname,'../app/components/station-map/station-picker.tsx'),'utf8')
-  assert.match(picker,/layoutStations\(entries, MAP_COLUMNS\)/)
+  assert.match(picker,/layoutStations\(entries, MAP_COLUMNS, savedZones\)/)
   assert.match(picker,/\/api\/vendor\/\$\{vendorId\}\/station-map/)
 })
 
@@ -249,4 +251,25 @@ test('a session started on the PC (kid / wallet) can be ended from the floor',()
   assert.equal(s.state,'busy');assert.equal(s.player,'Kiosk Test Kid')
   // A booking session on the same shape never gets a kiosk id.
   assert.equal(m.buildStations(consoles,landing,now)[0].qrSessionId,null)
+})
+
+// Live bug 2026-12-21 (EPlayy): a PC re-added after the floor was arranged opened a
+// second "PC" block under the floor instead of joining the 9 arranged PCs.
+test('a station added after arranging joins its type block, not a new block',()=>{
+  const pcs=Array.from({length:9},(_,i)=>({id:i+1,type:'pc',typeName:'PC',number:i+1,mapX:i%5,mapY:1+Math.floor(i/5)}))
+  const ps=[{id:30,type:'ps5',typeName:'PS5',number:1,mapX:0,mapY:4}]
+  const added={id:50,type:'pc',typeName:'PC',number:10,mapX:null,mapY:null}
+  // Gap at (4,2) inside the 5-wide PC block.
+  const l=m.layoutStations([...pcs,...ps,added],10,[{label:'PC',x:0,y:0,w:5},{label:'PS5',x:0,y:3,w:5}])
+  assert.deepEqual({...l.cells.get(50)},{x:4,y:2});assert.equal(l.autoZones.length,0)
+  // A full 5x2 block: the row under it holds the PS5 label, so the PC goes beside the block.
+  const full=[...pcs,{id:10,type:'pc',typeName:'PC',number:10,mapX:4,mapY:2}]
+  const l2=m.layoutStations([...full,...ps,added],10,[{label:'PC',x:0,y:0,w:5},{label:'PS5',x:0,y:3,w:5}])
+  assert.deepEqual({...l2.cells.get(50)},{x:5,y:1});assert.equal(l2.autoZones.length,0)
+  // With nothing under the block, it starts a new row of the block.
+  const l3=m.layoutStations([...full,added],10,[{label:'PC',x:0,y:0,w:5}])
+  assert.deepEqual({...l3.cells.get(50)},{x:0,y:3})
+  // A type with no arranged stations still gets its own block.
+  const l4=m.layoutStations([...full,{id:60,type:'vr',typeName:'VR',number:1,mapX:null,mapY:null}],10)
+  assert.equal(l4.autoZones.length,1);assert.equal(l4.autoZones[0].label,'VR')
 })
