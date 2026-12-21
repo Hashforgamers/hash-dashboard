@@ -527,7 +527,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
                     linked={!!consoleById.get(s.id)?.kioskLinked}
                     caption={arranging ? s.typeName : tileCaption(s)}
                     footnote={arranging ? null : tileFootnote(s)}
-                    title={`${s.code} · ${s.fullName} · ${STATION_STATE_LABEL[s.state]}`}
+                    title={`${s.code}${s.fullName !== s.code ? ` · ${s.fullName}` : ""} · ${STATION_STATE_LABEL[s.state]}`}
                     selected={!arranging && openId === s.id}
                     dragging={dragging?.kind === "station" && dragging.id === s.id}
                     draggable={arranging}
@@ -673,7 +673,7 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
               </span>
             )}
           </div>
-          <p className="mt-1 truncate text-xs text-muted-foreground" title={s.fullName}>{s.typeName} · {s.fullName}</p>
+          <p className="mt-1 truncate text-xs text-muted-foreground" title={s.fullName}>{s.typeName}{s.fullName !== s.code ? ` · ${s.fullName}` : ""}</p>
         </div>
         <button type="button" aria-label="Close" onClick={onClose} className="-mr-1 grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"><X className="h-4 w-4" /></button>
       </div>
@@ -791,7 +791,7 @@ function ConsoleManageSection({ console: c, code, actions, tv, tvAvailable, onTv
         </summary>
         <ConsoleSpecs console={c} className="border-t border-border px-2.5 py-2.5" />
       </details>
-      <ConsoleActionRow console={c} label={`${code} · ${c.name}`} actions={actions} onEdit={onEdit}
+      <ConsoleActionRow console={c} label={code} actions={actions} onEdit={onEdit}
         tvAvailable={tvAvailable} onTvChanged={onTvChanged} onBeforeAction={onBeforeAction}
         className="flex items-center gap-2 [&>button:not(:last-child)]:flex-1" />
     </div>

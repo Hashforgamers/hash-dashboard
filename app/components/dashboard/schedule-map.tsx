@@ -191,7 +191,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
             <p className="flex items-center gap-2 t-section-title text-foreground">{st.code}
               <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2 py-0.5 t-caption font-medium text-muted-foreground"><StateDot state={TILE_STATE[w.state]} className="h-1.5 w-1.5" />{live ? "In session" : "Upcoming"}</span>
             </p>
-            <p className="mt-0.5 truncate text-xs text-muted-foreground">{st.typeName} · {st.fullName}</p>
+            <p className="mt-0.5 truncate text-xs text-muted-foreground">{st.typeName}{st.fullName !== st.code ? ` · ${st.fullName}` : ""}</p>
           </div>
           <button type="button" aria-label="Close" className="text-muted-foreground hover:text-foreground" onClick={onClose}><X className="h-4 w-4" /></button>
         </div>
@@ -389,7 +389,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
               : w.state === "busy" && w.booking ? `${w.booking.name}` : null
             const tile = (
               <StationTile code={s.code} icon={s.icon} consoleType={s.type} state={TILE_STATE[w.state]} progress={w.state === "busy" ? s.progress : 0}
-                caption={caption} title={`${s.code} · ${s.fullName} · ${STATE_LABEL[w.state]}${note ? ` · ${note}` : ""}`}
+                caption={caption} title={`${s.code}${s.fullName !== s.code ? ` · ${s.fullName}` : ""} · ${STATE_LABEL[w.state]}${note ? ` · ${note}` : ""}`}
                 selected={chosen} disabled={w.state === "offline" || w.state === "past"}
                 footnote={note ? { text: note } : null}
                 onClick={() => pickTile(s.id, w.state)} className={cn(chosen && SELECTED_TILE)} />

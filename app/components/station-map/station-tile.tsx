@@ -92,7 +92,7 @@ export const StationTile = forwardRef<HTMLButtonElement, TileProps>(function Sta
       {...rest}
     >
       <span className="flex items-start justify-between gap-1">
-        <span className={cn("font-semibold leading-none tracking-tight text-foreground tabular-nums", small ? "t-meta" : "text-base")}>{code}</span>
+        <span className={cn("min-w-0 font-semibold tracking-tight text-foreground tabular-nums", small ? "truncate t-meta leading-none" : code.length > 6 ? "line-clamp-2 break-words text-xs leading-tight" : "text-base leading-none")}>{code}</span>
         <span className="flex shrink-0 items-center gap-1">
           {linked && (
             <span title="Kiosk linked" className="grid place-items-center rounded-full bg-emerald-500/15 p-0.5 text-emerald-400">

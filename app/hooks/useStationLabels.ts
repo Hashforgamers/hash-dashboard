@@ -4,9 +4,9 @@ import { useDashboardData } from "@/app/context/DashboardDataContext"
 import { stationCodes } from "@/lib/station-map"
 
 /**
- * Standard station labels ("PC 01") for any screen. labelFor(consoleId, fallback)
+ * Station labels (the name the cafe gave each one) for any screen. labelFor(consoleId, fallback)
  * returns the label, or the fallback while consoles load / for unknown ids.
- * machineName(consoleId) is the linked machine name for secondary text.
+ * machineName(consoleId) is the saved name, for tooltips.
  */
 export function useStationLabels() {
   const { consoles } = useDashboardData()

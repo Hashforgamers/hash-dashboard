@@ -34,7 +34,7 @@ export type StationBooking = {
 export type Station = {
   id: number
   number: number | null
-  code: string // short label on the tile, unique within the cafe
+  code: string // the label on the tile: the station's name, unique within the cafe
   fullName: string // model / station name for tooltips
   type: string // console slug
   typeName: string
@@ -152,31 +152,65 @@ export function stationPrefix(slug: string, name = ""): string {
   return typePrefix(String(slug || ""), String(name || ""))
 }
 
+type LabelledConsole = { id: number; number?: unknown; type?: string; name?: unknown; console_display_name?: string }
+
+/** The name the cafe gave a station, or "" when it is blank or the "PC-4821" filler Add Console makes up. */
+export function givenStationName(c: Pick<LabelledConsole, "name" | "type">): string {
+  const name = String(c?.name ?? "").trim().replace(/\s+/g, " ")
+  const filler = /^(.+)-\d{4}$/.exec(name)
+  const plain = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "")
+  return filler && plain(filler[1]) === plain(c?.type) ? "" : name
+}
+
+/** Room order however the names are typed: PC1, PC 2, PC-06, PC 10. */
+export const compareStationLabels = (a: string, b: string): number => {
+  const plain = (label: string) => label.replace(/[\s_.#-]+/g, "")
+  return plain(a).localeCompare(plain(b), "en", { numeric: true, sensitivity: "base" })
+}
+
 /**
- * The one station label used everywhere: "<Type> <NN>" numbered per type from
- * 01 (PC 01, PC 02 … PS 01, VR 01). Order is stable and the same for every
- * staff member: a station's own number when it is set and unique within its
- * type, then the rest by console id (creation order). The machine name
- * ("HASHPC01") and the internal id are secondary text only.
+ * The one station label used everywhere: the name the cafe gave the station
+ * (Edit Console / Rename), the same name its kiosk shows.
+ * A station without a name, or sharing one with another station, gets
+ * "<Type> <NN>" instead (PC 01, PS 01 ...): numbered per type by its own number
+ * when that is unique within the type, then by console id, skipping any label
+ * another station is already named. The order is the same for every staff member.
  */
-export function stationCodes(consoles: { id: number; number?: unknown; type?: string; console_display_name?: string }[]): Map<number, string> {
+export function stationCodes(consoles: LabelledConsole[]): Map<number, string> {
+  const result = new Map<number, string>()
+  const keyOf = (label: string) => label.toLowerCase()
+  const uses = new Map<string, number>()
+  const valid = consoles.filter(c => Number.isFinite(Number(c.id)) && Number(c.id) > 0)
+  for (const c of valid) {
+    const name = givenStationName(c)
+    if (name) uses.set(keyOf(name), (uses.get(keyOf(name)) || 0) + 1)
+  }
   const groups = new Map<string, { id: number; number: number | null }[]>()
-  for (const c of consoles) {
+  for (const c of valid) {
     const id = Number(c.id)
-    if (!Number.isFinite(id) || id <= 0) continue
+    const name = givenStationName(c)
+    if (name && uses.get(keyOf(name)) === 1) result.set(id, name)
     const prefix = typePrefix(String(c.type || ""), String(c.console_display_name || ""))
     const n = Number(c.number)
     const list = groups.get(prefix) || []
     list.push({ id, number: Number.isInteger(n) && n > 0 ? n : null })
     groups.set(prefix, list)
   }
-  const result = new Map<number, string>()
   groups.forEach((list, prefix) => {
     const counts = new Map<number, number>()
     list.forEach(item => { if (item.number !== null) counts.set(item.number, (counts.get(item.number) || 0) + 1) })
     const key = (item: { id: number; number: number | null }) => item.number !== null && counts.get(item.number) === 1 ? item.number : Infinity
     list.sort((a, b) => key(a) - key(b) || a.id - b.id)
-    list.forEach((item, index) => result.set(item.id, `${prefix} ${String(index + 1).padStart(2, "0")}`))
+    const numbered = (n: number) => `${prefix} ${String(n).padStart(2, "0")}`
+    const used = new Set(Array.from(result.values(), keyOf))
+    let spare = list.length
+    list.forEach((item, index) => {
+      if (result.has(item.id)) return
+      let label = numbered(index + 1)
+      while (used.has(keyOf(label))) label = numbered(++spare)
+      used.add(keyOf(label))
+      result.set(item.id, label)
+    })
   })
   return result
 }
@@ -356,11 +390,14 @@ export function availabilitySummary(stations: Pick<Station, "state" | "type" | "
  * label suggestion when nothing was saved yet).
  */
 export function layoutStations(
-  stations: Pick<Station, "id" | "type" | "typeName" | "number" | "mapX" | "mapY">[],
+  stations: (Pick<Station, "id" | "type" | "typeName" | "number" | "mapX" | "mapY"> & { code?: string })[],
   columns: number,
   reserved: Zone[] = [],
 ): { cells: Map<number, Cell>; autoZones: Zone[]; rows: number; cols: number } {
   const cols = Math.max(4, Math.floor(columns))
+  // Auto-placed stations follow their labels: PC 1, PC 2 ... PC 10.
+  const byLabel = (a: (typeof stations)[number], b: (typeof stations)[number]) =>
+    compareStationLabels(a.code || "", b.code || "") || (a.number ?? 1e9) - (b.number ?? 1e9) || a.id - b.id
   const cells = new Map<number, Cell>()
   const taken = new Set<string>()
   let maxY = -1
@@ -405,7 +442,7 @@ export function layoutStations(
     return colFree ? { x: x1 + 1, y: y0 } : null
   }
   const loose = stations.filter(s => !cells.has(s.id))
-    .sort((a, b) => (a.number ?? 1e9) - (b.number ?? 1e9) || a.id - b.id)
+    .sort(byLabel)
   for (const s of loose) {
     const cell = intoBlock(s.type)
     if (!cell) continue
@@ -426,7 +463,7 @@ export function layoutStations(
   // First auto block starts at row 0 (its label row); below saved cells leave one empty row.
   let row = savedAny ? maxY + 2 : 0
   for (const [, list] of groups) {
-    list.sort((a, b) => (a.number ?? 1e9) - (b.number ?? 1e9) || a.id - b.id)
+    list.sort(byLabel)
     // Leave a row for the zone label above each block.
     autoZones.push({ label: list[0].typeName, x: 0, y: row, w: Math.min(cols, 6) })
     row += 1

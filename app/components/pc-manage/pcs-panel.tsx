@@ -18,6 +18,7 @@ import {
 } from "@/lib/pc-manage"
 import type { StartOptions } from "@/lib/pc-remote-control"
 import { RemoteConnectDialog, RemoteDesktopView, type RemoteRequest } from "./remote-desktop"
+import { useConsoleActions } from "../console-actions"
 import { ActionDialog } from "./action-dialog"
 import { Empty, StatusChip, Tone, sendAction } from "./shared"
 import { ScreenWall } from "./screens-panel"
@@ -70,6 +71,8 @@ export function PcsPanel({ vendorId, view, onView, focusId, onFocus }: {
   const [detail, setDetail] = useState<number | null>(null)
   const [connect, setConnect] = useState<RemoteRequest | null>(null)
   const [remote, setRemote] = useState<{ pc: Pc; opts: StartOptions } | null>(null)
+  const { can } = useAccess()
+  const { requestDelete, deletingId, dialogs: deleteDialogs } = useConsoleActions({ vendorId, onChanged: load, onDeleted: () => { void load() } })
   const openRemote = (pc: Pc, mode: RemoteMode = "control") => setConnect({ pc, mode })
 
   const items = useMemo(() => sortPcs(data?.items || []), [data])
@@ -98,6 +101,16 @@ export function PcsPanel({ vendorId, view, onView, focusId, onFocus }: {
 
   return (
     <div className="space-y-4">
+      {can("gaming.manage") && (data.leftovers || []).map(pc => (
+        <div key={pc.console_id} className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-500/[0.07] px-4 py-2.5 text-sm">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
+          <span className="min-w-0 flex-1"><span className="font-semibold">{pc.console_name}</span> was deleted earlier, but the delete didn&apos;t finish{pc.linked ? " and it still uses a kiosk licence" : ""}.</span>
+          <Button size="sm" variant="outline" disabled={deletingId === pc.console_id} onClick={() => requestDelete({ id: pc.console_id, name: pc.console_name })}>
+            {deletingId === pc.console_id ? "Removing…" : "Finish removing"}
+          </Button>
+        </div>
+      ))}
+      {deleteDialogs}
       <div role="tablist" aria-label="Filter PCs" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         {tiles.map(t => {
           const active = filter === t.id

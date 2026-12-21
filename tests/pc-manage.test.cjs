@@ -144,3 +144,6 @@ test('update all PCs: kiosk version rule and who gets the installer',()=>{
  const ids=k=>plan[k].map(p=>p.console_id)
  assert.deepEqual([ids('send'),ids('current'),ids('offline'),ids('unsupported'),ids('updating')],[[1],[2],[3],[4],[5]])
 })
+test('PC list reads PC1, PC2, PC 10 however the names are spaced',()=>{
+ assert.deepEqual(m.sortPcs([pc({console_name:'PC 10'}),pc({console_name:'PC2'}),pc({console_name:'PC1'})]).map(p=>p.console_name),['PC1','PC2','PC 10'])
+})

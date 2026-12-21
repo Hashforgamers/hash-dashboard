@@ -77,7 +77,9 @@ export type Download = {
   state: "waiting" | "downloading" | "done" | "failed"; status: CommandStatus; progress: number | null; message: string | null
   when: string | null; created_at: string | null; started_at: string | null; finished_at: string | null
 }
-export type FleetResponse = { items: Pc[]; catalog: ActionCatalog; server_time: string; online_seconds: number }
+/** A PC whose delete stopped halfway: hidden everywhere, but `linked` ones still hold a kiosk licence. */
+export type LeftoverPc = { console_id: number; console_name: string; linked: boolean }
+export type FleetResponse = { items: Pc[]; leftovers?: LeftoverPc[]; catalog: ActionCatalog; server_time: string; online_seconds: number }
 
 export type GamePc = {
   console_id: number; console_name: string; version: string | null; update_state: string; size_bytes: number | null
@@ -264,10 +266,11 @@ export function windowsName(name: string): string {
 /** Screen wall: who to watch now. Only online, linked PCs whose kiosk can stream. */
 /** PC list order: online PCs first, then off ones, then PCs without the kiosk app; by name inside each
  * group with numbers read as numbers (PC2 before PC10), so the list matches the room and doesn't jump around. */
+const plainName = (name: string) => name.replace(/[\s_.#-]+/g, "") // "PC 10" and "PC1" sort as one series
 export function sortPcs(items: Pc[]): Pc[] {
   const rank = (pc: Pc) => (!pc.linked ? 2 : pc.online ? 0 : 1)
   return [...items].sort((a, b) => rank(a) - rank(b)
-    || a.console_name.localeCompare(b.console_name, undefined, { numeric: true, sensitivity: "base" }))
+    || plainName(a.console_name).localeCompare(plainName(b.console_name), undefined, { numeric: true, sensitivity: "base" }))
 }
 
 export const watchablePcs = (items: Pc[]) => items.filter(p => p.online && p.linked && p.supports.includes("screen_watch"))

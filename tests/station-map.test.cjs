@@ -18,8 +18,30 @@ test('IST parsing handles 12-hour clocks, Flask dates and windows past midnight'
   assert.equal(m.istClockOf(ist('2026-11-27','09:05')),'09:05')
 })
 
-test('one standard label: per-type 01.. numbering, stable, never the console id',()=>{
-  // Three PCs all named HASHPC01 with the same number 1, one numbered 2, one without a number.
+test('a renamed station shows its own name everywhere, ordered by name',()=>{
+  // EPlayy: the PC created first was renamed "PC 10", the last one "PC 1".
+  const pcs=Array.from({length:10},(_,i)=>({id:i+1,number:i+1,type:'pc',name:`PC ${10-i}`,occupancyState:'free',gameId:7}))
+  const list=m.buildStations(pcs,{},now)
+  for(const s of list)assert.equal(s.code,s.fullName)
+  const {cells}=m.layoutStations(list,5)
+  assert.deepEqual([...list].sort((a,b)=>cells.get(a.id).y-cells.get(b.id).y||cells.get(a.id).x-cells.get(b.id).x).map(s=>s.code),
+    ['PC 1','PC 2','PC 3','PC 4','PC 5','PC 6','PC 7','PC 8','PC 9','PC 10'])
+})
+
+test('names typed with and without a space sort as one series',()=>{
+  assert.deepEqual(['PC 10','PC06','PC1','PC-2','pc 5'].sort(m.compareStationLabels),['PC1','PC-2','pc 5','PC06','PC 10'])
+})
+
+test('unnamed, filler and shared names fall back to a number no other station uses',()=>{
+  const codes=m.stationCodes([{id:1,number:1,type:'pc',name:'PC 02'},{id:2,number:2,type:'pc',name:''},{id:3,number:3,type:'pc',name:'PC-4821'},
+    {id:4,number:4,type:'pc',name:'VIP'},{id:5,number:5,type:'pc',name:'vip'}])
+  assert.equal(codes.get(1),'PC 02');assert.equal(codes.get(2),'PC 06');assert.equal(codes.get(3),'PC 03')
+  assert.equal(codes.get(4),'PC 04');assert.equal(codes.get(5),'PC 05')
+  assert.equal(new Set(codes.values()).size,5)
+})
+
+test('unnamed stations: per-type 01.. numbering, stable, never the console id',()=>{
+  // Three PCs with the same number 1, one numbered 2, one without a number.
   const pcs=[{id:31,number:1,type:'pc'},{id:12,number:1,type:'pc'},{id:20,number:2,type:'pc'},{id:5,number:1,type:'pc'},{id:40,type:'pc'}]
   const codes=m.stationCodes([...pcs,{id:3,number:2,type:'playstation'},{id:4,number:1,type:'ps5'},{id:9,type:'vr_headset'},{id:7,type:'racing_rig',console_display_name:'Racing Rig'}])
   // PC 2 is the only unique number, so it comes first; the rest follow by id.

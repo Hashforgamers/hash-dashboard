@@ -95,7 +95,7 @@ export function zonesForCells(zones: Zone[], cells: Iterable<{ x: number; y: num
   return zones.filter(z => z.y >= minY - 1 && z.y <= maxY && z.x <= maxX && z.x + z.w - 1 >= minX)
 }
 
-export type FloorEntry = { id: number; type: string; typeName: string; number: number | null; mapX: number | null; mapY: number | null }
+export type FloorEntry = { id: number; code?: string; type: string; typeName: string; number: number | null; mapX: number | null; mapY: number | null }
 
 /**
  * One console type's block of the cafe floor, at the cells arranged in Gaming
@@ -286,7 +286,7 @@ export function StationFloorPicker({
             state={canPick && pick.available ? "free" : pick.state}
             progress={live?.progress}
             caption={canPick && pick.available ? (chosen ? "Selected" : "Free") : pick.caption}
-            title={`${pick.code} · ${pick.fullName}${canPick && pick.available ? "" : ` · ${pick.reason}`}`}
+            title={`${pick.code}${pick.fullName !== pick.code ? ` · ${pick.fullName}` : ""}${canPick && pick.available ? "" : ` · ${pick.reason}`}`}
             selected={chosen}
             disabled={disabled || !clickable}
             onClick={() => onToggle(pick.id)}

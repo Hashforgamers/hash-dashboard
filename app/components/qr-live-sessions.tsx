@@ -15,9 +15,12 @@ import {cafeCall, rupees, CafeApiError} from '@/lib/cafe-api';
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 type Request = {id:string;parent_id:string;minutes:number;amount:number;expires_at:string;email_delivery?:{sent:boolean;error:string|null}};
-type Session = {id:string;kind:string;state:string;gamer_name:string;console_number:number;
+type Session = {id:string;kind:string;state:string;gamer_name:string;console_number:number;console_name?:string|null;
   started_at:string|null;ends_at:string|null;payment_due:number;amount:number;minutes:number;continuation_request:Request|null};
 type Snapshot = {items:Session[];requests:Request[]};
+
+/** The station's own name, the same one the map and the kiosk show. */
+const pcName=(s:Session)=>s.console_name||`PC ${s.console_number}`;
 
 export default function QrLiveSessions({onCount,onLoadState,layout="cards",search="",showInitialLoading=true}:{onCount?:(count:number)=>void;onLoadState?:(state:'loading'|'ready'|'error')=>void;layout?:"cards"|"rows";search?:string;showInitialLoading?:boolean}) {
   const {selectedCafeId,activeStaff,can}=useAccess();
@@ -60,7 +63,7 @@ export default function QrLiveSessions({onCount,onLoadState,layout="cards",searc
     socket?.on('cafe_session_updated',changed);socket?.on('session.updated',changed);socket?.on('connect',update);
     return()=>{clearInterval(poll);clearInterval(tick);socket?.off('cafe_session_updated',changed);socket?.off('session.updated',changed);socket?.off('connect',update);};
   },[refresh,socket,isConnected,context,selectedCafeId]);
-  useEffect(()=>{onCount?.(data.items.filter(s=>s.kind!=='existing_booking'&&`${s.gamer_name} PC ${s.console_number}`.toLowerCase().includes(search.trim().toLowerCase())).length);},[data,onCount,search]);
+  useEffect(()=>{onCount?.(data.items.filter(s=>s.kind!=='existing_booking'&&`${s.gamer_name} ${pcName(s)}`.toLowerCase().includes(search.trim().toLowerCase())).length);},[data,onCount,search]);
   async function action(path:string,body:unknown,confirmation?:string) {
     if(actionLock.current||(confirmation&&!await confirmDialog(confirmation)))return;
     const key=currentContext.current;const token=localStorage.getItem('rbac_access_token_v1')||'';
@@ -70,7 +73,7 @@ export default function QrLiveSessions({onCount,onLoadState,layout="cards",searc
     finally{actionLock.current=false;if(currentContext.current===key)setBusy(false);}
   }
   if(!activeStaff||!selectedCafeId)return null;
-  const sessions=data.items.filter(s=>s.kind!=='existing_booking'&&`${s.gamer_name} PC ${s.console_number}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const sessions=data.items.filter(s=>s.kind!=='existing_booking'&&`${s.gamer_name} ${pcName(s)}`.toLowerCase().includes(search.trim().toLowerCase()));
   if(!sessions.length&&!error&&loadState==='ready')return null;
   const showLoading = showInitialLoading && loadState === 'loading' && !hasSnapshot;
   const notice=<>{showLoading&&<SectionSkeleton variant="list" rows={3} label="Loading live sessions"/>}{error&&<div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3"><div className="min-w-0 flex-1 basis-64"><p className="text-sm font-medium">{error}</p><p className="mt-1 text-xs text-muted-foreground">{hasSnapshot?'Showing the last received sessions. Live status may have changed.':'Session availability is unknown until the connection recovers.'}</p></div><button type="button" className="shrink-0 rounded-md border px-3 py-2 text-xs" onClick={()=>void refresh().catch(()=>{})}>Retry</button></div>}
@@ -89,7 +92,7 @@ export default function QrLiveSessions({onCount,onLoadState,layout="cards",searc
         const scheduleTime = (value:string|null) => value ? showClock(new Date(value)) : 'Starting…';
         const cells=<>
           <td className="px-3 py-3 md:px-4"><div className="flex items-center gap-2"><div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-xs font-semibold text-emerald-300">{(s.gamer_name||'Guest').slice(0,2).toUpperCase()}</div><div><p className="live-session-customer-name text-sm font-semibold text-primary">{s.gamer_name}</p><span className="text-xs text-muted-foreground">Self QR · {s.kind==='owner_credit'?'Owner-approved':'Cafe wallet'}</span></div></div></td>
-          <td className="px-3 py-3 md:px-4"><div className="flex items-center gap-2 text-sm"><Monitor className="h-4 w-4 text-primary"/>PC {s.console_number}</div></td>
+          <td className="px-3 py-3 md:px-4"><div className="flex items-center gap-2 text-sm"><Monitor className="h-4 w-4 text-primary"/>{pcName(s)}</div></td>
           <td className="px-3 py-3 md:px-4"><span className="whitespace-nowrap text-sm">{scheduleTime(s.started_at)} – {scheduleTime(s.ends_at)}</span></td>
           <td className="px-3 py-3 md:px-4">{s.state==='reserved'?<span className="text-xs text-muted-foreground">—</span>:<LiveSessionTiming elapsed={elapsed} remaining={remaining} progress={progress} overtime={playing&&remaining===0}/>}</td>
           <td className="px-3 py-3 md:px-4"><LiveSessionDue starting={s.state==='reserved'} overtime={s.ends_at ? Math.max(0, Math.floor((now-Date.parse(s.ends_at))/1000)) : 0}/></td>
