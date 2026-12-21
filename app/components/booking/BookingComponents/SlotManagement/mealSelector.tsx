@@ -16,6 +16,7 @@ import {
   Loader2
 } from 'lucide-react'
 import { BOOKING_URL, DASHBOARD_URL } from '../../../../../src/config/env'
+import { inr } from "@/lib/money";
 
 interface MealImage {
   id: number
@@ -409,7 +410,7 @@ const MealSelector: React.FC<MealSelectorProps> = ({
                                 layout
                                 className="mt-2 text-right font-semibold text-emerald-700 text-sm"
                               >
-                                Subtotal: ₹{(quantity * item.price).toFixed(2)}
+                                Subtotal: {inr((quantity * item.price))}
                               </motion.p>
                             )}
                           </div>

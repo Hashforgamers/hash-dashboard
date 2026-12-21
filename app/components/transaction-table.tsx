@@ -27,6 +27,7 @@ import { MobileCompactCard } from "@/components/ui/mobile-compact-card";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { readStringParam, updateSearchParams } from "@/lib/deeplink";
 import { useSocket } from "@/app/context/SocketContext";
+import { inr, wholeRupees } from "@/lib/money";
 
 // Socket events after which the money on this page may have changed.
 const MONEY_EVENTS = ["booking_payment_update", "booking_updated", "booking", "session.updated",
@@ -438,11 +439,11 @@ export function TransactionTable() {
       case "userName":
         return transaction.userName || "-";
       case "amount":
-        return Number(transaction.amount || 0).toFixed(2);
+        return String(wholeRupees(transaction.amount));
       case "appFeeAmount":
-        return Number(transaction.appFeeAmount || 0).toFixed(2);
+        return String(wholeRupees(transaction.appFeeAmount));
       case "netAmount":
-        return Number(transaction.netAmount ?? (transaction.amount - (transaction.appFeeAmount || 0))).toFixed(2);
+        return String(wholeRupees(transaction.netAmount ?? (transaction.amount - (transaction.appFeeAmount || 0))));
       case "modeOfPayment":
         return transaction.modeOfPayment || "-";
       case "paymentUseCase":
@@ -460,7 +461,7 @@ export function TransactionTable() {
       case "gst":
         return `${(transaction.gstRate || 0).toFixed(2)}% | C:${(transaction.cgstAmount || 0).toFixed(2)} S:${(transaction.sgstAmount || 0).toFixed(2)} I:${(transaction.igstAmount || 0).toFixed(2)}`;
       case "totalWithTax":
-        return getTransactionTotalWithTax(transaction).toFixed(2);
+        return String(wholeRupees(getTransactionTotalWithTax(transaction)));
       default:
         return "-";
     }
@@ -525,9 +526,9 @@ export function TransactionTable() {
       [],
       ["Subtotal", "", "", subtotal.toFixed(2)],
       [`GST (${effectiveRate}%)`, "", "", gst.toFixed(2)],
-      ["Total (INR)", "", "", totalWithGst.toFixed(2)],
-      ["App Fee Total (INR)", "", "", metrics.appFeeTotal.toFixed(2)],
-      ["Net Total (INR)", "", "", metrics.netTotal.toFixed(2)],
+      ["Total (INR)", "", "", String(wholeRupees(totalWithGst))],
+      ["App Fee Total (INR)", "", "", String(wholeRupees(metrics.appFeeTotal))],
+      ["Net Total (INR)", "", "", String(wholeRupees(metrics.netTotal))],
     ];
 
     const csvContent = [
@@ -598,17 +599,17 @@ export function TransactionTable() {
       case "userName":
         return <TableCell className="px-4 py-3 text-zinc-900 dark:text-zinc-100">{transaction.userName}</TableCell>;
       case "amount":
-        return <TableCell className="px-4 py-3 text-right font-medium text-zinc-900 dark:text-zinc-100">₹{transaction.amount.toFixed(2)}</TableCell>;
+        return <TableCell className="px-4 py-3 text-right font-medium text-zinc-900 dark:text-zinc-100">{inr(transaction.amount)}</TableCell>;
       case "appFeeAmount":
   return (
           <TableCell className="px-4 py-3 text-right text-zinc-700 dark:text-zinc-300">
-            ₹{Number(transaction.appFeeAmount || 0).toFixed(2)}
+            {inr(Number(transaction.appFeeAmount || 0))}
           </TableCell>
         );
       case "netAmount":
         return (
           <TableCell className="px-4 py-3 text-right font-medium text-zinc-900 dark:text-zinc-100">
-            ₹{Number(transaction.netAmount ?? (transaction.amount - (transaction.appFeeAmount || 0))).toFixed(2)}
+            {inr(Number(transaction.netAmount ?? (transaction.amount - (transaction.appFeeAmount || 0))))}
           </TableCell>
         );
       case "modeOfPayment":
@@ -676,7 +677,7 @@ export function TransactionTable() {
       case "totalWithTax":
         return (
           <TableCell className="px-4 py-3 text-right font-medium text-zinc-900 dark:text-zinc-200">
-            ₹{getTransactionTotalWithTax(transaction).toFixed(2)}
+            {inr(getTransactionTotalWithTax(transaction))}
           </TableCell>
         );
       default:
@@ -721,10 +722,10 @@ export function TransactionTable() {
             </CardHeader>
             <CardContent>
               <div className="dash-kpi-value !text-base sm:!text-2xl">
-                ₹{metrics.total.toFixed(2)}
+                {inr(metrics.total)}
               </div>
               <p className="text-[10px] text-emerald-400 sm:text-xs">
-                App Fee: ₹{metrics.appFeeTotal.toFixed(2)} · Net: ₹{metrics.netTotal.toFixed(2)}
+                App Fee: {inr(metrics.appFeeTotal)} · Net: {inr(metrics.netTotal)}
               </p>
             </CardContent>
           </Card>
@@ -980,11 +981,11 @@ export function TransactionTable() {
               <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
                 <div className="rounded-md border border-blue-500/10 bg-zinc-950/40 p-2">
                   <p className="text-zinc-500">Total</p>
-                  <p className="font-semibold text-zinc-100">₹{getTransactionTotalWithTax(transaction).toFixed(2)}</p>
+                  <p className="font-semibold text-zinc-100">{inr(getTransactionTotalWithTax(transaction))}</p>
                 </div>
                 <div className="rounded-md border border-blue-500/10 bg-zinc-950/40 p-2">
                   <p className="text-zinc-500">App Fee</p>
-                  <p className="font-semibold text-zinc-100">₹{Number(transaction.appFeeAmount || 0).toFixed(2)}</p>
+                  <p className="font-semibold text-zinc-100">{inr(Number(transaction.appFeeAmount || 0))}</p>
                 </div>
                 <div className="rounded-md border border-blue-500/10 bg-zinc-950/40 p-2">
                   <p className="text-zinc-500">Payment</p>
@@ -1071,7 +1072,7 @@ export function TransactionTable() {
                         if (col.key === dayTotalTargetKey) {
                           return (
                             <TableCell key={`${slotDate}_${col.key}_total`} className="px-4 py-3 text-right font-medium text-blue-700 dark:text-blue-200">
-                              ₹{dayTotalAmount.toFixed(2)}
+                              {inr(dayTotalAmount)}
                             </TableCell>
                           );
                         }
@@ -1114,7 +1115,7 @@ export function TransactionTable() {
                                 if (col.key === "amount" || col.key === "totalWithTax") {
                                   return (
                                     <TableCell key={`${slotDate}_${userId}_${col.key}_sum`} className="px-4 py-3 text-right font-medium text-zinc-900 dark:text-zinc-100">
-                                      ₹{userGroup.totalAmount.toFixed(2)}
+                                      {inr(userGroup.totalAmount)}
                                     </TableCell>
                                   );
                                 }

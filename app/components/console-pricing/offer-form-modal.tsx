@@ -3,6 +3,7 @@ import { Check, Loader2, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { TimeField } from "@/app/components/time-field";
 import { AvailableGame, OfferFormState, PricingOffer } from "./types";
+import { inr } from "@/lib/money";
 
 interface OfferFormModalProps {
   showOfferForm: boolean;
@@ -82,7 +83,7 @@ export function OfferFormModal({
                   <option value="">Choose console type...</option>
                   {availableGames.map((g) => (
                     <option key={g.id} value={g.id}>
-                      {g.game_name} (Base ₹{g.single_slot_price})
+                      {g.game_name} (Base {inr(g.single_slot_price)})
                     </option>
                   ))}
                 </select>

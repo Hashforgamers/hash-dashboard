@@ -44,6 +44,7 @@ import { OTPVerificationModal } from "./otpVerificationModal";
 import { useAccess } from "@/app/context/AccessContext";
 import { useApiClient } from "@/app/hooks/useApiClient";
 import { CafeKeyboardShortcuts } from "@/app/components/cafe-keyboard-shortcuts";
+import { inr, wholeRupees } from "@/lib/money";
 
 export function MyAccount() {
   const api = useApiClient();
@@ -3239,7 +3240,7 @@ const ToggleSwitch = ({
                     </td>
                     <td className="table-cell table-cell-text font-medium whitespace-nowrap">
                       <FontAwesomeIcon icon={faIndianRupeeSign} className="w-3 h-3 mr-1" />
-                      {payout?.amount ? parseFloat(payout.amount).toFixed(2) : "0.00"}
+                      {wholeRupees(payout?.amount).toLocaleString("en-IN")}
                     </td>
                     <td className="table-cell table-cell-text whitespace-nowrap">
                       <Badge variant="outline" className="badge-text">
@@ -3529,12 +3530,12 @@ const ToggleSwitch = ({
       </div>
       {settlementTotals && (
         <div className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-lg border border-border p-3 text-sm">Net: ₹{Number(settlementTotals.net_amount || 0).toFixed(2)}</div>
+          <div className="rounded-lg border border-border p-3 text-sm">Net: {inr(Number(settlementTotals.net_amount || 0))}</div>
           <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-300">
-            Paid by Hash: ₹{Number(settlementTotals.paid_by_hash_amount || 0).toFixed(2)}
+            Paid by Hash: {inr(Number(settlementTotals.paid_by_hash_amount || 0))}
           </div>
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-300">
-            Pending: ₹{Number(settlementTotals.pending_amount || 0).toFixed(2)}
+            Pending: {inr(Number(settlementTotals.pending_amount || 0))}
           </div>
         </div>
       )}
@@ -3563,11 +3564,11 @@ const ToggleSwitch = ({
                     <tr key={row.date} className="table-row">
                       <td className="table-cell table-cell-text">{new Date(row.date).toLocaleDateString("en-IN")}</td>
                       <td className="table-cell table-cell-text">{row.bookings_count}</td>
-                      <td className="table-cell table-cell-text">₹{Number(row.gross_amount || 0).toFixed(2)}</td>
-                      <td className="table-cell table-cell-text">₹{Number(row.app_fee_amount || 0).toFixed(2)}</td>
-                      <td className="table-cell table-cell-text">₹{Number(row.net_amount || 0).toFixed(2)}</td>
-                      <td className="table-cell table-cell-text text-emerald-300">₹{Number(row.paid_by_hash_amount || 0).toFixed(2)}</td>
-                      <td className="table-cell table-cell-text text-amber-300">₹{Number(row.pending_amount || 0).toFixed(2)}</td>
+                      <td className="table-cell table-cell-text">{inr(Number(row.gross_amount || 0))}</td>
+                      <td className="table-cell table-cell-text">{inr(Number(row.app_fee_amount || 0))}</td>
+                      <td className="table-cell table-cell-text">{inr(Number(row.net_amount || 0))}</td>
+                      <td className="table-cell table-cell-text text-emerald-300">{inr(Number(row.paid_by_hash_amount || 0))}</td>
+                      <td className="table-cell table-cell-text text-amber-300">{inr(Number(row.pending_amount || 0))}</td>
                     </tr>
                   ))
                 ) : (

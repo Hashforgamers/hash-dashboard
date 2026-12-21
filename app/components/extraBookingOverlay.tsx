@@ -9,6 +9,7 @@ import CreditAccountModal, { type MonthlyCreditAccountSummary } from "./credit-a
 import { UpiQrPanel, cancelUpiQr, createUpiQr, useUpiQrPolling, type UpiQrState } from "./upi-qr-collect";
 import { useTimeFormat } from "@/app/hooks/useTimeFormat";
 import { TimeField } from "./time-field";
+import { inr } from "@/lib/money";
 
 interface ExtraBookingOverlayProps {
   showOverlay: boolean;
@@ -63,6 +64,26 @@ interface OvertimeQuote {
 // "2026-11-22T04:28" in IST, for the datetime-local input.
 const istInputValue = (date: Date) =>
   new Date(date.getTime() + 330 * 60 * 1000).toISOString().slice(0, 16);
+
+// Pay-later time billed only up to when play ended, priced by the booking service.
+interface PlayedTimeQuote {
+  booking_id: number;
+  played_until: string;
+  booked_seconds: number;
+  played_seconds: number;
+  ended_early: boolean;
+  already_applied: boolean;
+  booked_amount: number;
+  charge: number;
+  unplayed_credit: number;
+}
+
+const formatMinutes = (seconds: number) => {
+  const minutes = Math.round(Math.max(seconds, 0) / 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h > 0 ? (m > 0 ? `${h}h ${m}m` : `${h}h`) : `${m} min`;
+};
 
 interface VendorUserSummary {
   id?: number;
@@ -122,6 +143,15 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const [quoteError, setQuoteError] = useState("");
   const [playedUntil, setPlayedUntil] = useState("");
   const [chargeFullOvertime, setChargeFullOvertime] = useState(false);
+  // A gamer who pays later and leaves early pays only for the time played.
+  const [playedQuotes, setPlayedQuotes] = useState<Record<number, PlayedTimeQuote>>({});
+  const [playedLoading, setPlayedLoading] = useState(false);
+  const [playedError, setPlayedError] = useState("");
+  const closedBookingIds: number[] = sessionClosed
+    ? groupBookingIds
+    : (selectedSlot?.awaitingBookingIds || []).map(Number).filter((n: number) => Number.isFinite(n) && n > 0);
+  // Kiosk sessions end when the PC stopped (the step before this bill).
+  const kioskEndedAt: string | null = selectedSlot?.runtime?.ended_at || null;
 
   // Focus management for accessibility
   useEffect(() => {
@@ -265,6 +295,52 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   }, [showOverlay, selectedSlot, noOvertime, playedUntil, summaryVersion]);
 
   useEffect(() => {
+    if (!showOverlay || !selectedSlot || groupBookingIds.length === 0) {
+      setPlayedQuotes({});
+      setPlayedError("");
+      return;
+    }
+    const controller = new AbortController();
+    const fetchQuote = async (id: number, until?: string | null) => {
+      const params = new URLSearchParams();
+      if (until) params.set("played_until", until);
+      const response = await fetch(`${BOOKING_URL}/api/booking/${id}/played-time-quote?${params}`, {
+        cache: "no-store",
+        headers: { "Content-Type": "application/json", ...creditAuthHeaders() },
+        signal: controller.signal,
+      });
+      const data = await response.json().catch(() => ({}));
+      // A booking service without this route bills the booked time as before.
+      if (response.status === 404 && data?.success === undefined) return null;
+      if (!response.ok || !data?.quote) throw new Error(data?.message || "Could not price the time played");
+      return data.quote as PlayedTimeQuote;
+    };
+    setPlayedLoading(true);
+    setPlayedError("");
+    (async () => {
+      // Every slot of the live session ends at the same moment; sessions that
+      // were already closed keep the time their console was released.
+      const live = groupBookingIds.filter((id) => !closedBookingIds.includes(id));
+      const quotes: (PlayedTimeQuote | null)[] = [];
+      if (live.length > 0) {
+        const first = await fetchQuote(live[0], kioskEndedAt);
+        quotes.push(first, ...(first ? await Promise.all(live.slice(1).map((id) => fetchQuote(id, first.played_until))) : []));
+      }
+      const closed = groupBookingIds.filter((id) => closedBookingIds.includes(id));
+      quotes.push(...(await Promise.all(closed.map((id) => fetchQuote(id)))));
+      setPlayedQuotes(Object.fromEntries(quotes.filter((q): q is PlayedTimeQuote => Boolean(q)).map((q) => [Number(q.booking_id), q])));
+    })()
+      .catch((error) => {
+        if (error?.name === "AbortError") return;
+        setPlayedQuotes({});
+        setPlayedError(error instanceof Error ? error.message : "Could not price the time played");
+      })
+      .finally(() => setPlayedLoading(false));
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showOverlay, selectedSlot, kioskEndedAt, summaryVersion]);
+
+  useEffect(() => {
     if (!showOverlay || !selectedSlot || !vendorId || paymentMode !== "credit") return;
 
     let cancelled = false;
@@ -348,6 +424,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     waiveOffAmount: number,
     bookingTypes?: string[]
   ) => {
+    const played = playedQuotes[bookingId];
     const response = await fetch(`${BOOKING_URL}/api/booking/${bookingId}/settle-pending`, {
       method: "POST",
       headers: {
@@ -358,6 +435,8 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
         mode_of_payment: mode,
         waive_off_amount: waiveOffAmount,
         booking_types: bookingTypes && bookingTypes.length > 0 ? bookingTypes : ["extra", "additional_meals"],
+        bill_played_time: true,
+        played_until: played?.played_until,
       }),
     });
     const data = await response.json();
@@ -373,7 +452,10 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const startUpiQr = async (bookingId: number, waiveOff: number, bookingTypes: string[]) => {
     if (!vendorId) return;
     qrReleaseStarted.current = false;
-    setUpiQr(await createUpiQr(vendorId, bookingId, { booking_types: bookingTypes, waive_off_amount: waiveOff }));
+    setUpiQr(await createUpiQr(vendorId, bookingId, {
+      booking_types: bookingTypes, waive_off_amount: waiveOff,
+      bill_played_time: true, played_until: playedQuotes[bookingId]?.played_until,
+    }));
   };
 
   const handleCancelUpiQr = async () => {
@@ -487,6 +569,10 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       setSettlementError("This session ran more than 3 hours over. Enter when play ended, or confirm the full time.");
       return;
     }
+    if (playedLoading || playedError) {
+      setSettlementError(playedError || "The time played is still being priced. Try again in a moment.");
+      return;
+    }
     setSettlementError("");
     setLoading(true);
     const extraTime = frozenExtraSeconds;
@@ -546,8 +632,9 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
             && normalizeBookingType(item.booking_type) !== "settlement_waive_off");
           // Extra time just created is recorded on the booking being checked out.
           const overtime = id === primaryId ? amount : 0;
-          const due = items.reduce((sum, item) => sum + Number(item.line_total || 0), 0) + overtime;
-          if (due <= 0.009) continue;
+          const due = Math.max(items.reduce((sum, item) => sum + Number(item.line_total || 0), 0) + overtime - unplayedCreditFor(id), 0);
+          // A slot that was never played still has to be closed at ₹0.
+          if (items.length === 0 && overtime <= 0) continue;
           const waive = Math.min(waiveLeft, due);
           waiveLeft -= waive;
           const types = new Set(items.map((item) => normalizeBookingType(item.booking_type)).filter(Boolean));
@@ -581,12 +668,17 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const isPendingStatus = (status?: string) =>
     ["pending", "unpaid", "due"].includes(String(status || "").toLowerCase());
 
+  const unplayedCreditFor = (id: number) => {
+    const q = playedQuotes[id];
+    return q && q.ended_early && !q.already_applied ? Number(q.unplayed_credit || 0) : 0;
+  };
+
   // Handle waive-off amount change with validation
   const handleWaiveOffChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!selectedSlot) return;
     const value = e.target.value;
-    // Allow only numbers and decimals (e.g., "123.45" or "")
-    if (value === "" || /^[0-9]*\.?[0-9]*$/.test(value)) {
+    // Whole rupees only: desk cash has no paise.
+    if (value === "" || /^[0-9]*$/.test(value)) {
       setWaiveOffAmount(value);
       const parsedValue = parseFloat(value) || 0;
       const localPendingMeals = (paymentSummary?.line_items || [])
@@ -603,8 +695,8 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
         setWaiveOffError("Discount cannot be negative");
         setWaiveOffAmount("");
       } else if (parsedValue > maxWaiveOff) {
-        setWaiveOffError(`Discount cannot exceed ₹${maxWaiveOff.toFixed(2)}`);
-        setWaiveOffAmount(maxWaiveOff.toString());
+        setWaiveOffError(`Discount cannot exceed ${inr(maxWaiveOff)}`);
+        setWaiveOffAmount(String(Math.ceil(maxWaiveOff)));
       } else {
         setWaiveOffError("");
       }
@@ -636,7 +728,10 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   // The server subtracts overtime already recorded on this booking.
   const computedExtraAmount = noOvertime ? 0 : Number(overtimeQuote?.amount || 0);
   const parsedWaiveOff = parseFloat(waiveOffAmount) || 0;
-  const dueBeforeWaive = computedExtraAmount + pendingMealsAmount + historicalPendingExtraAmount + pendingBaseAmount;
+  const playedQuoteList = Object.values(playedQuotes).filter((q) => q.ended_early && !q.already_applied && q.unplayed_credit > 0);
+  const unplayedCredit = playedQuoteList.reduce((sum, q) => sum + Number(q.unplayed_credit || 0), 0);
+  const unplayedSeconds = playedQuoteList.reduce((sum, q) => sum + Math.max(Number(q.booked_seconds || 0) - Number(q.played_seconds || 0), 0), 0);
+  const dueBeforeWaive = Math.max(computedExtraAmount + pendingMealsAmount + historicalPendingExtraAmount + pendingBaseAmount - unplayedCredit, 0);
   const payableAmount = Math.max(dueBeforeWaive - parsedWaiveOff, 0);
 
   // Handle keyboard navigation for payment mode buttons
@@ -726,8 +821,8 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                     </p>
                     {overtimeQuote && overtimeQuote.overtime_seconds > 0 && (
                       <p className="mt-1 text-[11px] text-red-200/80">
-                        ₹{overtimeQuote.rate_per_hour.toFixed(2)}/hour, priced by the server
-                        {overtimeQuote.already_recorded > 0 ? ` · ₹${overtimeQuote.already_recorded.toFixed(2)} already recorded` : ""}
+                        {inr(overtimeQuote.rate_per_hour)}/hour, priced by the server
+                        {overtimeQuote.already_recorded > 0 ? ` · ${inr(overtimeQuote.already_recorded)} already recorded` : ""}
                       </p>
                     )}
                     {quoteError && <p role="alert" className="mt-1 text-[11px] text-amber-300">{quoteError}</p>}
@@ -786,23 +881,31 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                     <div className="space-y-1.5 text-xs text-zinc-300">
                       <div className="flex items-center justify-between">
                         <span>Extra time</span>
-                        <span className="font-semibold text-zinc-100">₹{computedExtraAmount.toFixed(2)}</span>
+                        <span className="font-semibold text-zinc-100">{inr(computedExtraAmount)}</span>
                       </div>
                       <div className="flex items-center justify-between">
                         <span>Unpaid meals</span>
-                        <span className="font-semibold text-zinc-100">₹{pendingMealsAmount.toFixed(2)}</span>
+                        <span className="font-semibold text-zinc-100">{inr(pendingMealsAmount)}</span>
                       </div>
                       {historicalPendingExtraAmount > 0 ? (
                         <div className="flex items-center justify-between">
                           <span>Earlier extra time</span>
-                          <span className="font-semibold text-zinc-100">₹{historicalPendingExtraAmount.toFixed(2)}</span>
+                          <span className="font-semibold text-zinc-100">{inr(historicalPendingExtraAmount)}</span>
                         </div>
                       ) : null}
-                      {pendingBaseAmount > 0 && <div className="flex items-center justify-between"><span>Unpaid booking</span><span className="font-semibold text-zinc-100">₹{pendingBaseAmount.toFixed(2)}</span></div>}
+                      {pendingBaseAmount > 0 && <div className="flex items-center justify-between"><span>Unpaid booking</span><span className="font-semibold text-zinc-100">{inr(pendingBaseAmount)}</span></div>}
+                      {unplayedCredit > 0 && (
+                        <div className="flex items-center justify-between">
+                          <span>Not played ({formatMinutes(unplayedSeconds)}, left early)</span>
+                          <span className="font-semibold text-emerald-300">− {inr(unplayedCredit)}</span>
+                        </div>
+                      )}
+                      {playedLoading && <p className="text-zinc-400">Checking time played…</p>}
+                      {playedError && <p role="alert" className="text-amber-300">{playedError} <button type="button" className="underline" onClick={() => setSummaryVersion((v) => v + 1)}>Retry</button></p>}
                       {parsedWaiveOff > 0 && (
                         <div className="flex items-center justify-between">
                           <span>Discount</span>
-                          <span className="font-semibold text-amber-300">− ₹{parsedWaiveOff.toFixed(2)}</span>
+                          <span className="font-semibold text-amber-300">− {inr(parsedWaiveOff)}</span>
                         </div>
                       )}
                     </div>
@@ -813,19 +916,19 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                     <div className="space-y-1.5 text-xs text-zinc-300">
                       <div className="flex items-center justify-between">
                         <span>Initial booking paid</span>
-                        <span className="font-semibold text-zinc-100">₹{paidInitialAmount.toFixed(2)}</span>
+                        <span className="font-semibold text-zinc-100">{inr(paidInitialAmount)}</span>
                       </div>
                       <div className="flex items-center justify-between">
                         <span>Meals paid</span>
-                        <span className="font-semibold text-zinc-100">₹{paidMealsAmount.toFixed(2)}</span>
+                        <span className="font-semibold text-zinc-100">{inr(paidMealsAmount)}</span>
                       </div>
                       <div className="flex items-center justify-between">
                         <span>Extra time paid</span>
-                        <span className="font-semibold text-zinc-100">₹{paidExtraAmount.toFixed(2)}</span>
+                        <span className="font-semibold text-zinc-100">{inr(paidExtraAmount)}</span>
                       </div>
                       <div className="flex items-center justify-between border-t border-zinc-700/70 pt-1.5 text-sm">
                         <span className="font-semibold text-zinc-100">Total paid amount</span>
-                        <span className="font-bold text-emerald-300">₹{totalPaidAmount.toFixed(2)}</span>
+                        <span className="font-bold text-emerald-300">{inr(totalPaidAmount)}</span>
                       </div>
                     </div>
                   </div>
@@ -843,12 +946,12 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                     type="text"
                     value={waiveOffAmount}
                     onChange={handleWaiveOffChange}
-                    inputMode="decimal"
-                    pattern="[0-9]*\.?[0-9]*"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
                     className={`w-full rounded-lg border bg-zinc-900/70 p-2.5 text-sm text-zinc-100 transition-all duration-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 sm:p-3 ${
                       waiveOffError ? "border-red-500 focus:ring-red-500" : "border-zinc-600"
                     }`}
-                    placeholder="0.00"
+                    placeholder="0"
                     aria-invalid={waiveOffError ? "true" : "false"}
                     aria-describedby={waiveOffError ? "waive-off-error" : undefined}
                     whileFocus={{ scale: 1.02 }}
@@ -929,15 +1032,15 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                       <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
                         <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-3 py-2">
                           <p className="text-[11px] uppercase tracking-wide text-emerald-300">Limit</p>
-                          <p className="text-sm font-semibold text-emerald-100">₹{Number(creditAccount.credit_limit || 0).toFixed(2)}</p>
+                          <p className="text-sm font-semibold text-emerald-100">{inr(Number(creditAccount.credit_limit || 0))}</p>
                         </div>
                         <div className="rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2">
                           <p className="text-[11px] uppercase tracking-wide text-amber-300">Outstanding</p>
-                          <p className="text-sm font-semibold text-amber-100">₹{Number(creditAccount.outstanding_amount || 0).toFixed(2)}</p>
+                          <p className="text-sm font-semibold text-amber-100">{inr(Number(creditAccount.outstanding_amount || 0))}</p>
                         </div>
                         <div className="rounded-lg border border-blue-500/20 bg-blue-500/10 px-3 py-2">
                           <p className="text-[11px] uppercase tracking-wide text-blue-300">Available</p>
-                          <p className="text-sm font-semibold text-blue-100">₹{availableCreditAmount.toFixed(2)}</p>
+                          <p className="text-sm font-semibold text-blue-100">{inr(availableCreditAmount)}</p>
                         </div>
                       </div>
                     ) : (
@@ -964,7 +1067,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                   />
                 ) : (
                 <div className="settlement-actions flex flex-col gap-2">
-                  <div className="mb-2 flex items-center justify-between border-t border-white/10 pt-3 text-sm"><span className="text-zinc-400">Collect now</span><strong className="text-lg tabular-nums text-zinc-100">₹{payableAmount.toFixed(2)}</strong></div>
+                  <div className="mb-2 flex items-center justify-between border-t border-white/10 pt-3 text-sm"><span className="text-zinc-400">Collect now</span><strong className="text-lg tabular-nums text-zinc-100">{inr(payableAmount)}</strong></div>
                   {payableAmount > 0 && <p className="mb-2 text-xs text-zinc-400">{paymentMode === "credit" ? "This amount will be added to the customer’s credit account." : paymentMode === "upi_qr" ? "The customer scans a QR. The bill is marked paid and the session ends automatically once the payment arrives." : "Confirm only after receiving payment."}</p>}
                   <motion.button
                     onClick={handleSettle}

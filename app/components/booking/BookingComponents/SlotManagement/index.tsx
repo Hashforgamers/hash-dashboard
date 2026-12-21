@@ -25,6 +25,7 @@ import { Card } from '@/components/ui/card'
 import MealSelector from './mealSelector'
 
 import type { SelectedSlot, SelectedMeal, ConsoleType, BookingPayload } from '../../types/booking.types'
+import { inr } from "@/lib/money";
 
 // ✅ ROBUST date formatter - handles all formats
 const formatDateForDisplay = (dateStr: any): string => {
@@ -457,14 +458,14 @@ const handleSubmit = async (e: React.FormEvent) => {
                           {slot.start_time?.slice(0, 5) || 'N/A'}-{slot.end_time?.slice(0, 5) || 'N/A'} • {slot.console_name || 'Unknown'}
                         </span>
                         <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                          ₹{slot.console_price || 0}
+                          {inr(slot.console_price || 0)}
                         </span>
                       </div>
                     )
                   })}
                   <div className="text-right pt-2 border-t border-emerald-200 dark:border-emerald-700">
                     <span className="text-emerald-700 dark:text-emerald-300 font-bold">
-                      Slots Total: ₹{consoleTotal}
+                      Slots Total: {inr(consoleTotal)}
                     </span>
                   </div>
                 </div>

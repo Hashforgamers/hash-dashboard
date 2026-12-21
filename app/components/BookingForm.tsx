@@ -32,6 +32,7 @@ import { ConsoleType } from './types';
 import { BOOKING_URL, DASHBOARD_URL } from '@/src/config/env';
 import MealSelector from './mealSelector';
 import { normalizeBookedDate } from './booking/utils/dataHelpers';
+import { inr } from "@/lib/money";
 
 interface BookingFormProps {
   selectedConsole: ConsoleType;
@@ -773,7 +774,7 @@ const [isPrivateMode, setIsPrivateMode] = useState<boolean>(false);
             {paymentType !== "Pass" && (
               <div className="flex justify-between items-center py-1">
                 <span className="text-zinc-600 dark:text-zinc-400">Total Amount:</span>
-                <span className="font-bold text-emerald-600 text-lg">₹{totalAmount}</span>
+                <span className="font-bold text-emerald-600 text-lg">{inr(totalAmount)}</span>
               </div>
             )}
           </div>
@@ -818,7 +819,7 @@ const [isPrivateMode, setIsPrivateMode] = useState<boolean>(false);
         <div className="flex items-center gap-2 bg-emerald-100/50 dark:bg-emerald-900/30 px-3 py-1 rounded-full">
           <GameController2 className="w-4 h-4 text-emerald-600 dark:text-emerald-300" />
           <span className="text-emerald-700 dark:text-emerald-300 font-medium text-sm">
-            ₹{consolePrice}/slot
+            {inr(consolePrice)}/slot
           </span>
         </div>
       </motion.div>
@@ -1462,7 +1463,7 @@ const [isPrivateMode, setIsPrivateMode] = useState<boolean>(false);
 
                   <div className="flex justify-between items-center py-1 border-b border-zinc-100 dark:border-zinc-700">
                     <span className="text-zinc-600 dark:text-zinc-400">Rate:</span>
-                    <span className="font-medium text-zinc-800 dark:text-white">₹{consolePrice}/slot</span>
+                    <span className="font-medium text-zinc-800 dark:text-white">{inr(consolePrice)}/slot</span>
                   </div>
 
                   {/* ✅ Payment Method in Summary */}
@@ -1508,7 +1509,7 @@ const [isPrivateMode, setIsPrivateMode] = useState<boolean>(false);
                         <div className="flex justify-between items-center py-1 border-b border-zinc-100 dark:border-zinc-700 bg-amber-50 dark:bg-amber-900/20 rounded px-2">
                           <span className="text-amber-600 dark:text-amber-400 font-medium">⏰ Auto Waive Off:</span>
                           <div className="text-right">
-                            <span className="font-bold text-amber-600 dark:text-amber-400">₹{Math.round(autoWaiveOffAmount)}</span>
+                            <span className="font-bold text-amber-600 dark:text-amber-400">{inr(Math.round(autoWaiveOffAmount))}</span>
                             <div className="text-xs text-amber-500 dark:text-amber-300">
                               (Time-based discount)
                             </div>
@@ -1540,7 +1541,7 @@ const [isPrivateMode, setIsPrivateMode] = useState<boolean>(false);
                               +
                             </button>
                             <span className="w-14 text-right text-xs text-zinc-800 dark:text-white">
-                              ₹{extraControllerFare}
+                              {inr(extraControllerFare)}
                             </span>
                           </div>
                         </div>
@@ -1575,18 +1576,18 @@ const [isPrivateMode, setIsPrivateMode] = useState<boolean>(false);
                                   {meal.name}
                                 </span>
                                 <div className="text-xs text-emerald-600 dark:text-emerald-400 mt-1">
-                                  {meal.category} • ₹{meal.price} × {meal.quantity}
+                                  {meal.category} • {inr(meal.price)} × {meal.quantity}
                                 </div>
                               </div>
                               <span className="font-bold text-emerald-700 dark:text-emerald-300 text-xs">
-                                ₹{meal.total}
+                                {inr(meal.total)}
                               </span>
                             </div>
                           </div>
                         ))}
                         <div className="text-right pt-1 border-t border-emerald-200 dark:border-emerald-700">
                           <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                            Meals Total: ₹{mealsTotal}
+                            Meals Total: {inr(mealsTotal)}
                           </span>
                         </div>
                       </div>
@@ -1596,7 +1597,7 @@ const [isPrivateMode, setIsPrivateMode] = useState<boolean>(false);
                   {paymentType !== "Pass" && (
                     <div className="flex justify-between items-center py-2 bg-emerald-50 dark:bg-emerald-900/30 rounded px-2">
                       <span className="font-bold text-zinc-800 dark:text-white text-sm">Total:</span>
-                      <span className="font-bold text-lg text-emerald-600">₹{totalAmount}</span>
+                      <span className="font-bold text-lg text-emerald-600">{inr(totalAmount)}</span>
                     </div>
                   )}
 
@@ -1633,7 +1634,7 @@ const [isPrivateMode, setIsPrivateMode] = useState<boolean>(false);
                 <CheckCircle className="w-4 h-4" />
                 {paymentType === "Pass" 
                   ? `Complete Booking - ${calculateHoursForSlots()} hrs`
-                  : `Complete Booking - ₹${totalAmount}`
+                  : `Complete Booking - ${inr(totalAmount)}`
                 }
               </div>
             )}

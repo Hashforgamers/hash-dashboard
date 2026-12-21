@@ -11,6 +11,7 @@ import { useAccess } from "@/app/context/AccessContext"
 import GamerPromotionDialog from "@/app/components/gamer-promotion-dialog"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { readEnumParam, readStringParam, updateSearchParams } from "@/lib/deeplink"
+import { inr } from "@/lib/money";
 
 // Define icon mapping
 const iconMap = {
@@ -104,7 +105,7 @@ export function KnowYourGamers() {
           },
           {
             title: "Average Revenue",
-            value: `₹${statsJson.averageRevenue?.toLocaleString() || "0"}`,
+            value: `${inr(statsJson.averageRevenue)}`,
             icon: "TrendingUp",
             change: statsJson.revenueGrowth || "+0%",
           },
@@ -257,15 +258,15 @@ export function KnowYourGamers() {
                 </div>
                 <div className="rounded-md border border-blue-500/10 bg-zinc-950/40 p-2">
                   <p className="text-zinc-500">Avg / Slot</p>
-                  <p className="font-semibold text-zinc-200">₹{gamer.averagePerSlot}</p>
+                  <p className="font-semibold text-zinc-200">{inr(gamer.averagePerSlot)}</p>
                 </div>
                 <div className="rounded-md border border-blue-500/10 bg-zinc-950/40 p-2">
                   <p className="text-zinc-500">Total Amount</p>
-                  <p className="font-semibold text-zinc-200">₹{gamer.totalAmount.toLocaleString()}</p>
+                  <p className="font-semibold text-zinc-200">{inr(gamer.totalAmount)}</p>
                 </div>
                 <div className="rounded-md border border-blue-500/10 bg-zinc-950/40 p-2">
                   <p className="text-zinc-500">Net Revenue</p>
-                  <p className="font-semibold text-zinc-200">₹{gamer.netRevenue.toLocaleString()}</p>
+                  <p className="font-semibold text-zinc-200">{inr(gamer.netRevenue)}</p>
                 </div>
               </div>
               <p className="mt-2 text-[11px] text-zinc-500">
@@ -327,11 +328,11 @@ export function KnowYourGamers() {
                   <td className="whitespace-nowrap px-4 py-3 text-sm font-semibold text-blue-300">{gamer.name}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-zinc-700">{gamer.contact}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-zinc-700">{gamer.totalSlots}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-sm text-zinc-700">₹{gamer.totalAmount.toLocaleString()}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-sm text-zinc-700">₹{gamer.averagePerSlot}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-sm text-zinc-700">{inr(gamer.totalAmount)}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-sm text-zinc-700">{inr(gamer.averagePerSlot)}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-zinc-700">{gamer.promoCodesUsed}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-sm text-zinc-700">₹{gamer.discountAvailed.toLocaleString()}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-sm text-zinc-700">₹{gamer.netRevenue.toLocaleString()}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-sm text-zinc-700">{inr(gamer.discountAvailed)}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-sm text-zinc-700">{inr(gamer.netRevenue)}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-zinc-700">
                     {gamer.lastVisit && format(new Date(gamer.lastVisit), "dd MMM yyyy")}
                   </td>

@@ -40,6 +40,7 @@ import { RESPONSE_LIMIT_DEFAULT } from "next/dist/server/api-utils";
 import { Console } from "console";
 import { createEmptyCacheNode } from "next/dist/client/components/app-router";
 import { BOOKING_URL, DASHBOARD_URL } from "@/src/config/env";
+import { inr } from "@/lib/money";
 
 type Platform = "PS5" | "XBOX" | "VR" | "PC";
 type TimeSlot = {
@@ -1001,11 +1002,11 @@ function RapidBookings() {
                   </div>
                   <div className="flex justify-between">
                     <span>Rate:</span>
-                    <span className="font-medium">₹{selectedSystem?.price}/slot</span>
+                    <span className="font-medium">{inr(selectedSystem?.price)}/slot</span>
                   </div>
                   <div className="flex justify-between pt-2 border-t font-bold">
                     <span>Total:</span>
-                    <span className="text-emerald-600">₹{selectedSlots.length * selectedSystem?.price}</span>
+                    <span className="text-emerald-600">{inr(selectedSlots.length * selectedSystem?.price)}</span>
                   </div>
                 </div>
               </div>

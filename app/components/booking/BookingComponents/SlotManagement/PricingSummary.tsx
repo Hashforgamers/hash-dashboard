@@ -3,6 +3,7 @@ import React, { memo } from 'react'
 import { Wallet, Minus, Plus } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { inr } from "@/lib/money";
 
 interface PricingSummaryProps {
   consoleTotal: number
@@ -52,7 +53,7 @@ export const PricingSummary = memo(({
         {/* Console Total */}
         <div className="flex justify-between items-center py-2">
           <span className="text-zinc-700 dark:text-zinc-300">Console Charges</span>
-          <span className="font-medium text-zinc-800 dark:text-white">₹{consoleTotal}</span>
+          <span className="font-medium text-zinc-800 dark:text-white">{inr(consoleTotal)}</span>
         </div>
 
         {/* Meals */}
@@ -64,7 +65,7 @@ export const PricingSummary = memo(({
           >
             Meals & Extras {selectedMealsCount > 0 && `(${selectedMealsCount})`}
           </button>
-          <span className="font-medium text-zinc-800 dark:text-white">₹{mealsTotal}</span>
+          <span className="font-medium text-zinc-800 dark:text-white">{inr(mealsTotal)}</span>
         </div>
 
         {/* Manual Waive Off */}
@@ -81,7 +82,7 @@ export const PricingSummary = memo(({
               <Minus className="w-3 h-3" />
             </Button>
             <span className="font-medium text-zinc-800 dark:text-white w-16 text-center">
-              -₹{waiveOffAmount}
+              -{inr(waiveOffAmount)}
             </span>
             <Button
               type="button"
@@ -99,7 +100,7 @@ export const PricingSummary = memo(({
         {autoWaiveOffAmount > 0 && (
           <div className="flex justify-between items-center py-2">
             <span className="text-zinc-700 dark:text-zinc-300">Auto Waive-off (Late Entry)</span>
-            <span className="font-medium text-amber-600 dark:text-amber-400">-₹{autoWaiveOffAmount}</span>
+            <span className="font-medium text-amber-600 dark:text-amber-400">-{inr(autoWaiveOffAmount)}</span>
           </div>
         )}
 
@@ -133,7 +134,7 @@ export const PricingSummary = memo(({
               <Plus className="w-3 h-3" />
             </Button>
             <span className="font-medium text-zinc-800 dark:text-white min-w-[90px] text-right">
-              +₹{extraControllerFare}
+              +{inr(extraControllerFare)}
             </span>
           </div>
         </div>
@@ -147,7 +148,7 @@ export const PricingSummary = memo(({
           ) : (
             <div className="mt-1 space-y-1">
               <p className="text-xs text-zinc-600 dark:text-zinc-400">
-                Base (1 controller): ₹{controllerBasePrice}
+                Base (1 controller): {inr(controllerBasePrice)}
               </p>
               {controllerTiers.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
@@ -156,7 +157,7 @@ export const PricingSummary = memo(({
                       key={tier.quantity}
                       className="rounded-full border border-emerald-300 dark:border-emerald-700 px-2 py-0.5 text-[11px] text-emerald-700 dark:text-emerald-300"
                     >
-                      {tier.quantity} = ₹{tier.total_price}
+                      {tier.quantity} = {inr(tier.total_price)}
                     </span>
                   ))}
                 </div>
@@ -174,7 +175,7 @@ export const PricingSummary = memo(({
           <div className="flex justify-between items-center">
             <span className="text-lg font-bold text-zinc-800 dark:text-white">Total Amount</span>
             <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-              ₹{totalAmount}
+              {inr(totalAmount)}
             </span>
           </div>
         </div>

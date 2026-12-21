@@ -6,6 +6,7 @@ import {BOOKING_URL} from '@/src/config/env';
 import {creditAuthHeaders} from '@/lib/credit-auth';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
+import { inr } from "@/lib/money";
 type Template={name:string;language:string;fields:string[]};
 type State={ledger:{delta:number;reference:string;created_at:string}[];configured:boolean;credits:number;pack_price_paise:number;templates:Template[];messages:{id:string;recipient:string;template:string;status:string;error:string|null}[]};
 export default function WhatsAppSettings(){
@@ -28,7 +29,7 @@ export default function WhatsAppSettings(){
  async function send(){if(!template)return;setBusy(true);try{sendKey.current ||= crypto.randomUUID();const result=await call('/messages',{idempotency_key:sendKey.current,purpose,recipient,template:template.name,language:template.language,parameters:values,consent,consent_note:note});sendKey.current=null;setNotice(result.status==='sent'?'Meta accepted the message. Waiting for delivery confirmation.':result.status==='failed'?`Meta rejected the message: ${result.error||'check template and sender configuration.'}`:result.status==='unknown'?`Delivery outcome is unknown. Check Meta before retrying. ${result.error||''}`:`Message status: ${result.status||'queued'}. ${result.error||'One credit reserved.'}`);await refresh();}catch(e){setNotice(e instanceof Error?e.message:'Send failed')}finally{setBusy(false)}}
  if(!can('account.manage'))return null;
  return <section className="mb-5 rounded-xl border bg-card p-5 space-y-4"><h3 className="text-lg font-semibold">WhatsApp · Hash for Gamers</h3><p className="text-sm text-muted-foreground">Send approved messages from the shared HFG number. One credit per message; confirmed failures return the credit.</p>
- {notice&&<p role="status">{notice}</p>}{data&&<><p>{data.configured?'Sender enabled':'Sender setup pending'} · <strong>{data.credits} credits</strong></p><div className="flex gap-3"><Button disabled={busy||!data.configured||!data.pack_price_paise} onClick={()=>void buy()}>Buy 100 messages · ₹{(data.pack_price_paise/100).toFixed(2)}</Button><Button variant="outline" disabled={busy} onClick={()=>void refresh().catch(e=>setNotice(e.message))}>Refresh balance & history</Button></div>
+ {notice&&<p role="status">{notice}</p>}{data&&<><p>{data.configured?'Sender enabled':'Sender setup pending'} · <strong>{data.credits} credits</strong></p><div className="flex gap-3"><Button disabled={busy||!data.configured||!data.pack_price_paise} onClick={()=>void buy()}>Buy 100 messages · {inr((data.pack_price_paise/100))}</Button><Button variant="outline" disabled={busy} onClick={()=>void refresh().catch(e=>setNotice(e.message))}>Refresh balance & history</Button></div>
  {selectedCafeId&&<WhatsAppPreferences key={selectedCafeId} vendorId={Number(selectedCafeId)} templates={data.templates}/>}
  <fieldset disabled={busy||!data.configured||data.credits<1} className="space-y-3"><legend className="font-medium">Send a message</legend>
  <label className="block text-sm">Purpose<select className="block w-full rounded border bg-background p-2" value={purpose} onChange={e=>{setPurpose(e.target.value);sendKey.current=null}}><option value="updates">Customer update</option><option value="promotions">Promotion</option></select></label>

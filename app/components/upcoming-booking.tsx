@@ -23,6 +23,7 @@ import MealDetailsModal from "./mealsDetailmodal";
 import { useSocket } from "../context/SocketContext";
 import { useApiClient } from "@/app/hooks/useApiClient";
 import { useTimeFormat } from "@/app/hooks/useTimeFormat";
+import { inr } from "@/lib/money";
 
 
 // Helper function for getting platform icons
@@ -563,7 +564,7 @@ export function UpcomingBookings({
         const noShowFee = Number(data?.no_show_fee || 0)
         showToast(
           noShowFee > 0
-            ? `Marked no-show. Fee retained: ₹${noShowFee.toFixed(0)}`
+            ? `Marked no-show. Fee retained: ${inr(noShowFee)}`
             : "Marked no-show successfully",
           "success"
         )
@@ -962,7 +963,7 @@ export function UpcomingBookings({
       const retainedFee = Number(result?.no_show_fee_total || 0)
       showToast(
         retainedFee > 0
-          ? `Marked no-show. Fee retained: ₹${retainedFee.toFixed(0)}`
+          ? `Marked no-show. Fee retained: ${inr(retainedFee)}`
           : "Marked no-show successfully",
         "success"
       )

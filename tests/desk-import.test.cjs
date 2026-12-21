@@ -23,6 +23,7 @@ for (const statusWorkbook of [false,true]) test(statusWorkbook ? "Real cafe head
   let index = 0
   const module = {exports:{}}
   const deps = {
+    "@/lib/money": require("./money-module.cjs"),
     react: {...React, useState(initial) {
       const i = index++
       if (!(i in state)) state[i] = initial

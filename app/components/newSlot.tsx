@@ -166,6 +166,7 @@ import {
   resolveConsoleIcon as resolveCatalogIcon,
   type ConsoleCatalogItem,
 } from "./console-catalog"
+import { inr } from "@/lib/money";
 
 interface SelectedMeal {
   menu_item_id: number
@@ -1729,15 +1730,15 @@ const getEffectivePrice = (slot: SelectedSlot): number => {
               <div className="mt-2 grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 xl:grid-cols-3">
                 <div className="min-w-0 rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-3 py-2">
                   <p className="text-xs uppercase tracking-wide text-emerald-700 dark:text-emerald-300">Limit</p>
-                  <p className="break-words text-base font-semibold text-emerald-900 dark:text-emerald-100">₹{Number(creditAccount.credit_limit || 0).toFixed(2)}</p>
+                  <p className="break-words text-base font-semibold text-emerald-900 dark:text-emerald-100">{inr(Number(creditAccount.credit_limit || 0))}</p>
                 </div>
                 <div className="min-w-0 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2">
                   <p className="text-xs uppercase tracking-wide text-amber-700 dark:text-amber-300">Outstanding</p>
-                  <p className="break-words text-base font-semibold text-amber-900 dark:text-amber-100">₹{Number(creditAccount.outstanding_amount || 0).toFixed(2)}</p>
+                  <p className="break-words text-base font-semibold text-amber-900 dark:text-amber-100">{inr(Number(creditAccount.outstanding_amount || 0))}</p>
                 </div>
                 <div className="min-w-0 rounded-lg border border-blue-500/20 bg-blue-500/10 px-3 py-2 min-[480px]:col-span-2 xl:col-span-1">
                   <p className="text-xs uppercase tracking-wide text-blue-700 dark:text-blue-300">Available</p>
-                  <p className="break-words text-base font-semibold text-blue-900 dark:text-blue-100">₹{availableCreditAmount.toFixed(2)}</p>
+                  <p className="break-words text-base font-semibold text-blue-900 dark:text-blue-100">{inr(availableCreditAmount)}</p>
                 </div>
               </div>
             ) : (
@@ -1749,7 +1750,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => {
         </div>
       )}
 
-      {paymentType === 'Monthly Credit' && creditAccount?.is_active && <p role="status" className={`text-xs ${totalAmount>availableCreditAmount?'text-red-500':'text-muted-foreground'}`}>{totalAmount>availableCreditAmount ? `This booking exceeds available credit by ₹${(totalAmount-availableCreditAmount).toFixed(2)}. Collect payment or review the account limit.` : `Available after booking: ₹${(availableCreditAmount-totalAmount).toFixed(2)}`}</p>}
+      {paymentType === 'Monthly Credit' && creditAccount?.is_active && <p role="status" className={`text-xs ${totalAmount>availableCreditAmount?'text-red-500':'text-muted-foreground'}`}>{totalAmount>availableCreditAmount ? `This booking exceeds available credit by ${inr((totalAmount-availableCreditAmount))}. Collect payment or review the account limit.` : `Available after booking: ${inr((availableCreditAmount-totalAmount))}`}</p>}
       <AnimatePresence>
         {paymentType === 'Pass'  && (
           <motion.div
@@ -1988,7 +1989,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => {
       } else if (!creditAccount?.is_active) {
         newErrors.payment = 'Monthly credit account is not configured for this customer'
       } else if (availableCreditAmount < totalAmount) {
-        newErrors.payment = `Available credit is ₹${availableCreditAmount.toFixed(2)}, booking needs ₹${totalAmount.toFixed(2)}`
+        newErrors.payment = `Available credit is ${inr(availableCreditAmount)}, booking needs ${inr(totalAmount)}`
       }
     }
 
@@ -2352,7 +2353,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                       {matchingDeskCards.length > 1 ? <select aria-label="Session rate variant" className="rounded border bg-background p-1" value={effectiveDeskChoice} onChange={e => setDeskChoice(e.target.value)}>
                         {matchingDeskCards.map(card => <option key={card.profile} value={card.profile}>{rateLabel(card)}</option>)}
                       </select> : deskCard ? <span className="font-medium">{rateLabel(deskCard)}</span> : null}
-                      {deskCard && <span className="text-emerald-500">₹{deskPrice}</span>}
+                      {deskCard && <span className="text-emerald-500">{inr(deskPrice)}</span>}
                       {!matchingDeskCards.length && <span role="alert" className="text-amber-500">No rate covers this duration and player count.</span>}
                     </div>}
                     {deskCard && selectedSlots.length > 0 && <DeskConsolePicker key={`${activePickerConsole}-${deskCard.profile}`} vendor={settingsVendorId} game={Number(activePickerConsole)} profile={deskCard.profile} date={normalizeBookedDate(selectedSlots[0].date)} slotIds={selectedSlots.map(slot=>slot.slot_id)} quantity={isSquadMode && squadConsoleGroup === "pc" ? squadPlayerCount : 1} onChange={setDeskConsoleIds} />}
@@ -2375,11 +2376,11 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                                   <>
                                     {isOffer && (
                                       <span className="text-xs text-zinc-400 line-through">
-                                        ₹{slot.console_price}
+                                        {inr(slot.console_price)}
                                       </span>
                                     )}
                                     <span className="slot-booking-price">
-                                      ₹{getEffectivePrice(slot)}
+                                      {inr(getEffectivePrice(slot))}
                                     </span>
                                     {isOffer && (
                                       <span className="slot-booking-offer">
@@ -2807,9 +2808,9 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                     <div className="space-y-2">
                       <div className="flex justify-between items-center py-2 border-b border-zinc-200 dark:border-zinc-600">
                         <span className="text-zinc-600 dark:text-zinc-400">
-                          Gaming Charges{!deskCard && isSquadMode && squadUsesDiscountEngine ? ` (₹${consoleUnitTotal} x ${squadPlayerCount})` : ""}:
+                          Gaming Charges{!deskCard && isSquadMode && squadUsesDiscountEngine ? ` (${inr(consoleUnitTotal)} x ${squadPlayerCount})` : ""}:
                         </span>
-                        <span className="font-medium text-zinc-800 dark:text-white">₹{consoleTotal}</span>
+                        <span className="font-medium text-zinc-800 dark:text-white">{inr(consoleTotal)}</span>
                       </div>
 
                       {isSquadMode && (
@@ -2824,7 +2825,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                           <span className="text-emerald-700 dark:text-emerald-300 font-medium">
                             Squad Discount ({squadDiscountPercent}%):
                           </span>
-                          <span className="font-bold text-emerald-600 dark:text-emerald-300">-₹{squadDiscountAmount}</span>
+                          <span className="font-bold text-emerald-600 dark:text-emerald-300">-{inr(squadDiscountAmount)}</span>
                         </div>
                       )}
 
@@ -2877,7 +2878,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                               +
                             </button>
                             <span className="w-16 text-right text-sm font-medium text-zinc-800 dark:text-white">
-                              ₹{extraControllerFare}
+                              {inr(extraControllerFare)}
                             </span>
                           </div>
                         </div>
@@ -2906,18 +2907,18 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                                       {meal.name}
                                     </span>
                                     <div className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
-                                      {meal.category} • ₹{meal.price} × {meal.quantity}
+                                      {meal.category} • {inr(meal.price)} × {meal.quantity}
                                     </div>
                                   </div>
                                   <span className="text-sm font-bold text-zinc-800 dark:text-white">
-                                    ₹{meal.total}
+                                    {inr(meal.total)}
                                   </span>
                                 </div>
                               </div>
                             ))}
                             <div className="border-t border-zinc-200 pt-2 text-right dark:border-zinc-600">
                               <span className="text-sm font-bold text-zinc-800 dark:text-white">
-                                Meals Total: ₹{mealsTotal}
+                                Meals Total: {inr(mealsTotal)}
                               </span>
                             </div>
                           </div>
@@ -2937,7 +2938,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
             <div className="slot-booking-actions">
               <div className="slot-booking-footer-total">
                 <span>Total payable</span>
-                <strong>₹{totalAmount.toLocaleString("en-IN")}</strong>
+                <strong>{inr(totalAmount)}</strong>
               </div>
               <Button
                 type="button"

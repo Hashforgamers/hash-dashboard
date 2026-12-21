@@ -25,6 +25,7 @@ import {
 import { BOOKING_URL } from '@/src/config/env';
 import { ConsoleType } from './types';
 import MealSelector from './mealSelector';
+import { inr } from "@/lib/money";
 
 interface PrivateBookingFormProps {
   onBack: () => void;
@@ -343,7 +344,7 @@ const PrivateBookingForm: React.FC<PrivateBookingFormProps> = ({ onBack }) => {
             </div>
             <div className="flex justify-between items-center py-1">
               <span className="text-zinc-600 dark:text-zinc-400">Total Amount</span>
-              <span className="font-bold text-emerald-600 text-lg">₹{totalAmount}</span>
+              <span className="font-bold text-emerald-600 text-lg">{inr(totalAmount)}</span>
             </div>
           </div>
 
@@ -576,7 +577,7 @@ const PrivateBookingForm: React.FC<PrivateBookingFormProps> = ({ onBack }) => {
                       <div className="flex flex-col items-center gap-1">
                         <GameController2 className="w-5 h-5" />
                         <span className="font-medium">{game.name}</span>
-                        <span className="text-xs text-zinc-500">₹{game.price}/hr</span>
+                        <span className="text-xs text-zinc-500">{inr(game.price)}/hr</span>
                       </div>
                     </motion.button>
                   ))}
@@ -685,10 +686,10 @@ const PrivateBookingForm: React.FC<PrivateBookingFormProps> = ({ onBack }) => {
                           <div key={meal.menu_item_id} className="bg-amber-50 dark:bg-amber-900/20 rounded p-2 text-xs">
                             <div className="flex justify-between">
                               <span className="font-medium">{meal.name}</span>
-                              <span className="font-bold text-amber-600">₹{meal.total}</span>
+                              <span className="font-bold text-amber-600">{inr(meal.total)}</span>
                             </div>
                             <div className="text-zinc-500">
-                              {meal.quantity} × ₹{meal.price}
+                              {meal.quantity} × {inr(meal.price)}
                             </div>
                           </div>
                         ))}
@@ -750,12 +751,12 @@ const PrivateBookingForm: React.FC<PrivateBookingFormProps> = ({ onBack }) => {
 
                   <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-700">
                     <span className="text-zinc-600 dark:text-zinc-400">Slot Cost</span>
-                    <span className="font-medium">₹{slotCost}</span>
+                    <span className="font-medium">{inr(slotCost)}</span>
                   </div>
 
                   <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-700">
                     <span className="text-zinc-600 dark:text-zinc-400">Meals/Extras</span>
-                    <span className="font-medium">₹{mealsTotal}</span>
+                    <span className="font-medium">{inr(mealsTotal)}</span>
                   </div>
 
                   <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-700">
@@ -784,7 +785,7 @@ const PrivateBookingForm: React.FC<PrivateBookingFormProps> = ({ onBack }) => {
 
                   <div className="flex justify-between py-2 bg-purple-50 dark:bg-purple-900/30 rounded px-2">
                     <span className="font-bold text-zinc-800 dark:text-white text-sm">Total</span>
-                    <span className="font-bold text-lg text-purple-600">₹{totalAmount}</span>
+                    <span className="font-bold text-lg text-purple-600">{inr(totalAmount)}</span>
                   </div>
                 </div>
               </motion.div>
@@ -843,7 +844,7 @@ const PrivateBookingForm: React.FC<PrivateBookingFormProps> = ({ onBack }) => {
             ) : (
               <div className="flex items-center justify-center gap-2">
                 <CheckCircle className="w-4 h-4" />
-                Create Private Booking - ₹{totalAmount}
+                Create Private Booking - {inr(totalAmount)}
               </div>
             )}
           </motion.button>

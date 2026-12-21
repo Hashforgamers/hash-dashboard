@@ -13,6 +13,7 @@ import { ShoppingCart, Loader2, CheckCircle, Package, RefreshCw, AlertCircle } f
 import Image from "next/image"
 import { VENDOR_ONBOARD_URL } from '@/src/config/env';
 import { useModuleCache } from "@/app/hooks/useModuleCache";
+import { inr } from "@/lib/money";
 
 interface Product {
   product_id: string;
@@ -190,7 +191,7 @@ const VendorOrderPage: React.FC = () => {
               <span>Review order ({Object.keys(orderItems).length})</span>
             </button>
             <div className={badgeVariants({ variant: "neutral" })}>
-              ₹{totalAmount.toFixed(2)}
+              {inr(totalAmount)}
             </div>
           </div>
         </div>
@@ -266,7 +267,7 @@ const VendorOrderPage: React.FC = () => {
                     <div className="space-y-1 p-tight">
                       <h3 className="truncate text-sm font-semibold text-foreground">{product.name}</h3>
                       <div className="flex items-center justify-between pt-0.5">
-                        <span className="text-xs font-semibold text-foreground">₹{product.price}</span>
+                        <span className="text-xs font-semibold text-foreground">{inr(product.price)}</span>
                         <span className={badgeVariants({ variant: "success" })}>
                           Stock: {product.stock}
                         </span>
@@ -320,10 +321,10 @@ const VendorOrderPage: React.FC = () => {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="body-text-small font-semibold truncate">{prod.name}</div>
-                    <div className="body-text-small truncate">Qty: {prod.qty} • ₹{prod.price} each</div>
+                    <div className="body-text-small truncate">Qty: {prod.qty} • {inr(prod.price)} each</div>
                   </div>
                   <div className="body-text font-bold shrink-0">
-                    ₹{(prod.price * prod.qty).toFixed(2)}
+                    {inr((prod.price * prod.qty))}
                   </div>
                 </div>
               ))
@@ -332,7 +333,7 @@ const VendorOrderPage: React.FC = () => {
           <DialogFooter className="p-4 border-t border-border flex flex-col gap-2">
             <div className="w-full flex items-center justify-between font-semibold body-text">
               <span>Total</span>
-              <span>₹{totalAmount.toFixed(2)}</span>
+              <span>{inr(totalAmount)}</span>
             </div>
             <button
               onClick={handleSubmitOrder}

@@ -18,6 +18,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { OffersTable } from "./offers-table";
 import { PricingOffer } from "./types";
 import { useTimeFormat } from "@/app/hooks/useTimeFormat";
+import { inr } from "@/lib/money";
 
 interface OffersSectionProps {
   offers: PricingOffer[];
@@ -154,11 +155,11 @@ export function OffersSection({
                 <CardContent className="p-4 space-y-3">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="stat-value-large text-blue-700 dark:text-blue-400">₹{offer.offered_price}</p>
+                      <p className="stat-value-large text-blue-700 dark:text-blue-400">{inr(offer.offered_price)}</p>
                       <p className="table-header-text mt-0.5">Offer Rate</p>
                     </div>
                     <div className="text-right">
-                      <p className="text-sm text-zinc-500 line-through dark:text-zinc-400">₹{offer.default_price}</p>
+                      <p className="text-sm text-zinc-500 line-through dark:text-zinc-400">{inr(offer.default_price)}</p>
                       <span className={cn(badgeVariants({ variant: "success" }), "mt-1")}>
                         {offer.discount_percentage}% OFF
                       </span>

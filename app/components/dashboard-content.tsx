@@ -19,6 +19,7 @@ import HashLoader from "./ui/HashLoader"
 import { useSocket } from "../context/SocketContext"
 import { useSubscription } from "@/hooks/useSubscription"
 import { useRouter, useSearchParams } from "next/navigation"
+import { inr, wholeRupees } from "@/lib/money";
 
 const DashboardWallet = dynamic(
   () => import('./cafe-wallet-workspace').then(module => module.CafeWalletWorkspace),
@@ -206,11 +207,11 @@ export function DashboardContent() {
         const lastNotice = lastMealNoticeRef.current
         if (!lastNotice || lastNotice.key !== noticeKey || nowTs - lastNotice.ts > 15000) {
           lastMealNoticeRef.current = { key: noticeKey, ts: nowTs }
-          showDashboardToast(`Meals added by ${customerName} (+₹${amountAdded.toFixed(0)})`, "info")
+          showDashboardToast(`Meals added by ${customerName} (+${inr(amountAdded)})`, "info")
           if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
             try {
               const browserNotif = new Notification("Meals added during session", {
-                body: `${customerName} added meals (+₹${amountAdded.toFixed(0)})`,
+                body: `${customerName} added meals (+${inr(amountAdded)})`,
                 icon: "/favicon.ico",
                 tag: `meals_${bookingId || "unknown"}`
               })
@@ -263,8 +264,8 @@ export function DashboardContent() {
     todayBookingsChange: realTimeStats.todayBookingsChange ?? dashboardData?.stats?.todayBookingsChange ?? 0
   }
 
-  const moneyFormat = { style: "currency", currency: "INR", minimumFractionDigits: 2 } as const
-  const formatMoney = (value?: number) => `₹${Number(value || 0).toFixed(2)}`
+  const moneyFormat = { style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 0 } as const
+  const formatMoney = (value?: number) => `${inr(Number(value || 0))}`
 
   const topMetricsStrip = (
     <motion.div
@@ -295,7 +296,7 @@ export function DashboardContent() {
               <p
                 className="text-sm font-semibold text-foreground sm:text-base"
               >
-                {showEarnings ? <NumberFlow value={Number(currentStats.netEarnings || 0)} locales="en-IN" format={moneyFormat} /> : "₹•••••"}
+                {showEarnings ? <NumberFlow value={wholeRupees(currentStats.netEarnings)} locales="en-IN" format={moneyFormat} /> : "₹•••••"}
               </p>
               <span className="text-[10px] font-medium text-zinc-400">Today</span>
             </div>
@@ -361,7 +362,7 @@ export function DashboardContent() {
               <p
                 className="text-sm font-semibold text-foreground sm:text-base"
               >
-                {showPending ? <NumberFlow value={Number(currentStats.netPendingAmount || 0)} locales="en-IN" format={moneyFormat} /> : "₹•••••"}
+                {showPending ? <NumberFlow value={wholeRupees(currentStats.netPendingAmount)} locales="en-IN" format={moneyFormat} /> : "₹•••••"}
               </p>
               <div className="flex items-center gap-1 text-[10px] text-zinc-400">
                 <div className="h-1.5 w-1.5 rounded-full bg-amber-500" />

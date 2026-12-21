@@ -9,6 +9,7 @@ import {
   CheckCircle2, Users, User, Phone
 } from 'lucide-react';
 import { BOOKING_URL, DASHBOARD_URL } from '@/src/config/env';
+import { inr } from "@/lib/money";
 
 interface MealDetail {
   id: number;
@@ -655,7 +656,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                       <div className="mt-3 rounded-md border border-blue-300/60 bg-white/80 p-2 dark:border-blue-700 dark:bg-zinc-900/50">
                         <div className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold text-blue-700 dark:text-blue-300">
                           <span>Who Was Served What</span>
-                          <span>Attributed: ₹{attributedMealTotal.toFixed(2)}</span>
+                          <span>Attributed: {inr(attributedMealTotal)}</span>
                         </div>
                         <div className="space-y-2">
                           {memberMealSummary.map((entry, idx) => (
@@ -664,13 +665,13 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                                 <span className="font-medium text-zinc-800 dark:text-zinc-100">
                                   {entry.member_name || `Player ${entry.member_position || ""}`}
                                 </span>
-                                <span className="text-blue-700 dark:text-blue-300">₹{Number(entry.total || 0).toFixed(2)}</span>
+                                <span className="text-blue-700 dark:text-blue-300">{inr(Number(entry.total || 0))}</span>
                               </div>
                               <div className="mt-1 space-y-1 text-[11px] text-zinc-700 dark:text-zinc-200">
                                 {(entry.meals || []).map((meal, mealIdx) => (
                                   <div key={`ledger-summary-${idx}-meal-${mealIdx}`} className="flex items-center justify-between">
                                     <span>{meal.name || "Item"} x{Number(meal.quantity || 0)}</span>
-                                    <span>₹{Number(meal.total || 0).toFixed(2)}</span>
+                                    <span>{inr(Number(meal.total || 0))}</span>
                                   </div>
                                 ))}
                               </div>
@@ -679,7 +680,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                         </div>
                         {unattributedMealTotal > 0.01 && (
                           <div className="mt-2 rounded border border-amber-300/70 bg-amber-50/80 px-2 py-1.5 text-[11px] text-amber-800 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200">
-                            Unassigned meals: ₹{unattributedMealTotal.toFixed(2)} (added without selecting a squad member)
+                            Unassigned meals: {inr(unattributedMealTotal)} (added without selecting a squad member)
                           </div>
                         )}
                       </div>
@@ -746,14 +747,14 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                                 {meal.menu_item_name}
                               </h4>
                               <span className="font-bold text-emerald-600 text-sm sm:text-base ml-2">
-                                ₹{meal.total_price}
+                                {inr(meal.total_price)}
                               </span>
                             </div>
                             <p className="text-xs text-emerald-600 dark:text-emerald-400">
                               {meal.category_name}
                             </p>
                             <div className="flex items-center justify-between text-xs text-emerald-700 dark:text-emerald-300">
-                              <span>₹{meal.unit_price} × {meal.quantity}</span>
+                              <span>{inr(meal.unit_price)} × {meal.quantity}</span>
                             </div>
                             {isSquadBooking && (
                               <div className="text-[11px] text-emerald-800 dark:text-emerald-200">
@@ -879,7 +880,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                               {meal.name} × {meal.quantity}
                             </span>
                             <span className="font-medium text-blue-800 dark:text-blue-200">
-                              ₹{meal.total}
+                              {inr(meal.total)}
                             </span>
                           </div>
                         ))}
@@ -887,7 +888,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                           <span className="font-semibold text-blue-800 dark:text-blue-200 text-sm">
                             Additional Total:
                           </span>
-                          <span className="font-bold text-blue-600">₹{totalNewMealsPrice}</span>
+                          <span className="font-bold text-blue-600">{inr(totalNewMealsPrice)}</span>
                         </div>
                       </div>
                     </motion.div>
@@ -1003,7 +1004,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                                     layout
                                     className="mt-1 text-right text-[11px] font-semibold text-emerald-700 sm:mt-2 sm:text-sm"
                                   >
-                                    Subtotal: ₹{(quantity * item.price).toFixed(2)}
+                                    Subtotal: {inr((quantity * item.price))}
                                   </motion.p>
                                 )}
                               </div>
@@ -1026,7 +1027,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                     Adding {totalNewItems} item{totalNewItems !== 1 ? 's' : ''} to booking
                   </p>
                   <p className="font-semibold text-zinc-800 dark:text-white text-sm sm:text-base">
-                    Additional Cost: ₹{totalNewMealsPrice}
+                    Additional Cost: {inr(totalNewMealsPrice)}
                   </p>
                 </div>
                 <button
@@ -1055,7 +1056,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                 ) : (
                   <>
                     <Save className="w-4 h-4" />
-                    Add ₹{totalNewMealsPrice} to Order
+                    Add {inr(totalNewMealsPrice)} to Order
                   </>
                 )}
               </motion.button>

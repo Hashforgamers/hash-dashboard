@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Pencil, Trash2, PlusCircle, Utensils, Pizza, Loader2 } from "lucide-react";
 import { DASHBOARD_URL } from "@/src/config/env";
+import { inr } from "@/lib/money";
 
 // UTIL LOADER ICON
 function Loader() {
@@ -230,7 +231,7 @@ export default function ManageExtrasPageContent() {
                         </div>
                         <div className="flex items-center gap-3">
                           <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
-                            ₹{menu.price}
+                            {inr(menu.price)}
                           </span>
                           <EditMenuDialog
                             categoryId={category.id}

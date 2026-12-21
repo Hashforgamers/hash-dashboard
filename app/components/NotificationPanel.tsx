@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { BOOKING_URL } from '@/src/config/env'
 import { useTimeFormat } from '@/app/hooks/useTimeFormat'
+import { inr } from "@/lib/money";
 
 
 interface PayAtCafeNotification {
@@ -648,7 +649,7 @@ export function NotificationPanel({
                     if(notification.kind==='cafe_continuation') {
                       return <div key={notification.notification_id} role="status" className="dashboard-module-card rounded-lg border border-amber-400/35 p-3">
                         <p className="text-sm font-semibold">Owner approval needed</p>
-                        <p className="mt-1 text-xs">Gamer {notification.userId} requests {notification.minutes} more minutes for ₹{(notification.amount/100).toFixed(2)}, payable after play.</p>
+                        <p className="mt-1 text-xs">Gamer {notification.userId} requests {notification.minutes} more minutes for {inr((notification.amount/100))}, payable after play.</p>
                         <p className="mt-1 text-xs">Review in Live Sessions. Expires {showClock(new Date(notification.expiresAt))}.</p>
                         <Button variant="outline" className="mt-2 h-8 text-xs" onClick={()=>{onClose();window.location.href='/';}}>Open live sessions</Button>
                       </div>
@@ -695,7 +696,7 @@ export function NotificationPanel({
                             <div className="rounded-lg border border-blue-400/40 bg-blue-500/10 p-3 text-center">
                               <span className="text-xs text-blue-200">Amount to collect</span>
                               <div className="text-base font-semibold tabular-nums text-blue-200">
-                                ₹{Number(mealNotice.amount_added || 0).toFixed(0)}
+                                {inr(Number(mealNotice.amount_added || 0))}
                               </div>
                             </div>
                             <div className="flex justify-end">
@@ -881,7 +882,7 @@ export function NotificationPanel({
                             </p>
                             <div className="text-center">
                               <span className="text-base font-semibold tabular-nums text-amber-300">
-                                ₹{payNotice.total_amount ?? payNotice.game.single_slot_price}
+                                {inr(payNotice.total_amount ?? payNotice.game.single_slot_price)}
                               </span>
                             </div>
                             {/* ✅ NEW: Subtle reminder so vendor knows what to do */}
@@ -1084,7 +1085,7 @@ export function NotificationPanel({
                               <div key={`${selectedQueueStatus}-${item.booking_id}`} className="rounded-md border border-border bg-muted/30 p-2 text-xs">
                                 <div className="flex items-center justify-between gap-2">
                                   <p className="font-semibold text-foreground">{item.username}</p>
-                                  <span className="font-semibold text-amber-300">₹{Number(item.amount || 0).toFixed(0)}</span>
+                                  <span className="font-semibold text-amber-300">{inr(Number(item.amount || 0))}</span>
                                 </div>
                                 <p className="text-muted-foreground">{item.game_name}</p>
                                 <p className="text-muted-foreground">{formatDisplayDate(item.date)} • {showRange(item.time)}</p>

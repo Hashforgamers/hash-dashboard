@@ -7,6 +7,7 @@ import {useSocket} from '@/app/context/SocketContext';
 import {BOOKING_URL} from '@/src/config/env';
 import {creditAuthHeaders} from '@/lib/credit-auth';
 import styles from './pay-at-cafe-requests.module.css';
+import { inr } from "@/lib/money";
 
 type Request = {
   bookingId:number; vendorId?:number; batch_id?:string; username?:string;
@@ -102,7 +103,7 @@ export default function PayAtCafeRequests({vendorId}:{vendorId:number|null}){
     <div className={styles.body}>
     {error&&<p role="alert" className={styles.error}>{error}</p>}
     {loading?<div className={styles.empty}><Loader2 size={18} className="animate-spin"/><span>Loading requests…</span></div>:row?<>
-      <div className={styles.customer}><div><p className={styles.name}>{row.username||'Player'}</p><p className={styles.meta}>{row.game?.game_name||row.consoleType||'Gaming session'}{Number(row.slot_count)>1?` · ${row.slot_count} slots`:''}</p></div><div className={styles.amount}>₹{Number(row.total_amount??row.slot_price?.single_slot_price??0).toLocaleString('en-IN')}</div></div>
+      <div className={styles.customer}><div><p className={styles.name}>{row.username||'Player'}</p><p className={styles.meta}>{row.game?.game_name||row.consoleType||'Gaming session'}{Number(row.slot_count)>1?` · ${row.slot_count} slots`:''}</p></div><div className={styles.amount}>{inr(Number(row.total_amount??row.slot_price?.single_slot_price??0))}</div></div>
       <p className={styles.schedule}><Clock3 size={12}/><span>{bookingDate(row.date)} · {row.time||'Time unavailable'}</span></p>
     </>:!error?<div className={styles.empty}><span className={styles.emptyIcon}><Check size={17}/></span><p>No pending requests</p></div>:null}
     </div>

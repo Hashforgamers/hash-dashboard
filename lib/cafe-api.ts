@@ -1,3 +1,4 @@
+import { inrFromPaise } from "./money";
 import { DASHBOARD_URL } from '@/src/config/env';
 
 export class CafeApiError extends Error {
@@ -15,10 +16,11 @@ export async function cafeCall<T>(path: string, body?: unknown, method = body ==
   return result;
 }
 
-export const rupees = (paise: number) => new Intl.NumberFormat('en-IN', {style:'currency', currency:'INR'}).format(paise / 100);
+// Whole rupees only: desk cash has no paise.
+export const rupees = (paise: number) => inrFromPaise(paise);
 export function paise(value: string) {
-  if (!/^\d+(\.\d{1,2})?$/.test(value)) throw new Error('Enter a valid amount with at most two decimal places');
-  const result = Math.round(Number(value) * 100);
+  if (!/^\d+$/.test(value.trim())) throw new Error('Enter the amount in whole rupees');
+  const result = Math.round(Number(value.trim()) * 100);
   if (!Number.isSafeInteger(result)) throw new Error('Amount is too large');
   return result;
 }

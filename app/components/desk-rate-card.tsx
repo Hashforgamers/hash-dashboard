@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react"
 import { ConsoleLinks } from "./desk-console-mapping"
 import { BOOKING_URL } from "@/src/config/env"
 import { creditAuthHeaders } from "@/lib/credit-auth"
+import { inr } from "@/lib/money";
 
 export type PriceRule = { min_minutes: number; max_minutes: number | null; min_players: number; max_players: number; amount: string; unit_minutes: number; per_player: boolean }
 export type RateDefinition = { console_ids?: number[]; name: string; model_name: string; screen_size_inches: number | null; game_variant: string; controllers_included: boolean; rules: PriceRule[] }
@@ -173,7 +174,7 @@ export default function DeskRateEditor({ vendor, games, baseRate, title }: { ven
             <label className="text-xs">Unit · min<input required disabled={!rule.unit_minutes} type="number" min={1} max={10080} step={1} className={input} value={rule.unit_minutes || ""} onChange={e => updateRule(index, { unit_minutes: Number(e.target.value) })} /></label>
           </div><div className="mt-2 text-right"><button type="button" disabled={draft.rules.length === 1 || busy} className={button} onClick={() => setDraft({ ...draft, rules: draft.rules.filter((_, i) => i !== index) })}>Remove rule</button></div>
         </fieldset>)}</div>
-        <div className="flex flex-wrap items-center gap-3 rounded-lg bg-muted/30 p-3 text-xs"><strong>Test price</strong><label>Minutes<input type="number" min={1} className={`${input} w-24`} value={previewMinutes} onChange={e => setPreviewMinutes(Number(e.target.value))} /></label><label>Players<input type="number" min={1} max={1000} className={`${input} w-24`} value={previewPlayers} onChange={e => setPreviewPlayers(Number(e.target.value))} /></label><span aria-live="polite">{quote === null ? "No single matching rule" : `Gaming charges ₹${quote.toFixed(2)}`}</span><span className="text-muted-foreground">Before discounts and extras. Time-unit rates are prorated.</span></div>
+        <div className="flex flex-wrap items-center gap-3 rounded-lg bg-muted/30 p-3 text-xs"><strong>Test price</strong><label>Minutes<input type="number" min={1} className={`${input} w-24`} value={previewMinutes} onChange={e => setPreviewMinutes(Number(e.target.value))} /></label><label>Players<input type="number" min={1} max={1000} className={`${input} w-24`} value={previewPlayers} onChange={e => setPreviewPlayers(Number(e.target.value))} /></label><span aria-live="polite">{quote === null ? "No single matching rule" : `Gaming charges ${inr(quote)}`}</span><span className="text-muted-foreground">Before discounts and extras. Time-unit rates are prorated.</span></div>
         <div className="flex justify-end gap-2"><button type="button" className={button} disabled={saving} onClick={() => { setDraft(null); setEditing(null); setModeDraft(null) }}>Cancel</button><button disabled={busy || !game} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">{saving ? "Saving…" : editing ? "Save changes" : "Save & enable"}</button></div>
       </form>}
     </>

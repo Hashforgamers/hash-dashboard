@@ -65,6 +65,7 @@ import {
   squadRowKey,
   toBackendPricingKey,
 } from "./console-pricing/utils";
+import { inr } from "@/lib/money";
 
 export default function ConsolePricing() {
   const { reportError, confirmAction, feedback } = useActionFeedback();
@@ -669,7 +670,7 @@ export default function ConsolePricing() {
       return;
     }
 
-    if (!(await confirmAction({ title: "Save credit limit?", description: `Set this gamer's credit limit to ₹${Number(creditForm.credit_limit || 0).toFixed(2)}.`, action: "Save limit" }))) return;
+    if (!(await confirmAction({ title: "Save credit limit?", description: `Set this gamer's credit limit to ${inr(Number(creditForm.credit_limit || 0))}.`, action: "Save limit" }))) return;
     setIsSavingCredit(true);
     setCreditError(null);
     try {
@@ -1090,7 +1091,7 @@ export default function ConsolePricing() {
     if (!Number.isNaN(parsed) && parsed > maxTotal) {
       setSquadRuleWarnings((prev) => ({
         ...prev,
-        [rowKey]: `Discounted price is more than base price. Max allowed is ₹${maxTotal}.`,
+        [rowKey]: `Discounted price is more than base price. Max allowed is ${inr(maxTotal)}.`,
       }));
     } else {
       setSquadRuleWarnings((prev) => {
@@ -1592,7 +1593,7 @@ export default function ConsolePricing() {
                         {controllerPreviewQuantities.map((qty) => (
                           <div key={`${console.type}-${qty}`} className="dashboard-module-card rounded-md p-2">
                             <p className="body-text-muted">{qty} controller{qty > 1 ? "s" : ""}</p>
-                            <p className="stat-value text-zinc-900 dark:text-blue-100">₹{calculateControllerTotal(console.type, qty)}</p>
+                            <p className="stat-value text-zinc-900 dark:text-blue-100">{inr(calculateControllerTotal(console.type, qty))}</p>
                           </div>
                         ))}
                       </div>
@@ -1699,7 +1700,7 @@ export default function ConsolePricing() {
                             </div>
                             <div>
                               <p className="card-title">{console.name}</p>
-                              <p className="text-xs text-zinc-600 dark:text-zinc-300">Base ₹{basePrice} per player</p>
+                              <p className="text-xs text-zinc-600 dark:text-zinc-300">Base {inr(basePrice)} per player</p>
                             </div>
                           </div>
                           <button
@@ -1755,7 +1756,7 @@ export default function ConsolePricing() {
                               const warningText =
                                 squadRuleWarnings[rowKey] ||
                                 (isDraftHigherThanBase
-                                  ? `Discounted price is more than base price. Max allowed is ₹${maxTotal}.`
+                                  ? `Discounted price is more than base price. Max allowed is ${inr(maxTotal)}.`
                                   : "");
 
                               return (
@@ -1814,7 +1815,7 @@ export default function ConsolePricing() {
                                         {warningText ? "Review" : "OK"}
                                       </span>
                                       <span className="text-zinc-900 dark:text-blue-100">
-                                        Unit ₹{finalUnitAmount} x {rule.players} = ₹{finalTotalAmount}
+                                        Unit {inr(finalUnitAmount)} x {rule.players} = {inr(finalTotalAmount)}
                                       </span>
                                     </div>
 
@@ -2125,7 +2126,7 @@ export default function ConsolePricing() {
                             <div>
                               <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{user?.name || `User #${account.user_id}`}</p>
                               <p className="text-xs text-zinc-600 dark:text-zinc-400">
-                                Limit ₹{account.credit_limit} • Outstanding ₹{account.outstanding_amount}
+                                Limit {inr(account.credit_limit)} • Outstanding {inr(account.outstanding_amount)}
                               </p>
                               <p className="text-xs text-zinc-600 dark:text-zinc-400">
                                 Cycle Day {account.billing_cycle_day} • Grace {account.grace_days} days
@@ -2163,7 +2164,7 @@ export default function ConsolePricing() {
                         {statementRows.map((row) => (
                           <div key={row.id} className="dashboard-module-card flex items-center justify-between rounded px-2 py-1 text-xs">
                             <span className="text-zinc-700 dark:text-zinc-300">{row.entry_type}</span>
-                            <span className="text-zinc-900 dark:text-zinc-200">₹{Number(row.amount || 0).toFixed(2)}</span>
+                            <span className="text-zinc-900 dark:text-zinc-200">{inr(Number(row.amount || 0))}</span>
                             <span className="text-zinc-500 dark:text-zinc-400">{row.booked_date || "-"}</span>
                             <span className="text-zinc-500 dark:text-zinc-400">Due: {row.due_date || "-"}</span>
                           </div>

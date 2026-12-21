@@ -10,6 +10,7 @@ import { NotificationPanel } from './NotificationPanel'
 import { useSocket } from '../context/SocketContext'
 import { BOOKING_URL } from '@/src/config/env'
 import { DASHBOARD_URL } from '@/src/config/env'
+import { inr } from "@/lib/money";
 
 type NotificationKind = "pay_at_cafe" | "meals_added" | "document_status" | "low_stock"
 
@@ -293,7 +294,7 @@ export function NotificationButton({
             latestBookingEvent?.slot_price ??
             latestBookingEvent?.game?.single_slot_price
           const notification = new Notification('New Pay at Cafe Request', {
-          body: `${username} wants to book ${gameName} for ₹${fallbackAmount ?? 0}`,
+          body: `${username} wants to book ${gameName} for ${inr(fallbackAmount ?? 0)}`,
           icon: '/favicon.ico',
           tag: `pay_at_cafe_${eventBatchId || latestBookingEvent.bookingId}`,
           requireInteraction: true

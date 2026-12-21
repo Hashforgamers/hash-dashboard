@@ -1,5 +1,6 @@
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { motion } from 'framer-motion';
+import { inr } from "@/lib/money";
 
 const data = [
   { name: "Sun", revenue: 3000 },
@@ -71,7 +72,7 @@ export function RevenueChart() {
                 fontSize={12}
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={(value) => `₹${value}`}
+                tickFormatter={(value) => `${inr(value)}`}
               />
               <Tooltip
                 content={({ active, payload }) => {
@@ -80,7 +81,7 @@ export function RevenueChart() {
                       <div className="bg-black p-3 rounded-lg border border-zinc-800">
                         <p className="text-zinc-400">{payload[0].payload.name}</p>
                         <p className="text-lg font-bold">
-                          ₹{payload[0].value}
+                          {inr(payload[0].value)}
                         </p>
                       </div>
                     );

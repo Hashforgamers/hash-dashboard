@@ -4,6 +4,7 @@ import { motion } from 'framer-motion'
 import { CheckCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { SelectedSlot, SelectedMeal } from '../../types/booking.types'
+import { inr } from "@/lib/money";
 
 interface SuccessModalProps {
   selectedSlots: SelectedSlot[]
@@ -62,7 +63,7 @@ export const SuccessModal = ({
           </div>
           <div className="flex justify-between items-center py-2 border-t border-emerald-200 dark:border-emerald-700">
             <span className="text-zinc-600 dark:text-zinc-400">Total Amount:</span>
-            <span className="font-bold text-emerald-600 text-xl">₹{totalAmount}</span>
+            <span className="font-bold text-emerald-600 text-xl">{inr(totalAmount)}</span>
           </div>
         </div>
 

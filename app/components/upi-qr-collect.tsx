@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { CheckCircle, Loader2 } from "lucide-react";
 import { creditAuthHeaders } from "@/lib/credit-auth";
 import { BOOKING_URL } from "@/src/config/env";
+import { inr } from "@/lib/money";
 
 // Desk UPI QR: the customer pays HFG's Razorpay account; the server marks the bill paid
 // once Razorpay confirms the payment, and keeps the cafe payout as "settlement pending".
@@ -35,7 +36,7 @@ export async function upiQrRequest(vendorId: number, path: string, method: "GET"
   return data as UpiQrState;
 }
 
-export function createUpiQr(vendorId: number, bookingId: number, body: { booking_types?: string[]; waive_off_amount?: number; booking_ids?: number[] }) {
+export function createUpiQr(vendorId: number, bookingId: number, body: { booking_types?: string[]; waive_off_amount?: number; booking_ids?: number[]; bill_played_time?: boolean; played_until?: string }) {
   return upiQrRequest(vendorId, `bookings/${bookingId}/upi-qr`, "POST", body);
 }
 
@@ -154,7 +155,7 @@ export function UpiQrPanel({ vendorId, qr, now, busy, paidLabel, onCancel, onNew
   onPaidAction: () => void;
   paidActionLabel: string;
 }) {
-  const amount = `₹${(qr.amount_paise / 100).toFixed(2)}`;
+  const amount = `${inr((qr.amount_paise / 100))}`;
   const secondsLeft = qr.close_by ? Math.max(0, Math.floor((Date.parse(qr.close_by) - now) / 1000)) : 0;
   const expired = qr.status === "expired" || qr.status === "closed" || (qr.status === "open" && secondsLeft === 0);
   const primary = "dashboard-btn-primary w-full rounded-md px-4 py-2.5 text-sm font-medium disabled:opacity-50";

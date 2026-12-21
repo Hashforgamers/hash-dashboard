@@ -51,6 +51,7 @@ import  HashLoader  from "./ui/HashLoader";
 import { DASHBOARD_URL } from "@/src/config/env";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { normalizeConsoleSlug, resolveConsoleIcon } from "./console-catalog";
+import { inr } from "@/lib/money";
 
 
 
@@ -438,7 +439,7 @@ export function ConsoleList({ onEdit, refreshKey = 0 }: ConsoleListProps) {
                                 <TooltipContent side="top" className="max-w-xs text-xs leading-relaxed">
                                   <p>Gamer: {console.currentUsername || (console.currentBookingId || console.currentQrSessionId ? "Walk-in gamer" : "No active session. Release to free this PC.")}</p>
                                   <p>Session: {console.currentStartTime || "--"} - {console.currentEndTime || "--"}</p>
-                                  <p>Collectible: Rs {console.collectibleAmount.toFixed(2)}</p>
+                                  <p>Collectible: {inr(console.collectibleAmount)}</p>
                                 </TooltipContent>
                               </Tooltip>
                             </TooltipProvider>

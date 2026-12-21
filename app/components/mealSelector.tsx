@@ -12,6 +12,7 @@ import {
   Loader2
 } from "lucide-react";
 import { DASHBOARD_URL } from "../../src/config/env";
+import { wholeRupees } from "@/lib/money";
 
 interface MealImage {
   id: number;
@@ -421,7 +422,7 @@ const MealSelector: React.FC<MealSelectorProps> = ({
                 <div className="flex items-center gap-1">
                   <IndianRupee className="h-4 w-4 text-emerald-600 dark:text-emerald-300" />
                   <span className="text-sm font-semibold text-emerald-600 dark:text-emerald-300">
-                    {getTotalCost().toFixed(2)}
+                    {wholeRupees(getTotalCost()).toLocaleString("en-IN")}
                   </span>
                 </div>
               </div>

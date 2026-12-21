@@ -4,6 +4,7 @@ import type { ComponentType } from "react";
 import { Calendar, Clock, Loader2, Pencil, Trash2 } from "lucide-react";
 import { PricingOffer } from "./types";
 import { useTimeFormat } from "@/app/hooks/useTimeFormat";
+import { inr } from "@/lib/money";
 
 interface OffersTableProps {
   offers: PricingOffer[];
@@ -51,8 +52,8 @@ export function OffersTable({ offers, onEdit, onDelete, deletingOfferId, getCons
                   </td>
                   <td className="table-cell">
                     <div className="flex items-center gap-2">
-                      <span className="stat-value text-blue-700 dark:text-blue-400">₹{offer.offered_price}</span>
-                      <span className="body-text-muted line-through">₹{offer.default_price}</span>
+                      <span className="stat-value text-blue-700 dark:text-blue-400">{inr(offer.offered_price)}</span>
+                      <span className="body-text-muted line-through">{inr(offer.default_price)}</span>
                       <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
                         {offer.discount_percentage}%
                       </span>

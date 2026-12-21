@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "framer-motion"
 import { Loader2, Wallet, X } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { BOOKING_URL } from "@/src/config/env"
+import { inr } from "@/lib/money";
 
 export interface MonthlyCreditAccountSummary {
   id?: number
@@ -103,7 +104,7 @@ export default function CreditAccountModal({ open, vendorId, customer, onClose, 
         resolvedUserId = Number(userData.user.id)
       }
 
-      if (!await confirmDialog(`Set credit limit to ₹${Number(form.credit_limit || 0).toFixed(2)} for ${form.name}?`)) return;
+      if (!await confirmDialog(`Set credit limit to ${inr(Number(form.credit_limit || 0))} for ${form.name}?`)) return;
       const accountPayload = {
         confirmed: true,
         user_id: resolvedUserId,

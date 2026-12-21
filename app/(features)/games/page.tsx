@@ -23,6 +23,7 @@ import {
 import { jwtDecode } from "jwt-decode";
 import { compatiblePlatforms, getConsoleInfo } from "./platforms";
 import { DASHBOARD_URL } from "@/src/config/env";
+import { inr } from "@/lib/money";
 
 // Types
 interface Console {
@@ -408,7 +409,7 @@ export default function GamesManagementPage() {
                                 <span className="mr-1 text-muted-foreground">{consoleInfo.label}</span>
                                 <span className="font-medium text-foreground">#{console.console_number}</span>
                                 <span className={console.is_offer ? "ml-1 text-amber-400" : "ml-1 text-zinc-400"}>
-                                  ₹{console.price_per_hour}/hr
+                                  {inr(console.price_per_hour)}/hr
                                 </span>
                               </div>
                               <button
@@ -512,7 +513,7 @@ export default function GamesManagementPage() {
                                           : "text-zinc-500 dark:text-muted-foreground"
                                       }
                                     >
-                                      ₹{console.price_per_hour}/hr
+                                      {inr(console.price_per_hour)}/hr
                                       {console.is_offer && (
                                         <Tag className="w-3 h-3 inline ml-1" />
                                       )}
@@ -798,7 +799,7 @@ export default function GamesManagementPage() {
                                     </div>
                                     {/* ✅ Show platform price on button */}
                                     <div className="mt-0.5 text-xs font-semibold text-blue-700 dark:text-blue-300">
-                                      ₹{platform.single_slot_price}/slot
+                                      {inr(platform.single_slot_price)}/slot
                                     </div>
                                   </div>
                                   {isSelected && (
@@ -819,7 +820,7 @@ export default function GamesManagementPage() {
                             <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                               Price per slot:{" "}
                               <span className="text-blue-700 dark:text-blue-300">
-                                ₹{selectedPlatformPrice}
+                                {inr(selectedPlatformPrice)}
                               </span>
                             </p>
                             <p className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-300/70">
@@ -916,7 +917,7 @@ export default function GamesManagementPage() {
                             )}
                             {selectedPlatformPrice > 0 &&
                               selectedConsoleIds.length > 0 && (
-                                <> • ₹{selectedPlatformPrice}/slot</>
+                                <> • {inr(selectedPlatformPrice)}/slot</>
                               )}
                           </span>
                         )}

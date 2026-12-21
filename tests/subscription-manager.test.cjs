@@ -7,7 +7,7 @@ function setup(preview=null,purchases=[],cycle="monthly"){
  const state=[[plan],null,purchases,preview,1,purchases.length?'invoices':'plans',cycle,{pro:2},false,'',false];let index=0;const calls=[];const updates=[];
  const apiCall=async(path,options)=>{calls.push({path,options});if(path.endsWith('/preview'))return quote;if(path.endsWith('/pay'))return {...quote,state:'ordered',key_id:'test_key',order_id:'order-1'};return {purchases:[]};};
  const fakeReact={...React,useState:()=>{const i=index++;return[state[i],value=>updates.push({i,value})]},useEffect:()=>{},useCallback:fn=>fn};
- const modules={'react':fakeReact,'@/lib/api':{apiCall,subscriptionApi:{getPackages:async()=>({packages:[plan]}),getSubscription:async()=>({status:'none'})}},'@/hooks/useSubscription':{useSubscription:()=>({vendorId:1,refreshStatus:async()=>{}})},'@/lib/razorpay':{createRazorpayOptions:(...args)=>args,openRazorpay:async options=>calls.push({gateway:options})},'@/src/config/env':{DASHBOARD_URL:'http://test'},'@/components/ui/button':{Button:'button'},sonner:{toast:{success:()=>{}}}};
+ const modules={'react':fakeReact,'@/lib/money':require('./money-module.cjs'),'@/lib/api':{apiCall,subscriptionApi:{getPackages:async()=>({packages:[plan]}),getSubscription:async()=>({status:'none'})}},'@/hooks/useSubscription':{useSubscription:()=>({vendorId:1,refreshStatus:async()=>{}})},'@/lib/razorpay':{createRazorpayOptions:(...args)=>args,openRazorpay:async options=>calls.push({gateway:options})},'@/src/config/env':{DASHBOARD_URL:'http://test'},'@/components/ui/button':{Button:'button'},sonner:{toast:{success:()=>{}}}};
  const module={exports:{}};const code=ts.transpileModule(fs.readFileSync(require('node:path').join(__dirname,'../app/components/subscription-manager.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2020}}).outputText;
  vm.runInNewContext(code,{require:name=>modules[name]||require(name),module,exports:module.exports,Intl,Date,console});
  const tree=module.exports.SubscriptionManager();
@@ -37,7 +37,7 @@ test('pending purchase offers reconciliation and resumes the same quote',async()
  assert.equal(t.calls[0].path,'/api/vendors/1/subscription/purchases/quote-1/pay');
 });
 
-for(const [cycle,base,extra] of [['monthly','₹200.00','₹20.00'],['quarterly','₹600.00','₹60.00'],['yearly','₹2,400.00','₹240.00']]){
+for(const [cycle,base,extra] of [['monthly','₹200','₹20'],['quarterly','₹600','₹60'],['yearly','₹2,400','₹240']]){
  test(`${cycle} selection updates displayed prices and the review request`,async()=>{
   const t=setup(null,[],cycle);
   const textOf=n=>Array.isArray(n)?n.map(textOf).join(''):typeof n==='object'&&n?textOf(n.props?.children):n??'';

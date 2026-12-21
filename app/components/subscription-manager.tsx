@@ -7,11 +7,12 @@ import {DASHBOARD_URL} from "@/src/config/env";
 import {Button} from "@/components/ui/button";
 import Link from "next/link";
 import {toast} from "sonner";
+import { inrFromPaise } from "@/lib/money";
 
 type Plan={code:string;name:string;pc_limit:number;price:number;cyclePrices?:Record<string,number>;features:{plan_features?:string[];entitlements?:string[];extra_pc_monthly?:number;quarterly_price_inr?:number;yearly_price_inr?:number}};
 type Terms={package_name:string;package_code:string;pc_limit:number;extra_pcs:number;billing_cycle:string;entitlements:string[]};
 type Purchase={id:string;state:string;terms:Terms;amount_paise:number;period_start:string;period_end:string;description:string;tax_note:string;key_id?:string;order_id?:string;invoice_number?:string;activation_error?:string};
-const money=(paise:number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(paise/100);
+const money=(paise:number)=>inrFromPaise(paise);
 const date=(value:string)=>new Date(value).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
 const billingPeriods:Record<string,{label:string;months:number}>={monthly:{label:'Monthly',months:1},quarterly:{label:'Quarterly',months:3},yearly:{label:'Yearly',months:12}};
 const featureLabels:Record<string,string>={kiosk:'PC kiosk',pricing:'Console pricing',cafe_wallet:'Cafe wallet',passes:'Passes',food:'Extra services',analytics:'Reports',tournaments:'Tournaments',staff:'Team access'};
