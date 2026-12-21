@@ -403,3 +403,30 @@ export function downloadSummary(pc: Pc): { tone: "busy" | "bad" | "muted"; downl
   if (!last) return null
   return { tone: last.state === "done" ? "muted" : last.status === "cancelled" ? "muted" : "bad", download: last, text: downloadText(last), more: 0 }
 }
+
+/** "1.2.31" vs "1.2.30+39": numeric parts left to right, the same rule the kiosk uses for update_kiosk_app. */
+export function kioskVersionNewer(a: string | null | undefined, b: string | null | undefined): boolean {
+  const parts = (v: string | null | undefined) => String(v || "").split(/[.+]/).map(s => parseInt(s, 10) || 0)
+  const x = parts(a), y = parts(b)
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0)
+    if (d !== 0) return d > 0
+  }
+  return false
+}
+
+export type KioskUpdatePlan = { send: Pc[]; updating: Pc[]; current: Pc[]; offline: Pc[]; unsupported: Pc[] }
+
+/** Which linked PCs the "Update all PCs" button sends the kiosk installer to, for the active release `version`. */
+export function kioskUpdatePlan(pcs: Pc[], version: string): KioskUpdatePlan {
+  const plan: KioskUpdatePlan = { send: [], updating: [], current: [], offline: [], unsupported: [] }
+  for (const pc of pcs) {
+    if (!pc.linked) continue
+    if (pc.app_version && !kioskVersionNewer(version, pc.app_version)) plan.current.push(pc)
+    else if (pc.open_commands.some(c => c.action === "update_kiosk_app" && isOpen(c.status))) plan.updating.push(pc)
+    else if (!pc.supports.includes("update_kiosk_app")) plan.unsupported.push(pc)
+    else if (!pc.online) plan.offline.push(pc)
+    else plan.send.push(pc)
+  }
+  return plan
+}
