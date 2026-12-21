@@ -85,6 +85,12 @@ test('station states: busy, ending soon, booked soon, free, offline',()=>{
   assert.deepEqual({...m.stateCounts(list)},{free:1,busy:1,ending:1,overtime:0,booked:1,offline:1})
 })
 
+test('a new one hour walk-in shows 60:00 until its minute opens, then counts down',()=>{
+  const row={bookId:70,consoleId:3,startTime:'03:33 AM',endTime:'04:33 AM',date:'2026-12-22'}
+  const left=clock=>{const t=Date.parse(`2026-12-22T${clock}+05:30`);return m.remainingLabel(m.buildStations([{id:3,type:'pc',occupancyState:'occupied'}],{currentSlots:[row],upcomingBookings:[]},t)[0].remainingMs)}
+  assert.equal(left('03:32:28'),'1h 00m left');assert.equal(left('03:33:00'),'1h 00m left');assert.equal(left('03:33:01'),'59:59 left')
+})
+
 test('remaining time reads as a countdown and overtime',()=>{
   assert.equal(m.remainingLabel(5*60000+7000),'5:07 left');assert.equal(m.remainingLabel(-(61*60000)),'1h 01m over');assert.equal(m.remainingLabel(-(17*60000+8000)),'17m over');assert.equal(m.remainingLabel(null),'')
 })

@@ -293,7 +293,8 @@ export function buildStations(consoles: any[], landing: any, now: number): Stati
     }
     next.splice(3)
 
-    const remainingMs = end !== null ? end - now : null
+    // A walk-in's window opens on the next full minute: hold the booked time until then.
+    const remainingMs = end !== null ? end - Math.max(now, start ?? now) : null
     let state: StationState = "free"
     if (offline) state = "offline"
     else if (occupied) state = remainingMs !== null && remainingMs < 0 ? "overtime" : remainingMs !== null && remainingMs <= ENDING_SOON_MINUTES * 60000 ? "ending" : "busy"
