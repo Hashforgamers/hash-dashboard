@@ -1,16 +1,12 @@
 "use client"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Eye, Maximize2, MonitorOff, MonitorPlay, Pause, Play, X } from "lucide-react"
+import { ChevronLeft, ChevronRight, Eye, Info, Maximize2, MonitorOff, MonitorPlay, MoreHorizontal, Pause, Play, Sparkles, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useSocket } from "@/app/context/SocketContext"
 import { DASHBOARD_URL } from "@/src/config/env"
 import { cn } from "@/lib/utils"
-import { ago, pcStatus, watchablePcs, type Pc } from "@/lib/pc-manage"
-import { type StartOptions } from "@/lib/pc-remote-control"
-import { RemoteConnectDialog, RemoteDesktopView, type RemoteRequest } from "./remote-desktop"
-import { usePcFleet } from "./pcs-panel"
+import { ago, pcStatus, remoteSupport, watchablePcs, type Pc, type RemoteMode } from "@/lib/pc-manage"
 import { Empty, Tone, sendAction } from "./shared"
-import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 const WATCH_SECONDS = 60
 const RENEW_MS = 45_000
@@ -37,24 +33,26 @@ export function isBlackPicture(img: HTMLImageElement): boolean {
 /** When the picture was taken: the image's own header, else the fleet's last screen time. */
 const takenAt = (pc: Pc, shot?: Shot) => shot?.at || pc.screen_at || null
 
-/** Screen wall: a live thumbnail of every PC while this tab is open; click one for a bigger, faster view.
+/** Screen wall: a live thumbnail of every PC in the current filter; click one for a bigger, faster view.
+ * It is a view of the PC list, so selection, Details, Actions and Control work the same as on the cards.
  * PCs only send their screen while someone watches (the server refuses it otherwise) and show a small
  * "screen viewed by staff" mark meanwhile. */
-export function ScreensPanel({ vendorId, focusId, onFocus }: { vendorId: number; focusId: number | null; onFocus: (id: number | null) => void }) {
+export function ScreenWall({ vendorId, pcs, focusId, onFocus, liveOpen, selected, onToggle, onDetails, onActions, onRemote }: {
+  vendorId: number; pcs: Pc[]; focusId: number | null; onFocus: (id: number | null) => void
+  /** A remote session is starting or open: the wall pauses so the PC isn't asked for both. */
+  liveOpen: boolean
+  selected: Set<number>; onToggle: (id: number) => void
+  onDetails: (pc: Pc) => void; onActions: (pc: Pc) => void; onRemote: (pc: Pc, mode?: RemoteMode) => void
+}) {
   const { socket } = useSocket()
-  const { data } = usePcFleet(vendorId)
   const [pausedByUser, setPaused] = useState(false)
-  const [liveOpen, setLiveOpen] = useState(false)
   const paused = pausedByUser || liveOpen
   const [images, setImages] = useState<Record<number, Shot>>({})
-  const [connect, setConnect] = useState<RemoteRequest | null>(null)
-  const [remote, setRemote] = useState<{ pc: Pc; opts: StartOptions } | null>(null)
   const markBlack = useCallback((consoleId: number, url: string, black: boolean) =>
     setImages(m => m[consoleId]?.url === url && !!m[consoleId].black !== black ? { ...m, [consoleId]: { ...m[consoleId], black } } : m), [])
   const inflight = useRef<Set<number>>(new Set())
   const urls = useRef<Record<number, string>>({})
 
-  const pcs = useMemo(() => data?.items || [], [data])
   const watchable = useMemo(() => watchablePcs(pcs), [pcs])
   const watchKey = watchable.map(p => p.console_id).join(",")
 
@@ -74,10 +72,6 @@ export function ScreensPanel({ vendorId, focusId, onFocus }: { vendorId: number;
       if (old) setTimeout(() => URL.revokeObjectURL(old), 1000)
     } catch { /* next frame */ } finally { inflight.current.delete(consoleId) }
   }, [vendorId])
-
-  // Live view (WebRTC) uses another screen capture on the PC, so it works even when the wall's pictures come back
-  // black. The wall pauses while it is open so the PC isn't asked for both.
-  useEffect(() => { setLiveOpen(!!connect || !!remote) }, [connect, remote])
 
   useEffect(() => () => { Object.values(urls.current).forEach(u => URL.revokeObjectURL(u)) }, [])
 
@@ -111,52 +105,96 @@ export function ScreensPanel({ vendorId, focusId, onFocus }: { vendorId: number;
     return () => clearInterval(t)
   }, [watchKey, paused, fetchImage])
 
-  if (!data) return <SectionSkeleton variant="cards" className="p-6" label="Loading PCs" />
   const focus = pcs.find(p => p.console_id === focusId) || null
+  // Bring the big view into sight when a PC is opened from the grid or from a card's Screen button.
+  const focusRef = useRef<HTMLDivElement>(null)
+  const hasFocus = !!focus
+  useEffect(() => { if (hasFocus) focusRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }) }, [hasFocus])
+  // Step through the PCs that can show a screen, so staff can go round the room without going back to the grid.
+  const step = useCallback((dir: 1 | -1) => {
+    if (!watchable.length) return
+    const i = watchable.findIndex(p => p.console_id === focusId)
+    const next = watchable[(i + dir + watchable.length) % watchable.length]
+    onFocus(next.console_id)
+  }, [watchable, focusId, onFocus])
+  useEffect(() => {
+    if (!focus) return
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null
+      if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return
+      if (document.querySelector("[role=dialog]")) return
+      if (e.key === "ArrowRight") step(1)
+      else if (e.key === "ArrowLeft") step(-1)
+      else if (e.key === "Escape") onFocus(null)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [focus, step, onFocus])
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <p className="text-sm text-muted-foreground"><Eye className="mr-1 inline h-4 w-4" />
-          {pausedByUser ? "Paused." : liveOpen ? "Paused while a live view is open." : `Live from ${watchable.length} PC${watchable.length === 1 ? "" : "s"}.`} Gamers see a small mark while their screen is viewed.</p>
-        <Button size="sm" variant="outline" className="ml-auto" onClick={() => setPaused(p => !p)}>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-2">
+        <span className={cn("h-2 w-2 rounded-full", paused ? "bg-zinc-500" : "animate-pulse bg-emerald-400")} aria-hidden />
+        <p className="text-sm text-muted-foreground">
+          {pausedByUser ? "Screen wall paused." : liveOpen ? "Paused while a remote session is open." : `Live from ${watchable.length} PC${watchable.length === 1 ? "" : "s"}.`}
+          <span className="hidden sm:inline"> Gamers see a small mark while their screen is viewed.</span></p>
+        <Button size="sm" variant="ghost" className="ml-auto h-8" onClick={() => setPaused(p => !p)}>
           {pausedByUser ? <><Play className="mr-1.5 h-3.5 w-3.5" />Resume</> : <><Pause className="mr-1.5 h-3.5 w-3.5" />Pause</>}
         </Button>
       </div>
 
       {focus && (
-        <div className="rounded-xl border bg-card p-3">
-          <div className="mb-2 flex items-center gap-2">
+        <div ref={focusRef} className="scroll-mt-4 rounded-2xl border border-primary/40 bg-[var(--dash-module-surface-bg)] p-3">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={() => step(-1)} aria-label="Previous PC" title="Previous PC (←)"><ChevronLeft className="h-4 w-4" /></Button>
             <p className="font-semibold">{focus.console_name}</p><Tone tone={pcStatus(focus).tone}>{pcStatus(focus).label}</Tone>
             <span className="text-xs text-muted-foreground">{takenAt(focus, images[focus.console_id]) ? ago(takenAt(focus, images[focus.console_id])) : ""}</span>
-            {focus.supports.includes("remote_control") && (
-              <Button size="sm" variant="outline" className="ml-auto" onClick={() => setConnect({ pc: focus, mode: "view" })}>
-                <MonitorPlay className="mr-1.5 h-3.5 w-3.5" />Watch live
-              </Button>
-            )}
-            <Button size="sm" variant="ghost" className={cn("h-8 w-8 p-0", !focus.supports.includes("remote_control") && "ml-auto")} onClick={() => onFocus(null)} aria-label="Close"><X className="h-4 w-4" /></Button>
+            <Button size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={() => step(1)} aria-label="Next PC" title="Next PC (→)"><ChevronRight className="h-4 w-4" /></Button>
+            <div className="ml-auto flex flex-wrap items-center gap-1.5">
+              <Button size="sm" variant="ghost" className="h-8" onClick={() => onDetails(focus)}><Info className="mr-1.5 h-3.5 w-3.5" />Details</Button>
+              <Button size="sm" variant="ghost" className="h-8" onClick={() => onActions(focus)}><Sparkles className="mr-1.5 h-3.5 w-3.5" />Actions</Button>
+              {focus.supports.includes("remote_control") && (
+                <Button size="sm" variant="outline" className="h-8" onClick={() => onRemote(focus, "view")}><Eye className="mr-1.5 h-3.5 w-3.5" />Watch live</Button>
+              )}
+              {remoteSupport(focus).control && (
+                <Button size="sm" className="h-8" onClick={() => onRemote(focus, "control")}><MonitorPlay className="mr-1.5 h-3.5 w-3.5" />Control</Button>
+              )}
+              <Button size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={() => onFocus(null)} aria-label="Close" title="Close (Esc)"><X className="h-4 w-4" /></Button>
+            </div>
           </div>
           <Frame pc={focus} image={images[focus.console_id]} onBlack={markBlack} large />
         </div>
       )}
 
-      {!pcs.length && <Empty icon={MonitorOff} title="No PCs yet" />}
+      {!pcs.length && <Empty icon={MonitorOff} title="No PCs match this filter" />}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-        {pcs.map(pc => (
-          <button key={pc.console_id} type="button" onClick={() => onFocus(pc.console_id)} disabled={!watchable.includes(pc)}
-            className={cn("group rounded-xl border bg-card p-2 text-left transition hover:border-foreground/30", focusId === pc.console_id && "border-primary")}>
-            <Frame pc={pc} image={images[pc.console_id]} onBlack={markBlack} />
-            <div className="mt-2 flex items-center gap-2 px-1">
-              <span className="truncate text-sm font-medium">{pc.console_name}</span>
-              <Tone tone={pcStatus(pc).tone} className="ml-auto">{pcStatus(pc).label}</Tone>
-              <Maximize2 className="h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100" />
+        {pcs.map(pc => {
+          const can = watchable.includes(pc)
+          const isSel = selected.has(pc.console_id)
+          return (
+            <div key={pc.console_id}
+              className={cn("group overflow-hidden rounded-2xl border border-white/[0.07] bg-[var(--dash-module-surface-bg)] transition hover:border-white/[0.14]",
+                focusId === pc.console_id && "border-primary/70 ring-1 ring-primary/50", isSel && "border-primary/70")}>
+              <button type="button" onClick={() => can && onFocus(pc.console_id)} disabled={!can} className="block w-full p-2 pb-0 text-left disabled:cursor-default"
+                aria-label={`Open ${pc.console_name} screen`}>
+                <div className="relative">
+                  <Frame pc={pc} image={images[pc.console_id]} onBlack={markBlack} />
+                  {can && <Maximize2 className="absolute right-2 top-2 h-3.5 w-3.5 text-white/80 opacity-0 transition group-hover:opacity-100" />}
+                </div>
+              </button>
+              <div className="flex items-center gap-2 px-3 py-2">
+                <input type="checkbox" className="h-4 w-4 shrink-0 accent-[hsl(var(--primary))]" checked={isSel} onChange={() => onToggle(pc.console_id)} aria-label={`Select ${pc.console_name}`} />
+                <button type="button" onClick={() => onDetails(pc)} className="min-w-0 flex-1 truncate text-left text-sm font-medium hover:underline">{pc.console_name}</button>
+                <span title={pcStatus(pc).label} className="max-w-[45%]"><Tone tone={pcStatus(pc).tone} className="max-w-full truncate">{pcStatus(pc).label}</Tone></span>
+                {remoteSupport(pc).control && (
+                  <Button size="sm" variant="ghost" className="h-7 w-7 shrink-0 p-0 text-muted-foreground" onClick={() => onRemote(pc, "control")} aria-label="Control" title="Remote control"><MonitorPlay className="h-3.5 w-3.5" /></Button>
+                )}
+                <Button size="sm" variant="ghost" className="h-7 w-7 shrink-0 p-0 text-muted-foreground" onClick={() => onActions(pc)} aria-label="Actions" title="Actions"><MoreHorizontal className="h-4 w-4" /></Button>
+              </div>
             </div>
-          </button>
-        ))}
+          )
+        })}
       </div>
-      {connect && <RemoteConnectDialog vendorId={vendorId} request={connect} onClose={() => setConnect(null)}
-        onStart={opts => { setRemote({ pc: connect.pc, opts }); setConnect(null) }} />}
-      {remote && <RemoteDesktopView pc={remote.pc} opts={remote.opts} onClose={() => setRemote(null)} />}
     </div>
   )
 }
@@ -168,7 +206,7 @@ function Frame({ pc, image, onBlack, large }: {
   const t = at ? Date.parse(at.endsWith("Z") || at.includes("+") ? at : at + "Z") : NaN
   const stale = Number.isFinite(t) && Date.now() - t > STALE_MS
   return (
-    <div className={cn("relative flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-black", large && "max-h-[70vh]")}>
+    <div className={cn("relative flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-black", large && "mx-auto w-full max-w-[calc(62vh*16/9)]")}>
       {image ? <img src={image.url} alt={`${pc.console_name} screen`} className={cn("h-full w-full object-contain", stale && "opacity-50")}
           onLoad={e => onBlack(pc.console_id, image.url, isBlackPicture(e.currentTarget))} />
         : <span className="px-4 text-center text-xs text-muted-foreground">

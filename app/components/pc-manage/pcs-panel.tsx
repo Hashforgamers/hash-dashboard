@@ -1,7 +1,7 @@
 "use client"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {
-  AlertTriangle, CheckCircle2, Cpu, Download, FolderUp, Gamepad2, HardDrive, Loader2, Lock, Monitor, MonitorOff, MonitorPlay, MoreHorizontal, Power, RefreshCw, Send, Sparkles,
+  AlertTriangle, CheckCircle2, Cpu, Download, FolderUp, Gamepad2, HardDrive, LayoutGrid, Loader2, Lock, Monitor, MonitorOff, MonitorPlay, MoreHorizontal, Power, RefreshCw, Search, Send, Sparkles,
   Unlock, Wifi, X, XCircle,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -13,21 +13,17 @@ import { useSocket } from "@/app/context/SocketContext"
 import { cafeCall } from "@/lib/cafe-api"
 import { cn } from "@/lib/utils"
 import {
-  ago, DOWNLOAD_ACTIONS, describeCommand, downloadName, downloadSummary, downloadText, fleetCounts, formatBytes, isOpen, lowestDisk, nowPlayingLabel, pcStatus, remoteSupport, roleAtLeast, windowsName,
-  type Command, type Download as GameDownload, type FleetResponse, type Pc, type RemoteMode,
+  ago, DOWNLOAD_ACTIONS, describeCommand, downloadName, downloadSummary, downloadText, fleetCounts, formatBytes, isOpen, lowestDisk, nowPlayingLabel, pcStatus, remoteSupport, roleAtLeast, sortPcs, windowsName,
+  type Command, type Download as GameDownload, type FleetResponse, type Pc, type PcView, type RemoteMode,
 } from "@/lib/pc-manage"
 import type { StartOptions } from "@/lib/pc-remote-control"
 import { RemoteConnectDialog, RemoteDesktopView, type RemoteRequest } from "./remote-desktop"
 import { ActionDialog } from "./action-dialog"
-import { Empty, Stat, StatusChip, Tone, sendAction } from "./shared"
+import { Empty, StatusChip, Tone, sendAction } from "./shared"
+import { ScreenWall } from "./screens-panel"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 type Filter = "all" | "session" | "idle" | "offline" | "attention"
-const FILTERS: { id: Filter; label: string }[] = [
-  { id: "all", label: "All" }, { id: "session", label: "In session" }, { id: "idle", label: "Free" },
-  { id: "offline", label: "Offline" }, { id: "attention", label: "Needs attention" },
-]
-
 export function usePcFleet(vendorId: number | null) {
   const { socket } = useSocket()
   const [data, setData] = useState<FleetResponse | null>(null)
@@ -58,9 +54,17 @@ function matches(pc: Pc, f: Filter) {
   return pc.online && s.tone !== "busy"
 }
 
-export function PcsPanel({ vendorId, onOpenScreens }: { vendorId: number; onOpenScreens: (consoleId?: number) => void }) {
+type FilterTile = { id: Filter; label: string; icon: typeof Monitor; tone?: "ok" | "busy" | "warn"; value: React.ReactNode; hint: string }
+
+/** The PCs tab: one list of PCs shown as cards or as a live screen wall. Filters, search, selection, Details,
+ * Actions and remote control are shared, so switching view keeps what you were doing. */
+export function PcsPanel({ vendorId, view, onView, focusId, onFocus }: {
+  vendorId: number; view: PcView; onView: (view: PcView, focus?: number | null) => void
+  focusId: number | null; onFocus: (id: number | null) => void
+}) {
   const { data, error, load } = usePcFleet(vendorId)
   const [filter, setFilter] = useState<Filter>("all")
+  const [query, setQuery] = useState("")
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [dialog, setDialog] = useState<{ pcs: Pc[]; preset?: { action: string; params?: Record<string, unknown> } | null } | null>(null)
   const [detail, setDetail] = useState<number | null>(null)
@@ -68,43 +72,76 @@ export function PcsPanel({ vendorId, onOpenScreens }: { vendorId: number; onOpen
   const [remote, setRemote] = useState<{ pc: Pc; opts: StartOptions } | null>(null)
   const openRemote = (pc: Pc, mode: RemoteMode = "control") => setConnect({ pc, mode })
 
-  const items = useMemo(() => data?.items || [], [data])
-  const shown = useMemo(() => items.filter(p => matches(p, filter)), [items, filter])
+  const items = useMemo(() => sortPcs(data?.items || []), [data])
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return items.filter(p => matches(p, filter) && (!q || p.console_name.toLowerCase().includes(q)
+      || (p.summary?.network.lan_ip || "").includes(q) || (nowPlayingLabel(p.now_playing) || "").toLowerCase().includes(q)))
+  }, [items, filter, query])
   const counts = useMemo(() => fleetCounts(items), [items])
   const chosen = items.filter(p => selected.has(p.console_id))
   const toggle = (id: number) => setSelected(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const n = (f: Filter) => items.filter(p => matches(p, f)).length
 
   if (error && !data) return <Empty icon={MonitorOff} title="Couldn't load your PCs">{error}</Empty>
   if (!data) return <SectionSkeleton variant="table" className="p-6" label="Loading PCs" />
   if (!items.length) return <Empty icon={Monitor} title="No PCs yet">Add your PCs under Gaming Stations, then install and link the Hash kiosk app on each PC.</Empty>
 
+  const tiles: FilterTile[] = [
+    { id: "all", label: "All PCs", icon: Wifi, tone: "ok", value: <>{counts.online}<span className="text-base font-medium text-muted-foreground"> / {counts.total} online</span></>, hint: `${counts.total} PCs` },
+    { id: "session", label: "In session", icon: Gamepad2, tone: "busy", value: counts.inSession, hint: "Gamers playing now" },
+    { id: "idle", label: "Free", icon: Monitor, value: n("idle"), hint: "Online, ready for a gamer" },
+    { id: "offline", label: "Offline", icon: MonitorOff, value: counts.offline, hint: "Off or kiosk not linked" },
+    { id: "attention", label: "Needs attention", icon: AlertTriangle, tone: counts.attention ? "warn" : undefined, value: counts.attention, hint: counts.attention ? "Disk, updates or kiosk app" : "All good" },
+  ]
+  const liveOpen = !!connect || !!remote
+
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Stat label="Online" value={<>{counts.online}<span className="text-base font-medium text-muted-foreground"> / {counts.total}</span></>} tone="ok" icon={Wifi} hint={`${counts.offline} offline`} />
-        <Stat label="In session" value={counts.inSession} tone="busy" icon={Gamepad2} hint={`${Math.max(0, counts.online - counts.inSession)} free right now`} />
-        <Stat label="Offline" value={counts.offline} icon={MonitorOff} hint="Off or kiosk not linked" />
-        <Stat label="Need attention" value={counts.attention} tone={counts.attention ? "warn" : undefined} icon={AlertTriangle} hint={counts.attention ? "Disk, updates or kiosk app" : "All good"} />
-        <Stat label="Game updates" value={counts.updates} tone={counts.updates ? "warn" : undefined} icon={Download} hint={counts.updates ? "Waiting on PCs" : "Everything up to date"} />
-        <Stat label="Downloading" value={counts.downloading} tone={counts.downloading ? "busy" : undefined} icon={Loader2}
-          hint={counts.downloadsWaiting ? `${counts.downloadsWaiting} PC${counts.downloadsWaiting === 1 ? "" : "s"} waiting to start` : counts.downloading ? "Games downloading now" : "No downloads running"} />
+      <div role="tablist" aria-label="Filter PCs" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+        {tiles.map(t => {
+          const active = filter === t.id
+          const tint = t.tone === "ok" ? "text-emerald-400" : t.tone === "busy" ? "text-blue-300" : t.tone === "warn" ? "text-amber-300" : "text-foreground"
+          return (
+            <button key={t.id} type="button" role="tab" aria-selected={active} onClick={() => setFilter(active && t.id !== "all" ? "all" : t.id)}
+              className={cn("rounded-2xl border bg-[var(--dash-module-surface-bg)] px-4 py-3 text-left transition",
+                active ? "border-primary/60 ring-1 ring-primary/40" : "border-white/[0.07] hover:border-white/[0.16]")}>
+              <span className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+                {t.label}<t.icon className={cn("h-3.5 w-3.5", active ? "text-primary" : "opacity-70")} />
+              </span>
+              <span className={cn("mt-1 block text-2xl font-semibold leading-none tracking-tight tabular-nums", tint)}>{t.value}</span>
+              <span className="mt-1.5 block truncate text-xs text-muted-foreground">{t.hint}</span>
+            </button>
+          )
+        })}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div role="tablist" aria-label="Filter PCs" className="flex flex-wrap gap-0.5 rounded-xl border border-white/[0.07] bg-white/[0.025] p-1">
-          {FILTERS.map(f => {
-            const n = items.filter(p => matches(p, f.id)).length
-            return (
-              <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} onClick={() => setFilter(f.id)}
-                className={cn("inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-[13px] font-medium transition",
-                  filter === f.id ? "bg-white/[0.09] text-foreground ring-1 ring-white/[0.08]" : "text-muted-foreground hover:text-foreground")}>
-                {f.label}<span className="text-[11px] tabular-nums text-muted-foreground">{n}</span>
-              </button>
-            )
-          })}
+        <div role="tablist" aria-label="View" className="flex gap-0.5 rounded-xl border border-white/[0.07] bg-white/[0.025] p-1">
+          {([["cards", "PC cards", LayoutGrid], ["screens", "Screen wall", MonitorPlay]] as const).map(([id, label, Icon]) => (
+            <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => onView(id, view === id ? focusId : null)}
+              className={cn("inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-[13px] font-medium transition",
+                view === id ? "bg-white/[0.09] text-foreground ring-1 ring-white/[0.08]" : "text-muted-foreground hover:text-foreground")}>
+              <Icon className={cn("h-3.5 w-3.5", view === id && "text-primary")} />{label}
+            </button>
+          ))}
         </div>
+        <div className="relative w-full sm:w-56">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input value={query} onChange={e => setQuery(e.target.value)} placeholder="Find a PC, IP or game" className="h-8 pl-8 text-sm" aria-label="Find a PC" />
+        </div>
+        {filter !== "all" && (
+          <button type="button" onClick={() => setFilter("all")} className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-1 text-xs text-blue-200 hover:bg-primary/25">
+            {tiles.find(t => t.id === filter)?.label} · {shown.length}<X className="h-3 w-3" />
+          </button>
+        )}
+        {counts.updates > 0 && <span className="inline-flex items-center gap-1 text-xs text-amber-300"><Download className="h-3.5 w-3.5" />{counts.updates} game update{counts.updates === 1 ? "" : "s"}</span>}
+        {(counts.downloading > 0 || counts.downloadsWaiting > 0) && (
+          <span className="inline-flex items-center gap-1 text-xs text-blue-300"><Loader2 className="h-3.5 w-3.5 animate-spin" />
+            {counts.downloading ? `${counts.downloading} downloading` : `${counts.downloadsWaiting} waiting to download`}</span>
+        )}
         <div className="ml-auto flex items-center gap-2">
-          <Button size="sm" variant="ghost" onClick={() => setSelected(selected.size === shown.length ? new Set() : new Set(shown.map(p => p.console_id)))}>
+          <Button size="sm" variant="ghost" onClick={() => setSelected(selected.size === shown.length && shown.length ? new Set() : new Set(shown.map(p => p.console_id)))}>
             {selected.size === shown.length && shown.length ? "Clear selection" : "Select all"}
           </Button>
           <Button size="sm" variant="outline" onClick={() => { sendAction(vendorId, "send_report", "all"); load() }}><RefreshCw className="mr-1.5 h-3.5 w-3.5" />Refresh all</Button>
@@ -122,17 +159,25 @@ export function PcsPanel({ vendorId, onOpenScreens }: { vendorId: number; onOpen
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-        {shown.map(pc => <PcCard key={pc.console_id} pc={pc} selected={selected.has(pc.console_id)} onToggle={() => toggle(pc.console_id)}
-          onOpen={() => setDetail(pc.console_id)} onActions={() => setDialog({ pcs: [pc] })}
-          onScreen={() => onOpenScreens(pc.console_id)} onRemote={() => openRemote(pc)} />)}
-      </div>
+      {view === "cards" ? (
+        <>
+          {!shown.length && <Empty icon={MonitorOff} title="No PCs match this filter" />}
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+            {shown.map(pc => <PcCard key={pc.console_id} pc={pc} selected={selected.has(pc.console_id)} onToggle={() => toggle(pc.console_id)}
+              onOpen={() => setDetail(pc.console_id)} onActions={() => setDialog({ pcs: [pc] })}
+              onScreen={() => onView("screens", pc.console_id)} onRemote={() => openRemote(pc)} />)}
+          </div>
+        </>
+      ) : (
+        <ScreenWall vendorId={vendorId} pcs={shown} focusId={focusId} onFocus={onFocus} liveOpen={liveOpen}
+          selected={selected} onToggle={toggle} onDetails={pc => setDetail(pc.console_id)} onActions={pc => setDialog({ pcs: [pc] })} onRemote={openRemote} />
+      )}
 
       {dialog && <ActionDialog open onOpenChange={v => !v && setDialog(null)} vendorId={vendorId} catalog={data.catalog}
         pcs={dialog.pcs} preset={dialog.preset} onSent={load} />}
       <PcDetail vendorId={vendorId} pc={items.find(p => p.console_id === detail) || null} onClose={() => setDetail(null)}
         onActions={pc => setDialog({ pcs: [pc] })} onPreset={(pc, action, params) => setDialog({ pcs: [pc], preset: { action, params } })}
-        onScreen={id => onOpenScreens(id)} onRenamed={load} onRemote={openRemote} />
+        onScreen={id => { setDetail(null); onView("screens", id) }} onRenamed={load} onRemote={openRemote} />
       {connect && <RemoteConnectDialog vendorId={vendorId} request={connect} onClose={() => setConnect(null)}
         onStart={opts => { setRemote({ pc: connect.pc, opts }); setConnect(null); setDetail(null) }} />}
       {remote && <RemoteDesktopView pc={remote.pc} opts={remote.opts} onClose={() => { setRemote(null); load() }} />}

@@ -1,7 +1,7 @@
 "use client"
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
-  Eye, FolderUp, Keyboard, Loader2, Maximize2, Minimize2, MonitorSmartphone, MousePointer2, Unlock, Upload, Volume2, VolumeX, X,
+  ArrowLeft, Eye, FolderUp, Keyboard, Loader2, Maximize2, Minimize2, MonitorSmartphone, MousePointer2, Unlock, Upload, Volume2, VolumeX, X,
 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -222,7 +222,9 @@ export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOp
   return (
     <div ref={boxRef} className="fixed inset-0 z-[60] flex flex-col bg-black text-white">
       <div className="flex flex-wrap items-center gap-2 border-b border-white/10 bg-zinc-950 px-3 py-2 text-sm">
-        <MonitorSmartphone className="h-4 w-4" />
+        <Button size="sm" variant="secondary" className="h-7" onClick={() => { void client.current?.end(); onClose() }} title="Disconnect and go back to PC Kiosk">
+          <ArrowLeft className="mr-1 h-3.5 w-3.5" />PC Kiosk</Button>
+        <MonitorSmartphone className="ml-1 h-4 w-4" />
         <span className="font-semibold">{pc.console_name}</span>
         <span className={cn("rounded-full px-2 py-0.5 text-xs", connected ? "bg-emerald-500/20 text-emerald-300" : over ? "bg-red-500/20 text-red-300" : "bg-sky-500/20 text-sky-300")}>
           {!connected && !over && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}{message}
