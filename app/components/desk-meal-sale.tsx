@@ -34,7 +34,6 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
   const [phone, setPhone] = useState('');
   const [discountText, setDiscountText] = useState('');
   const [method, setMethod] = useState<Method>('cash');
-  const [received, setReceived] = useState(false);
   const [requestKey, setRequestKey] = useState(newKey);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -72,9 +71,9 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
     if (!vendorId || !allowed) return;
     try {
       const response = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/meal-sales`, {headers: creditAuthHeaders(), cache: 'no-store'});
-      const data = await response.json();
-      if (!response.ok || !data.success) throw new Error(data?.error || data?.message || 'Could not load today’s sales.');
-      setSales(data.sales || []); setSalesError('');
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.success) throw new Error(data?.error || data?.message || 'Could not load today’s sales.');
+      setSales(Array.isArray(data.sales) ? data.sales : []); setSalesError('');
     } catch (e) {
       setSalesError(e instanceof Error ? e.message : 'Could not load today’s sales.');
     }
@@ -102,11 +101,11 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
 
   const change = (item: MenuItem, quantity: number) => {
     setCart(previous => setQuantity(previous, item, quantity));
-    setRequestKey(newKey()); setReceived(false); setMessage(''); setError('');
+    setRequestKey(newKey()); setMessage(''); setError('');
   };
 
   const reset = () => {
-    setCart([]); setName(''); setPhone(''); setDiscountText(''); setReceived(false);
+    setCart([]); setName(''); setPhone(''); setDiscountText('');
     setRequestKey(newKey());
   };
 
@@ -123,12 +122,23 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
           idempotency_key: requestKey,
         }),
       });
-      const data = await response.json();
-      if (!response.ok || !data.success) {
+      const data = await response.json().catch(() => null);
+      if (response.status === 404 || response.status === 405) throw new Error('Food sales are not switched on for this cafe yet. Ask Hash support to update the booking service.');
+      if (!response.ok || !data?.success) {
         if (response.status === 409) void loadMenu();
-        throw new Error(data?.error || data?.message || 'Could not record the sale.');
+        throw new Error(data?.error || data?.message || 'Could not record the sale. Nothing was charged. Please try again.');
       }
-      const sale: Sale = data.sale;
+      const sale: Sale | undefined = data.sale;
+      const methodLabel = METHODS.find(m => m[0] === method)?.[1] ?? method;
+      if (!sale || typeof sale.collect !== 'number') {
+        // The public demo answers writes locally without saving them.
+        if (data.demo) {
+          setMessage(`Demo: ${inr(total)} by ${methodLabel} would be recorded. Nothing is saved in the demo.`);
+          reset();
+          return;
+        }
+        throw new Error('The sale may not have been saved. Check Transactions before charging again.');
+      }
       setMessage(`Recorded ${inr(sale.collect)} by ${METHODS.find(m => m[0] === sale.mode_of_payment)?.[1] ?? sale.mode_of_payment} for ${sale.customer_name}.`);
       reset();
       void loadSales(); void loadMenu();
@@ -189,7 +199,7 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
           <label className="text-xs font-medium">Phone (optional)<Input value={phone} inputMode="tel" maxLength={16} onChange={e => setPhone(e.target.value)} className="mt-1 h-9" aria-invalid={!phoneOk}/></label>
         </div>
         {!phoneOk && <p role="alert" className="text-xs text-amber-500">Enter a 10-digit phone number, or leave it empty.</p>}
-        <label className="block text-xs font-medium">Discount (₹, optional)<Input value={discountText} inputMode="numeric" onChange={e => { setDiscountText(e.target.value); setReceived(false); setRequestKey(newKey()); }} className="mt-1 h-9" aria-invalid={discount == null}/></label>
+        <label className="block text-xs font-medium">Discount (₹, optional)<Input value={discountText} inputMode="numeric" onChange={e => { setDiscountText(e.target.value); setRequestKey(newKey()); }} className="mt-1 h-9" aria-invalid={discount == null}/></label>
         {discount == null && <p role="alert" className="text-xs text-amber-500">Discount must be whole rupees, up to {inr(subtotal)}.</p>}
         <div className="space-y-1 border-t pt-2 text-sm">
           {!!discount && <div className="flex justify-between text-muted-foreground"><span>Items</span><span>{inr(subtotal)}</span></div>}
@@ -198,12 +208,11 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
           <p className="text-[11px] text-muted-foreground">If your cafe adds GST on top, the saved bill shows it.</p>
         </div>
         <div className="flex gap-2" role="group" aria-label="Payment method">
-          {METHODS.map(([value, label]) => <Button key={value} size="sm" className="flex-1" variant={method === value ? 'default' : 'outline'} aria-pressed={method === value} onClick={() => { setMethod(value); setReceived(false); setRequestKey(newKey()); }}>{label}</Button>)}
+          {METHODS.map(([value, label]) => <Button key={value} size="sm" className="flex-1" variant={method === value ? 'default' : 'outline'} aria-pressed={method === value} onClick={() => { setMethod(value); setRequestKey(newKey()); }}>{label}</Button>)}
         </div>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={received} disabled={!cart.length} onChange={e => setReceived(e.target.checked)}/>Payment received</label>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {message && <p role="status" className="text-sm text-emerald-500">{message}</p>}
-        <Button className="w-full" disabled={busy || !cart.length || !received || total == null || !phoneOk} onClick={() => void record()}>
+        <Button className="w-full" disabled={busy || !cart.length || total == null || !phoneOk} onClick={() => void record()}>
           {busy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin"/>Recording…</> : `Record sale${total != null && cart.length ? ` · ${inr(total)}` : ''}`}
         </Button>
 
