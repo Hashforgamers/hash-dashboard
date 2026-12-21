@@ -142,7 +142,7 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
     ["Booked via", data?.source_label || null],
     ["Booked by", data?.created_by?.name ? `${data.created_by.name}${data.created_by.role ? ` (${data.created_by.role})` : ""}` : null],
     ["Booked at", created && !Number.isNaN(created.getTime()) ? created.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : null],
-    ["Station", code ? `${code}${name ? ` · ${name}` : ""}` : "No station yet (assigned at check-in)"],
+    ["Station", code ? `${code}${name && name !== code ? ` · ${name}` : ""}` : "No station yet (assigned at check-in)"],
     ["When", `${new Date(`${istDayOf(booking.start)}T12:00:00+05:30`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" })} · ${showClock(istClockOf(booking.start))} – ${showClock(istClockOf(booking.end))} · ${durationLabel(minutes)}`],
     ["Rate", data?.rate_card || null],
     ["Players", Number(data?.squad_players || raw.squadPlayerCount || 1) > 1 ? `Squad of ${data?.squad_players || raw.squadPlayerCount}` : null],

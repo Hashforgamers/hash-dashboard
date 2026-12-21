@@ -1827,7 +1827,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
                     {filteredHistoryBookings.map((b: any, i: number) => {
                       const normalizedStatus = normalizeHistoryStatus(b);
                       const statusLabel = historyStatusLabel(normalizedStatus, b);
-                      const systemText = labelFor(b.consoleId, "") ? `${labelFor(b.consoleId)}${b.consoleName ? ` · ${b.consoleName}` : ""}` : `${b.consoleName || b.consoleType || "Console"}${b.consoleBrand ? ` • ${b.consoleBrand}` : ""}${b.consoleNumber ? ` • ${b.consoleNumber}` : ""}`;
+                      const systemText = labelFor(b.consoleId, "") ? `${labelFor(b.consoleId)}${b.consoleName && b.consoleName !== labelFor(b.consoleId) ? ` · ${b.consoleName}` : ""}` : `${b.consoleName || b.consoleType || "Console"}${b.consoleBrand ? ` • ${b.consoleBrand}` : ""}${b.consoleNumber ? ` • ${b.consoleNumber}` : ""}`;
                       const bookingPhone = getBookingPhone(b);
                       return (
                         <div
@@ -1877,7 +1877,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
                       {filteredHistoryBookings.map((b: any, i: number) => {
                         const normalizedStatus = normalizeHistoryStatus(b);
                         const statusLabel = historyStatusLabel(normalizedStatus, b);
-                        const systemText = labelFor(b.consoleId, "") ? `${labelFor(b.consoleId)}${b.consoleName ? ` · ${b.consoleName}` : ""}` : `${b.consoleName || b.consoleType || "Console"}${b.consoleBrand ? ` • ${b.consoleBrand}` : ""}${b.consoleNumber ? ` • ${b.consoleNumber}` : ""}`;
+                        const systemText = labelFor(b.consoleId, "") ? `${labelFor(b.consoleId)}${b.consoleName && b.consoleName !== labelFor(b.consoleId) ? ` · ${b.consoleName}` : ""}` : `${b.consoleName || b.consoleType || "Console"}${b.consoleBrand ? ` • ${b.consoleBrand}` : ""}${b.consoleNumber ? ` • ${b.consoleNumber}` : ""}`;
                         const bookingPhone = getBookingPhone(b);
                         return (
                           <tr key={`${b.bookingId || i}-${b.date}`} className="dashboard-module-row transition-colors">

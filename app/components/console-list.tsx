@@ -114,7 +114,7 @@ export function ConsoleList({ onEdit, refreshKey = 0 }: ConsoleListProps) {
 
 
 
-  const ownCodes = stationCodes((Array.isArray(data) ? data : []).map((item: any) => ({ id: Number(item.id), number: item.number, type: item.type, console_display_name: item.consoleDisplayName || item.console_display_name })));
+  const ownCodes = stationCodes((Array.isArray(data) ? data : []).map((item: any) => ({ id: Number(item.id), number: item.number, name: item.name, type: item.type, console_display_name: item.consoleDisplayName || item.console_display_name })));
   const stationLabel = (id: number, fallback: string) => labelFor(id, ownCodes.get(Number(id)) || fallback);
   const consolelistdata = data.map(toConsoleItem);
 
@@ -260,9 +260,9 @@ export function ConsoleList({ onEdit, refreshKey = 0 }: ConsoleListProps) {
                             <h3 title={console.name} className="dash-title line-clamp-2 !text-base leading-tight">
                               {stationLabel(console.id, console.name)}
                             </h3>
-                            <p className="truncate text-xs text-muted-foreground" title={console.name}>
+                            {stationLabel(console.id, console.name) !== console.name && <p className="truncate text-xs text-muted-foreground" title={console.name}>
                               {console.name}
-                            </p>
+                            </p>}
                           </div>
                         </div>
                         {console.type !== "pc" && <ConsoleLockBadge station={tvByStation.get(console.id)} />}
@@ -313,7 +313,7 @@ export function ConsoleList({ onEdit, refreshKey = 0 }: ConsoleListProps) {
                         className={styles.actions}
                         moreClassName={styles.more}
                         console={console}
-                        label={`${stationLabel(console.id, console.name)} · ${console.name}`}
+                        label={stationLabel(console.id, console.name)}
                         actions={actions}
                         onEdit={onEdit}
                         tvAvailable={tvAvailable}

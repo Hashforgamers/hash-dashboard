@@ -72,7 +72,7 @@ export function CheckInMapDialog({ open, title, subtitle, gameId, freeIds, selec
               return <>
                 <StationTile code={s.code} icon={s.icon} consoleType={s.type} state={isFree ? "free" : s.state === "free" ? "booked" : s.state}
                   caption={isFree ? (chosen ? "Selected" : "Free") : s.state === "free" ? "Not free" : undefined}
-                  title={`${s.code} · ${s.fullName}${isFree ? "" : " · not free right now"}`}
+                  title={`${s.code}${s.fullName !== s.code ? ` · ${s.fullName}` : ""}${isFree ? "" : " · not free right now"}`}
                   selected={chosen} disabled={!isFree || submitting} onClick={() => onSelect(s.id)} className={cn(chosen && SELECTED_TILE)} />
                 {chosen && <SelectedBadge />}
               </>
