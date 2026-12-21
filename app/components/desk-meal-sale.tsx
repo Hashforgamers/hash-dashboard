@@ -1,7 +1,7 @@
 'use client';
 
 import {useCallback, useEffect, useMemo, useState} from 'react';
-import {Loader2, Minus, Plus, RefreshCw, ShoppingBag, UtensilsCrossed} from 'lucide-react';
+import {Loader2, Minus, Plus, RefreshCw, ShoppingBag, Undo2, UtensilsCrossed} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {useAccess} from '@/app/context/AccessContext';
@@ -10,12 +10,17 @@ import {BOOKING_URL, DASHBOARD_URL} from '@/src/config/env';
 import {creditAuthHeaders} from '@/lib/credit-auth';
 import {CartLine, MenuItem, cartSubtotal, inr, parseDiscount, quantityOf, saleSummary, setQuantity, validPhone} from '@/lib/meal-sale';
 import {percentOf, useMembership} from '@/lib/memberships';
+import {DEMO_MODE} from '@/lib/demo';
+import {addReturn, demoReturns, newReturnKey, saleRefund, saleReturnables, saveDemoReturn} from '@/lib/meal-return';
+import MealReturnDialog, {type ReturnChoice} from './meal-return-dialog';
 
 type Category = {id: number; name: string; menus: MenuItem[]};
 type Sale = {
   id: number; transaction_id: number; customer_name: string; customer_phone: string | null;
-  items: {name: string; quantity: number}[]; subtotal: number; discount: number; total: number;
+  items: {menu_item_id?: number; name: string; quantity: number; unit_price?: number}[]; subtotal: number; discount: number; total: number;
   collect: number; mode_of_payment: string; staff_name: string | null; created_at: string | null;
+  /** Handed back later: {menu_item_id: qty}, and the rupees paid back. */
+  returned?: Record<string, number>; refunded?: number;
 };
 const METHODS = [['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card']] as const;
 type Method = (typeof METHODS)[number][0];
@@ -41,6 +46,10 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
   const [message, setMessage] = useState('');
   const [sales, setSales] = useState<Sale[]>([]);
   const [salesError, setSalesError] = useState('');
+  const [returnSale, setReturnSale] = useState<Sale | null>(null);
+  const [returnBusy, setReturnBusy] = useState(false);
+  const [returnError, setReturnError] = useState('');
+  const [returnKey, setReturnKey] = useState(newReturnKey);
 
   const allowed = can('booking.manage');
 
@@ -74,7 +83,22 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
       const response = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/meal-sales`, {headers: creditAuthHeaders(), cache: 'no-store'});
       const data = await response.json().catch(() => null);
       if (!response.ok || !data?.success) throw new Error(data?.error || data?.message || 'Could not load today’s sales.');
-      setSales(Array.isArray(data.sales) ? data.sales : []); setSalesError('');
+      let rows: Sale[] = Array.isArray(data.sales) ? data.sales : [];
+      if (DEMO_MODE) {
+        // Demo returns are not saved on the server: add this tab's ones.
+        rows = rows.map(sale => {
+          const extra = demoReturns('sale', sale.id);
+          if (!Object.keys(extra).length) return sale;
+          let returned = {...(sale.returned || {})}; let refunded = Number(sale.refunded || 0);
+          for (const [item, qty] of Object.entries(extra)) {
+            const unit = sale.items.find(i => String(i.menu_item_id) === item)?.unit_price ?? 0;
+            refunded += saleRefund(unit, qty, sale.total, refunded);
+            returned = addReturn(returned, item, qty);
+          }
+          return {...sale, returned, refunded};
+        });
+      }
+      setSales(rows); setSalesError('');
     } catch (e) {
       setSalesError(e instanceof Error ? e.message : 'Could not load today’s sales.');
     }
@@ -103,7 +127,7 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
   const memberDiscount = discount == null ? 0 : Math.min(subtotal - discount, percentOf(subtotal - discount, memberPercent));
   const total = discount == null ? null : subtotal - discount - memberDiscount;
   const items = useMemo(() => categories.find(c => c.id === category)?.menus ?? [], [categories, category]);
-  const todayTotal = sales.reduce((sum, sale) => sum + sale.collect, 0);
+  const todayTotal = sales.reduce((sum, sale) => sum + sale.collect - Number(sale.refunded || 0), 0);
 
   const change = (item: MenuItem, quantity: number) => {
     setCart(previous => setQuantity(previous, item, quantity));
@@ -153,6 +177,48 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
       setError(e instanceof Error ? e.message : 'Could not record the sale.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const returnChoices: ReturnChoice[] = returnSale
+    ? saleReturnables(returnSale.items, returnSale.returned).map(item => ({
+      key: item.menu_item_id, name: item.name, unitPrice: item.unit_price, remaining: item.remaining,
+    }))
+    : [];
+
+  const openReturn = (sale: Sale) => {
+    setReturnError(''); setReturnKey(newReturnKey()); setReturnSale(sale);
+  };
+
+  const submitReturn = async (choice: ReturnChoice, quantity: number, reason: string, restock: boolean) => {
+    if (!vendorId || !returnSale || returnBusy) return;
+    setReturnBusy(true); setReturnError('');
+    const refund = saleRefund(choice.unitPrice, quantity, returnSale.total, returnSale.refunded);
+    try {
+      const response = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/meal-sales/${returnSale.id}/return`, {
+        method: 'POST', headers: creditAuthHeaders(),
+        body: JSON.stringify({items: [{menu_item_id: choice.key, quantity}], reason: reason || undefined, restock, idempotency_key: returnKey}),
+      });
+      const data = await response.json().catch(() => null);
+      if (response.status === 404 && !data?.error) throw new Error('Returns are not switched on for this cafe yet. Ask Hash support to update the booking service.');
+      if (!response.ok || !data?.success) throw new Error(data?.error || data?.message || 'Could not return the item. Nothing was refunded.');
+      const mode = METHODS.find(m => m[0] === (data.refund_mode || returnSale.mode_of_payment))?.[1] ?? 'cash';
+      if (data.demo) {
+        saveDemoReturn('sale', returnSale.id, choice.key, quantity);
+        const id = returnSale.id;
+        setSales(previous => previous.map(sale => sale.id !== id ? sale : {
+          ...sale, returned: addReturn(sale.returned || {}, choice.key, quantity), refunded: Number(sale.refunded || 0) + refund,
+        }));
+        setMessage(`Demo: ${quantity}× ${choice.name} returned, give back ${inr(refund)} by ${mode}. Nothing is saved in the demo.`);
+      } else {
+        setMessage(`${quantity}× ${choice.name} returned. Give back ${inr(Number(data.refunded ?? refund))} by ${mode}.`);
+        void loadSales(); void loadMenu();
+      }
+      setReturnSale(null);
+    } catch (e) {
+      setReturnError(e instanceof Error ? e.message : 'Could not return the item.');
+    } finally {
+      setReturnBusy(false);
     }
   };
 
@@ -233,14 +299,37 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
           {salesError && <p role="alert" className="text-xs text-amber-500">{salesError}</p>}
           {!salesError && !sales.length && <p className="text-xs text-muted-foreground">None yet today.</p>}
           <ul className="max-h-64 space-y-2 overflow-auto text-xs">
-            {sales.map(sale => <li key={sale.id} className="rounded border p-2">
-              <div className="flex justify-between gap-2 font-medium"><span className="truncate">{sale.customer_name}</span><span className="tabular-nums">{inr(sale.collect)}</span></div>
-              <p className="text-muted-foreground">{saleSummary(sale.items)}</p>
-              <p className="text-muted-foreground">{timeOf(sale.created_at)} · {METHODS.find(m => m[0] === sale.mode_of_payment)?.[1] ?? sale.mode_of_payment}{sale.staff_name ? ` · ${sale.staff_name}` : ''}</p>
-            </li>)}
+            {sales.map(sale => {
+              const returnable = saleReturnables(sale.items, sale.returned);
+              const backCount = returnable.reduce((sum, item) => sum + item.returned, 0);
+              return <li key={sale.id} className="rounded border p-2">
+                <div className="flex justify-between gap-2 font-medium"><span className="truncate">{sale.customer_name}</span><span className="tabular-nums">{inr(sale.collect - Number(sale.refunded || 0))}</span></div>
+                <p className="text-muted-foreground">{saleSummary(sale.items)}</p>
+                {backCount > 0 && <p className="text-amber-500">Returned {returnable.filter(i => i.returned > 0).map(i => `${i.returned}× ${i.name}`).join(', ')}{sale.refunded ? ` · ${inr(sale.refunded)} back` : ''}</p>}
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-muted-foreground">{timeOf(sale.created_at)} · {METHODS.find(m => m[0] === sale.mode_of_payment)?.[1] ?? sale.mode_of_payment}{sale.staff_name ? ` · ${sale.staff_name}` : ''}</p>
+                  {returnable.some(i => i.remaining > 0) && (
+                    <Button size="sm" variant="outline" className="h-6 gap-1 px-2 text-[11px]" aria-label={`Return items from ${sale.customer_name}'s sale`} onClick={() => openReturn(sale)}>
+                      <Undo2 className="h-3 w-3"/>Return
+                    </Button>
+                  )}
+                </div>
+              </li>;
+            })}
           </ul>
         </div>
       </aside>
+      <MealReturnDialog
+        open={Boolean(returnSale)}
+        choices={returnChoices}
+        refundOf={(choice, quantity) => returnSale ? saleRefund(choice.unitPrice, quantity, returnSale.total, returnSale.refunded) : 0}
+        note="This sale is paid: give the amount back to the customer. Items go back into stock."
+        amountLabel="Give back"
+        busy={returnBusy}
+        error={returnError}
+        onClose={() => setReturnSale(null)}
+        onConfirm={submitReturn}
+      />
     </div>
   );
 }
