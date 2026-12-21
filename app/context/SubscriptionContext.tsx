@@ -1,5 +1,6 @@
 "use client"
 
+import { DEMO_MODE } from "@/lib/demo"
 import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react"
 import { usePathname } from "next/navigation"
 import { subscriptionApi } from "@/lib/api"
@@ -87,8 +88,9 @@ function normalizeSubscriptionStatus(raw: any): SubscriptionStatus {
 }
 
 export function SubscriptionProvider({ children }: { children: ReactNode }) {
-  const [status, setStatus] = useState<SubscriptionStatus | null>(null)
-  const [loading, setLoading] = useState(true)
+  // Public demo: no plan checks at all; every module is open.
+  const [status, setStatus] = useState<SubscriptionStatus | null>(DEMO_MODE ? { is_active: true, locked: false, message: "Demo access" } : null)
+  const [loading, setLoading] = useState(!DEMO_MODE)
   const [vendorId, setVendorId] = useState<number | null>(null)
   const checkInFlight = useRef(false)
   const pathname = usePathname()
@@ -104,6 +106,11 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   }, [pathname])
 
   const checkSubscription = useCallback(async (force = false) => {
+    if (DEMO_MODE) {
+      setStatus({ is_active: true, locked: false, message: "Demo access" })
+      setLoading(false)
+      return
+    }
     if (checkInFlight.current) return
     if (!vendorId || vendorId <= 0) {
       setLoading(false)
@@ -148,7 +155,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   }, [checkSubscription])
 
   useEffect(() => {
-    if (!vendorId) return
+    if (DEMO_MODE || !vendorId) return
 
     const skipPages = ["/login", "/select-cafe"]
     if (skipPages.some(page => pathname?.includes(page))) return
@@ -159,7 +166,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onFocus = () => {
       if (document.visibilityState === "hidden") return
-      if (vendorId) {
+      if (vendorId && !DEMO_MODE) {
         void checkSubscription(true)
       }
     }
@@ -172,7 +179,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   }, [vendorId, checkSubscription])
 
   useEffect(() => {
-    if (!vendorId) return
+    if (DEMO_MODE || !vendorId) return
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         void checkSubscription(true)
@@ -181,7 +188,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(timer)
   }, [vendorId, checkSubscription])
 
-  const isLocked = Boolean(status?.locked && vendorId)
+  const isLocked = !DEMO_MODE && Boolean(status?.locked && vendorId)
 
   return (
     <SubscriptionContext.Provider

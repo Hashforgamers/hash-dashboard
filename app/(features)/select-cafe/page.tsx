@@ -495,6 +495,11 @@ export default function SelectCafePage() {
         document.cookie = `jwt=${data.data.token}; max-age=${maxAge}; path=/; SameSite=Lax; Secure`
 
         toast.success("Access granted!")
+        if (DEMO_MODE) {
+          // Public demo: no subscription check.
+          router.replace("/dashboard")
+          return
+        }
         try {
           const subscription = await subscriptionApi.checkStatus(Number(selectedCafeData.id)) as { is_active?: boolean }
           router.replace(subscription.is_active ? "/dashboard" : "/subscription")

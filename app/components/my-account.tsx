@@ -1,4 +1,5 @@
 "use client";
+import { DEMO_MODE } from "@/lib/demo"
 import { SubscriptionManager } from "@/app/components/subscription-manager"
 import { toast } from "sonner";
 import WhatsAppSettings from "./whatsapp-settings";
@@ -85,7 +86,7 @@ const ACCOUNT_NAV_GROUPS = [
   { title: "Payouts & billing", items: [
     { icon: Wallet, label: "Payout History" },
     { icon: Receipt, label: "Settlement Report" },
-    { icon: Calendar, label: "Subscription Details" },
+    ...(DEMO_MODE ? [] : [{ icon: Calendar, label: "Subscription Details" }]),
   ] },
   { title: "Team & security", items: [
     { icon: Shield, label: "Owner Security" },

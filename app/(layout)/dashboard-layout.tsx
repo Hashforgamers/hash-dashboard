@@ -1,5 +1,6 @@
 "use client"
 
+import { DEMO_MODE } from "@/lib/demo"
 import { HashLoader } from "@/components/ui/hash-loader";
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { ChevronsLeft, ChevronsRight } from "lucide-react"
@@ -47,7 +48,7 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
   const subscriptionExempt = ["/subscription", "/select-cafe"]
   const featurePaths: Record<string,string> = {"/console-pricing":"pricing","/cafe-wallet":"cafe_wallet","/pass":"passes","/manage-extraservice":"food","/transaction":"analytics","/know-your-gamers":"analytics","/tournaments":"tournaments","/employee-access":"staff"}
   const neededFeature = Object.entries(featurePaths).find(([path])=>pathname===path||pathname.startsWith(path+"/"))?.[1]
-  const hasPlanFeature = !neededFeature || Boolean(subscriptionStatus?.entitlements?.includes(neededFeature))
+  const hasPlanFeature = DEMO_MODE || !neededFeature || Boolean(subscriptionStatus?.entitlements?.includes(neededFeature))
   const hasSubscriptionAccess = (!isLocked && hasPlanFeature) || subscriptionExempt.some((path) => pathname === path || pathname.startsWith(`${path}/`))
   const subscriptionPending = !subscriptionStatus && subscriptionLoading && !subscriptionExempt.some(path => pathname === path || pathname.startsWith(`${path}/`))
   const subscriptionUnavailable = subscriptionStatus?.message === "Unable to verify subscription status"
