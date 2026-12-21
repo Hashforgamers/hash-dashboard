@@ -4,6 +4,8 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { jwtDecode } from "jwt-decode";
 import { installNetworkRuntime } from "@/lib/network-runtime";
+import { DEMO_MODE } from "@/lib/demo";
+import { API_GATEWAY } from "@/lib/api-gateway";
 import {
   clearAuthSession,
   ensureFreshLoginToken,
@@ -21,7 +23,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   // Install during the first client render: child effects run before this
   // provider's effect, and their first calls must already go through the runtime
   // (demo write interception, encrypted gateway). Idempotent.
-  if (typeof window !== "undefined") installNetworkRuntime();
+  if (typeof window !== "undefined" && (DEMO_MODE || API_GATEWAY)) installNetworkRuntime();
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const router = useRouter();
 
