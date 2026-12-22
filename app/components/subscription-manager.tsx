@@ -2,7 +2,7 @@
 import {useCallback, useEffect, useState} from "react";
 import Link from "next/link";
 import {toast} from "sonner";
-import {AlertTriangle, CreditCard, FileText, Loader2, Repeat, ShieldCheck} from "lucide-react";
+import {AlertTriangle, FileText, Loader2, Repeat, ShieldCheck} from "lucide-react";
 import {apiCall, subscriptionApi} from "@/lib/api";
 import {useSubscription} from "@/hooks/useSubscription";
 import {createRazorpayOptions, createSubscriptionOptions, openRazorpay} from "@/lib/razorpay";
@@ -62,11 +62,10 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
   const [addPcs, setAddPcs] = useState(1);
   const [tab, setTab] = useState<Tab>("plans");
   const [cycle, setCycle] = useState<Cycle>("yearly");
-  const [extra, setExtra] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [stations, setStations] = useState(10);
+  const [stations, setStations] = useState(5);
   const base = `/api/vendors/${vendorId}/subscription`;
 
   const load = useCallback(async () => {
@@ -93,7 +92,7 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
       const terms = subscription.commercial_terms;
       if (terms) {
         setCycle(terms.billing_cycle);
-        setExtra((prev) => ({...prev, [terms.package_code]: prev[terms.package_code] ?? terms.extra_pcs}));
+        setStations(Math.max(1, Number(subscription.pc_limit ?? terms.pc_limit) || 0, Number(subscription.active_links) || 0));
       }
       setError("");
     } catch (e) {
@@ -156,7 +155,7 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
         body: JSON.stringify({
           package_code: plan.code,
           billing_cycle: options.cycle || cycle,
-          extra_pcs: options.extraPcs ?? (options.addPcs ? addPcs : extra[plan.code] || 0),
+          extra_pcs: options.extraPcs ?? (options.addPcs ? addPcs : 0),
           ...(options.addPcs ? {action: "add_pcs"} : {}),
         }),
       }));
@@ -293,6 +292,11 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
   const legacyPlan = plans.find(isLegacy);
   const sharedNow = terms ? Boolean(terms.shared_stations) : onSale.some(isShared);
   const unit = unitWord(sharedNow);
+  const addLabel = `Add ${unit}`;
+  const method = METHOD_LABELS[autopay?.payment_method || ""];
+  const showTabs = !preview && (hasPlan || purchases.length > 0);
+  // While a plan is being confirmed nothing else competes with it.
+  const view: Tab | null = preview ? null : !showTabs || (tab === "licences" && !hasPlan) ? "plans" : tab;
 
   /** What the button on a plan card does for this cafe right now. */
   function actionFor(plan: Plan, qty: number): PlanAction {
@@ -304,25 +308,25 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
       if (sameSize && CYCLES[cycle].months > termsCycle.months) return {label: `Switch to ${CYCLES[cycle].label.toLowerCase()}`, note: `Starts ${date(paidThrough)}, after the time you already paid for`};
       if (sameSize) return {label: "Current plan", disabled: true, note: `You can move to shorter billing after ${date(paidThrough)}`};
       if (qty < (terms.extra_pcs || 0)) return {label: "Current plan", disabled: true, note: `You can remove ${unit} after ${date(paidThrough)}`};
-      return sameCycle ? {label: `Add ${qty - (terms.extra_pcs || 0)} ${unit}`} : {label: `Add ${unit}`, disabled: true, note: `Choose ${termsCycle.label} above to add ${unit} now`};
+      return sameCycle ? {label: `Add ${qty - (terms.extra_pcs || 0)} ${unitWord(sharedNow, qty - (terms.extra_pcs || 0))}`} : {label: `Add ${unit}`, disabled: true, note: `Choose ${termsCycle.label} above to add ${unit} now`};
     }
     // Moving plans mid-period only works upwards and on the same billing period.
     if (!sameCycle) return {label: `Upgrade to ${plan.name}`, disabled: true, note: `Choose ${termsCycle.label} above to upgrade now`};
-    if (Math.round(planPrice(plan, cycle, qty).total * 100) <= recurring || plan.pc_limit + qty < (terms.pc_limit || 0)) return {label: `Get ${plan.name}`, disabled: true, note: `You can move to this plan after ${date(paidThrough)}`};
+    // Extra PCs can make a smaller plan cost more than the current one; that is still a move down.
+    const smaller = Boolean(currentPlan && !isLegacy(currentPlan) && plan.pc_limit < currentPlan.pc_limit);
+    if (smaller || Math.round(planPrice(plan, cycle, qty).total * 100) <= recurring || plan.pc_limit + qty < (terms.pc_limit || 0)) return {label: `Get ${plan.name}`, disabled: true, note: `You can move to this plan after ${date(paidThrough)}`};
     return {label: `Upgrade to ${plan.name}`, note: "Pay only the difference until your renewal date"};
   }
 
-  let status: {label: string; tone: Tone} = {label: "No plan", tone: "neutral"};
-  if (hasPlan) status = autopay?.status === "pending" ? {label: "Payment retrying", tone: "warning"} : autopayOn ? {label: "Autopay on", tone: "success"} : {label: "Autopay off", tone: "info"};
-  if (!hasPlan && autopay?.status === "halted") status = {label: "Autopay stopped", tone: "danger"};
+  const status: {label: string; tone: Tone} = autopay?.status === "pending" ? {label: "Payment retrying", tone: "warning"} : autopayOn ? {label: "Autopay on", tone: "success"} : {label: "Autopay off", tone: "info"};
 
   return (
     <div className={`w-full min-w-0 space-y-5 text-sm ${embedded ? "" : "p-4 md:p-6"}`}>
       {!embedded && (
         <header>
           <Link href="/account?section=subscription-details" className="text-xs text-muted-foreground hover:underline">← Account settings</Link>
-          <h1 className="mt-1 !text-xl font-semibold">Subscription</h1>
-          <p className="text-muted-foreground">Your plan, automatic renewals and invoices.</p>
+          <h1 className="mt-1 !text-xl font-semibold">{preview ? "Confirm your plan" : hasPlan ? "Subscription" : "Pick your plan in 30 seconds"}</h1>
+          {!preview && !hasPlan && <p className="text-muted-foreground">One price for the dashboard, PC kiosk and console TV lock.</p>}
         </header>
       )}
 
@@ -333,60 +337,36 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
         </div>
       )}
 
-      <section aria-label="Current plan" className="rounded-xl border border-border bg-card/60 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      {hasPlan && !preview && (
+        <section aria-label="Current plan" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/60 p-4">
           <div className="min-w-0">
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">Current plan</p>
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              <h2 className="!text-lg font-semibold">{hasPlan ? terms?.package_name || current?.package?.name : "No active plan"}</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="!text-base font-semibold">{terms?.package_name || current?.package?.name}</h2>
               <Badge variant={status.tone}>{status.label}</Badge>
             </div>
             <p className="mt-1 text-muted-foreground">
-              {!hasPlan ? "Choose a plan below to unlock the dashboard."
-                : autopayOn ? <>Renews automatically on <strong className="text-foreground">{date(autopay?.next_charge_at || paidThrough)}</strong> for <strong className="text-foreground">{money(autopay?.amount_paise || recurring)}</strong> / {(CYCLES[autopay?.billing_cycle || "monthly"] || termsCycle).per}.</>
-                : <>Paid until <strong className="text-foreground">{date(paidThrough)}</strong>.{recurring >= 100 ? " Turn on autopay so it renews without interruption." : ""}</>}
+              {autopayOn
+                ? <>Renews automatically on {date(autopay?.next_charge_at || paidThrough)} for {money(autopay?.amount_paise || recurring)}{method ? ` by ${method}` : ""}.</>
+                : <>Paid until {date(paidThrough)}{recurring ? `, ${money(recurring)} / ${termsCycle.per}` : ""}.</>}
+              {" "}<span className={usage >= 100 ? "text-amber-400" : ""}>{linked} of {limit} {unitWord(sharedNow, limit)} in use.</span>
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {hasPlan && !autopayOn && recurring >= 100 && currentCode && (
+            {!autopayOn && recurring >= 100 && currentCode && (
               <Button disabled={locked} onClick={() => review({code: currentCode}, {cycle: terms!.billing_cycle, extraPcs: terms!.extra_pcs || 0})}>
                 <Repeat className="mr-2 h-4 w-4" />Turn on autopay
               </Button>
             )}
             {autopayOn && <Button variant="outline" disabled={busy} onClick={() => cancelAutopay()}>Turn off autopay</Button>}
-            {hasPlan && <Button variant="ghost" onClick={() => { setTab("plans"); setPreview(null); }}>Change plan</Button>}
           </div>
+        </section>
+      )}
+      {!hasPlan && autopayOn && !preview && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/60 p-4">
+          <p>Autopay is still on for your last plan.</p>
+          <Button variant="outline" disabled={busy} onClick={() => cancelAutopay()}>Turn off autopay</Button>
         </div>
-
-        {hasPlan && (
-          <dl className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-lg border border-border p-3">
-              <dt className="text-xs text-muted-foreground">{sharedNow ? "PCs and consoles" : "PC licences"}</dt>
-              <dd className="mt-1 font-medium">{linked} of {limit} in use</dd>
-              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"><div className={`h-full rounded-full ${usage >= 100 ? "bg-amber-400" : "bg-primary"}`} style={{width: `${usage}%`}} /></div>
-            </div>
-            <div className="rounded-lg border border-border p-3">
-              <dt className="text-xs text-muted-foreground">Billing</dt>
-              <dd className="mt-1 font-medium">{recurring ? `${money(recurring)} / ${termsCycle.per}` : "Free"}</dd>
-              <p className="mt-1 text-xs text-muted-foreground">{termsCycle.label}</p>
-            </div>
-            <div className="rounded-lg border border-border p-3">
-              <dt className="text-xs text-muted-foreground">Paid until</dt>
-              <dd className="mt-1 font-medium">{date(paidThrough)}</dd>
-              {autopayOn && <p className="mt-1 text-xs text-muted-foreground">Next debit {date(autopay?.next_charge_at || paidThrough)}</p>}
-            </div>
-            <div className="rounded-lg border border-border p-3">
-              <dt className="text-xs text-muted-foreground">Payment method</dt>
-              <dd className="mt-1 flex items-center gap-1.5 font-medium"><CreditCard className="h-4 w-4 text-muted-foreground" />{autopayOn ? METHOD_LABELS[autopay?.payment_method || ""] || "Autopay mandate" : "Pay manually"}</dd>
-            </div>
-          </dl>
-        )}
-        {hasPlan && featureList(terms?.entitlements).length > 0 && (
-          <div className="mt-4 flex flex-wrap gap-1.5">
-            {featureList(terms?.entitlements).map((label) => <span key={label} className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">{label}</span>)}
-          </div>
-        )}
-      </section>
+      )}
 
       {autopay?.status === "pending" && (
         <div role="status" className="flex gap-3 rounded-lg border border-amber-400/40 bg-amber-500/10 p-4 text-amber-100">
@@ -424,14 +404,14 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
         onAutopay={() => void startAutopay(preview)} onPayOnce={() => void payOnce(preview)}
         onInvoice={() => void invoice(preview)} onClose={() => setPreview(null)} />}
 
-      <nav aria-label="Subscription sections" className="flex gap-1 rounded-lg border border-border bg-card/40 p-1">
-        {([["plans", "Plans"], ["licences", sharedNow ? "Stations" : "PC licences"], ["billing", "Billing history"]] as const).map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={tab === key} onClick={() => { setTab(key); setPreview(null); }}
-            className={`flex-1 rounded-md px-3 py-2 text-sm font-medium transition-colors ${tab === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>{label}</button>
+      {showTabs && <nav aria-label="Subscription sections" className="flex gap-1 rounded-lg border border-border bg-card/40 p-1">
+        {([["plans", "Plans"], ...(hasPlan ? [["licences", addLabel]] : []), ["billing", "Invoices"]] as [Tab, string][]).map(([key, label]) => (
+          <button key={key} type="button" aria-pressed={view === key} onClick={() => { setTab(key); setPreview(null); }}
+            className={`flex-1 rounded-md px-3 py-2 text-sm font-medium transition-colors ${view === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>{label}</button>
         ))}
-      </nav>
+      </nav>}
 
-      {tab === "plans" && legacyPlan && (
+      {view === "plans" && legacyPlan && (
         <section aria-label="Your earlier plan" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/60 p-4">
           <div className="min-w-0">
             <p className="font-medium">{legacyPlan.name} is no longer sold, but you can keep it</p>
@@ -441,22 +421,21 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
         </section>
       )}
 
-      {tab === "plans" && (onSale.length === 0 ? <p className="text-muted-foreground">No plans are available right now. Contact Hash.</p> : (
+      {view === "plans" && (onSale.length === 0 ? <p className="text-muted-foreground">No plans are available right now. Contact Hash.</p> : (
         <PlanPicker plans={onSale} cycle={cycle} onCycle={(value) => { setCycle(value); setPreview(null); }}
-          extra={extra} onExtra={(code, value) => { setExtra((prev) => ({...prev, [code]: value})); setPreview(null); }}
           stations={stations} onStations={setStations} currentCode={hasPlan ? currentCode : undefined} busy={locked} actionFor={actionFor}
-          onChoose={(plan, qty) => { setExtra((prev) => ({...prev, [plan.code]: qty})); void review(plan, {extraPcs: qty}); }} />
+          onChoose={(plan, qty) => void review(plan, {extraPcs: qty})} />
       ))}
 
-      {tab === "licences" && (
-        <section aria-label={sharedNow ? "Stations" : "PC licences"} className="space-y-4 rounded-xl border border-border bg-card/40 p-5">
+      {view === "licences" && (
+        <section aria-label={addLabel} className="space-y-4 rounded-xl border border-border bg-card/40 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div><h2 className="!text-base font-semibold">{sharedNow ? "Stations" : "PC licences"}</h2><p className="text-muted-foreground">{sharedNow ? <>Each linked PC and paired console TV uses one station. Link them from <Link href="/pc-kiosk" className="underline">PC Kiosk</Link> and <Link href="/ps-tv" className="underline">PS TV</Link>.</> : <>Link PCs within your limit from <Link href="/gaming" className="underline">Gaming consoles</Link>.</>}</p></div>
+            <div><h2 className="!text-base font-semibold">{addLabel}</h2><p className="text-muted-foreground">Link new ones from {sharedNow ? <><Link href="/pc-kiosk" className="underline">PC Kiosk</Link> and <Link href="/ps-tv" className="underline">PS TV</Link></> : <Link href="/gaming" className="underline">Gaming consoles</Link>}.</p></div>
             <Badge variant={usage >= 100 ? "warning" : "neutral"}>{Math.max(0, limit - linked)} available</Badge>
           </div>
-          {hasPlan && currentPlan && extraPcPrice > 0 ? (
+          {currentPlan && extraPcPrice > 0 ? (
             <div className="flex flex-wrap items-end gap-3">
-              <label className="text-xs text-muted-foreground">{sharedNow ? "Stations" : "PCs"} to add
+              <label className="text-xs text-muted-foreground">How many
                 <input className="mt-1 block w-28 rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground" type="number" min="1" max="10000" step="1" value={addPcs}
                   onChange={(e) => { setAddPcs(Number(e.target.value)); setPreview(null); }} />
               </label>
@@ -464,13 +443,13 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
               <p className="w-full text-xs text-muted-foreground">{money(extraPcPrice * 100)} per {unitWord(sharedNow, 1)} per month. You pay the prorated amount until {date(paidThrough)}; {autopayOn ? "autopay then debits the new total." : "your renewal date stays the same."}</p>
             </div>
           ) : (
-            <p className="text-muted-foreground">{hasPlan ? `Your plan does not offer extra ${unit}. Upgrade to a larger plan or contact Hash.` : "Choose a plan to link your PCs and consoles."}</p>
+            <p className="text-muted-foreground">Your plan does not offer extra {unit}. Upgrade to a larger plan or contact Hash.</p>
           )}
         </section>
       )}
 
-      {tab === "billing" && (
-        <section aria-label="Billing history" className="overflow-hidden rounded-xl border border-border">
+      {view === "billing" && (
+        <section aria-label="Invoices" className="overflow-hidden rounded-xl border border-border">
           {purchases.length === 0 ? <p className="p-5 text-muted-foreground">No payments yet.</p> : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[720px] text-left text-sm">
@@ -514,14 +493,13 @@ function ReviewPanel({preview, busy, locked, autopayOn, onAutopay, onPayOnce, on
   const free = preview.amount_paise === 0 && !summary.autopayAvailable;
   const canPayOnce = !autopayOn && preview.amount_paise > 0;
   return (
-    <section role="dialog" aria-label="Review and confirm" className="rounded-xl border border-primary/50 bg-primary/5 p-5">
+    <section aria-label="Review and confirm" className="rounded-xl border border-primary/50 bg-primary/5 p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-xs uppercase tracking-wide text-muted-foreground">Review & confirm</p>
           <h2 className="!text-lg font-semibold">{preview.terms.package_name} · {preview.terms.pc_limit} {unitWord(Boolean(preview.terms.shared_stations), preview.terms.pc_limit)}</h2>
           <p className="text-muted-foreground">{CYCLES[preview.terms.billing_cycle]?.label} billing · {action === "upgrade" ? "Prorated upgrade; your renewal date stays the same" : action === "renew" ? `Starts ${date(preview.period_start)}, after the time you already paid for` : "Starts today"}</p>
         </div>
-        <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
+        <Button size="sm" variant="ghost" onClick={onClose}>← Back to plans</Button>
       </div>
       {Boolean(preview.dropped_features?.length) && (
         <div role="note" className="mt-4 flex gap-2 rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-amber-100"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><p>{preview.terms.package_name} does not include features you have now: <strong>{featureList(preview.dropped_features).join(", ")}</strong>. They stop working as soon as this plan starts.</p></div>
@@ -541,7 +519,7 @@ function ReviewPanel({preview, busy, locked, autopayOn, onAutopay, onPayOnce, on
         )}
       </dl>
       {summary.autopayAvailable && (
-        <p className="mt-4 flex items-start gap-2 text-xs text-muted-foreground"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />Authorise once with UPI AutoPay, a card or net-banking eMandate. You get a reminder before every debit and can turn autopay off here any time; you keep access until the paid period ends.</p>
+        <p className="mt-4 flex items-start gap-2 text-xs text-muted-foreground"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />Pay with UPI, card or net banking. You get a reminder before every debit and can turn autopay off any time.</p>
       )}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {free ? (

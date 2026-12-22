@@ -6,10 +6,10 @@ const plan={code:'pro',name:'Pro',pc_limit:10,price:200,features:{plan_features:
 const quote={id:'quote-1',state:'preview',action:'new',amount_paise:24000,terms:{package_name:'Pro',package_code:'pro',pc_limit:12,billing_cycle:'monthly',recurring_paise:24000,entitlements:['kiosk']},period_start:'2026-10-01',period_end:'2026-11-01',description:'Full billing period',tax_note:'Total payable'};
 const activePlan={status:'active',pc_limit:10,active_links:4,period_end:'2026-12-31',paid_through:'2026-12-31',commercial_terms:{package_name:'Pro',package_code:'pro',pc_limit:10,extra_pcs:0,billing_cycle:'monthly',recurring_paise:20000,entitlements:['kiosk']}};
 // useState call order in SubscriptionManager.
-const ORDER=['plans','current','purchases','preview','addPcs','tab','cycle','extra','busy','error','loading','stations'];
+const ORDER=['plans','current','purchases','preview','addPcs','tab','cycle','busy','error','loading','stations'];
 
 function setup(seed={}){
- const values={plans:[plan],current:null,purchases:[],preview:null,addPcs:1,tab:'plans',cycle:'monthly',extra:{pro:2},busy:false,error:'',loading:false,stations:10,...seed};
+ const values={plans:[plan],current:null,purchases:[],preview:null,addPcs:1,tab:'plans',cycle:'monthly',busy:false,error:'',loading:false,stations:5,...seed};
  let index=0;const calls=[];const updates=[];
  const apiCall=async(p,options)=>{calls.push({path:p,options});
   if(p.endsWith('/preview'))return quote;
@@ -43,7 +43,7 @@ function setup(seed={}){
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
 test('choosing a plan requests a server preview with extra PCs and opens no payment',async()=>{
- const t=setup();t.button('Get Pro').props.onClick();await tick();
+ const t=setup({stations:12});t.button('Get Pro').props.onClick();await tick();
  assert.equal(t.calls[0].path,'/api/vendors/1/subscription/preview');
  assert.deepEqual(JSON.parse(t.calls[0].options.body),{package_code:'pro',billing_cycle:'monthly',extra_pcs:2});
  assert.equal(t.calls.some(c=>c.gateway),false);
@@ -85,9 +85,11 @@ test('active plan without autopay offers to turn it on with the same terms',asyn
 
 test('autopay on shows next debit, hides pay-once and can be turned off',async()=>{
  const current={...activePlan,autopay:{status:'active',live:true,billing_cycle:'monthly',amount_paise:20000,payment_method:'upi',next_charge_at:'2026-12-31T00:00:00Z'}};
- const t=setup({current,preview:{...quote,action:'upgrade'}});
+ const step=setup({current,preview:{...quote,action:'upgrade'}});
+ assert.ok(step.button('Set up autopay'));assert.equal(step.button('once'),undefined);
+ const t=setup({current});
  const card=t.text(t.nodes.find(n=>n.props?.['aria-label']==='Current plan'));
- assert.match(card,/Renews automatically on 31 Dec 2026 for ₹200/);assert.match(card,/UPI AutoPay/);
+ assert.match(card,/Renews automatically on 31 Dec 2026 for ₹200 by UPI AutoPay\./);assert.match(card,/4 of 10 PCs in use/);
  assert.equal(t.button('once'),undefined);
  t.button('Turn off autopay').props.onClick();await tick();await tick();
  assert.equal(t.calls[0].path,'/api/vendors/1/subscription/autopay/cancel');
@@ -112,7 +114,6 @@ test('billing history lists invoices and never a second payment for paid rows',(
  assert.equal(t.button('Resume'),undefined);
 });
 
-const setupText=n=>Array.isArray(n)?n.map(setupText).join(''):typeof n==='object'&&n?setupText(n.props?.children):n==null||typeof n==='boolean'?'':String(n);
 const text=(t,label)=>t.text(t.nodes.find(n=>n.props?.['aria-label']===label));
 const sold=[
  {code:'hash_starter',name:'Starter',pc_limit:5,price:1499,cyclePrices:{monthly:1499,quarterly:3999,yearly:11999},features:{plan_features:['Kiosk'],entitlements:['kiosk'],extra_pc_monthly:149,shared_stations:true}},
@@ -123,7 +124,7 @@ const onStarter={...activePlan,pc_limit:5,commercial_terms:{...activePlan.commer
 
 for(const [cycle,perMonth,total,saving] of [['monthly','₹1,499','Cancel any time',null],['quarterly','₹1,333','₹3,999 every 3 months','−11% | Save ₹498'],['yearly','₹1,000','₹11,999 every year','−33% | Save ₹5,989']]){
  test(`${cycle} selection updates prices, savings and the preview request`,async()=>{
-  const t=setup({cycle,plans:sold,extra:{}});
+  const t=setup({cycle,plans:sold});
   const card=text(t,'Starter');
   assert.ok(card.includes(perMonth),card);assert.ok(card.includes(total),card);
   if(saving)assert.ok(card.includes(saving),card);else assert.ok(!card.includes('Save'),card);
@@ -135,31 +136,64 @@ for(const [cycle,perMonth,total,saving] of [['monthly','₹1,499','Cancel any ti
  });
 }
 
-test('extra stations are priced for the whole billing period',()=>{
- const card=text(setup({cycle:'yearly',plans:sold,extra:{hash_starter:3}}),'Starter');
- assert.match(card,/8 stations in any mix/);assert.match(card,/₹17,363 every year/);
+test('extra PCs and consoles are priced for the whole billing period',()=>{
+ const card=text(setup({cycle:'yearly',plans:sold,stations:8}),'Starter');
+ assert.match(card,/8 PCs or consoles/);assert.match(card,/5 included \+ 3 extra at ₹149\/mo each/);assert.match(card,/₹17,363 every year/);
 });
 
-test('the finder recommends the cheapest plan for the number of stations',async()=>{
+test('the cheapest plan for the count is marked and sends the right extras',async()=>{
  for(const [stations,name,extra] of [[5,'Starter',0],[8,'Starter',3],[15,'Growth',0],[38,'Pro',0],[45,'Pro',5]]){
-  const t=setup({cycle:'yearly',plans:sold,extra:{},stations});
-  t.button(`Pick ${name}`).props.onClick();await tick();
-  assert.equal(JSON.parse(t.calls[0].options.body).extra_pcs,extra);
+  const t=setup({cycle:'yearly',plans:sold,stations});
+  const marked=t.nodes.filter(n=>n.type==='article'&&t.text(n).includes(`Best price for ${stations}`));
+  assert.deepEqual(marked.map(n=>n.props['aria-label']),[name]);
+  t.button(`Get ${name}`).props.onClick();await tick();
+  const body=JSON.parse(t.calls[0].options.body);assert.equal(body.extra_pcs,extra);assert.equal(body.package_code,`hash_${name.toLowerCase()}`);
  }
 });
 
-test('the finder mentions the next plan only when it costs a little more',()=>{
- const said=stations=>setup({cycle:'yearly',plans:sold,extra:{},stations}).nodes.some(n=>n.type==='span'&&/^Growth is ₹\d+\/mo more, covers 15 and adds passes/.test(''+(n.props.className?.includes('block text-xs')?setupText(n):'')));
- assert.equal(said(10),true);assert.equal(said(6),false);assert.equal(said(5),false);
+test('the count stays a whole number from 1 to 10000',()=>{
+ const t=setup({plans:sold});const input=t.nodes.find(n=>n.props?.id==='plan-stations');
+ for(const value of ['','0','-4','7.9','99999'])input.props.onChange({target:{value}});
+ assert.deepEqual(t.updates.filter(u=>u.name==='stations').map(u=>u.value),[1,1,1,7,10000]);
+});
+
+test('a plan without extras cannot be picked above its limit',()=>{
+ const small={...sold[0],features:{...sold[0].features,extra_pc_monthly:0}};
+ const t=setup({plans:[small,sold[1]],stations:8});
+ assert.equal(t.button('Get Starter').props.disabled,true);assert.match(text(t,'Starter'),/Covers up to 5 PCs or consoles/);
+});
+
+test('a cafe with no plan sees only the plans, and a preview shows only the confirm step',()=>{
+ const has=(t,label)=>t.nodes.some(n=>n.props?.['aria-label']===label);
+ const fresh=setup({plans:sold});
+ assert.equal(has(fresh,'Current plan'),false);assert.equal(has(fresh,'Subscription sections'),false);
+ assert.equal(fresh.nodes.filter(n=>n.type==='article').length,3);
+ const t=setup({plans:sold,current:onStarter,preview:quote});
+ assert.equal(t.nodes.filter(n=>n.type==='article').length,0);
+ assert.equal(has(t,'Current plan'),false);assert.equal(has(t,'Subscription sections'),false);
+ t.button('Back to plans').props.onClick();
+ assert.ok(t.updates.some(u=>u.name==='preview'&&u.value===null));
+});
+
+test('autopay left on after a plan ends can still be turned off',()=>{
+ const t=setup({plans:sold,current:{autopay:{status:'active',live:true,billing_cycle:'monthly',amount_paise:149900}}});
+ assert.ok(t.button('Turn off autopay'));
+});
+
+test('a smaller plan is never offered as an upgrade, even when extras make it cost more',()=>{
+ const growth={...onStarter,pc_limit:15,commercial_terms:{...onStarter.commercial_terms,package_name:'Growth',package_code:'hash_growth',pc_limit:15,billing_cycle:'yearly',recurring_paise:2399900}};
+ const t=setup({cycle:'yearly',plans:sold,stations:15,current:growth});
+ assert.equal(t.button('Upgrade to Starter'),undefined);assert.equal(t.button('Get Starter').props.disabled,true);
 });
 
 test('an active cafe can upgrade now, but not move down or change period mid-upgrade',()=>{
- const t=setup({cycle:'monthly',plans:sold,extra:{},current:onStarter});
+ const t=setup({cycle:'monthly',plans:sold,current:onStarter});
  assert.ok(!t.button('Upgrade to Growth').props.disabled);
+ assert.ok(setup({cycle:'monthly',plans:sold,stations:6,current:onStarter}).nodes.some(n=>n.type==='button'&&setup().text(n)==='Add 1 PC or console'));
  const growth={...onStarter,commercial_terms:{...onStarter.commercial_terms,package_name:'Growth',package_code:'hash_growth',pc_limit:15,recurring_paise:299900}};
- const down=setup({cycle:'monthly',plans:sold,extra:{},current:growth});
+ const down=setup({cycle:'monthly',plans:sold,current:growth});
  assert.equal(down.button('Get Starter').props.disabled,true);assert.match(text(down,'Starter'),/after 31 Dec 2026/);
- const mixed=setup({cycle:'yearly',plans:sold,extra:{},current:onStarter});
+ const mixed=setup({cycle:'yearly',plans:sold,current:onStarter});
  assert.equal(mixed.button('Upgrade to Growth').props.disabled,true);assert.match(text(mixed,'Growth'),/Choose Monthly above/);
  assert.ok(!mixed.button('Switch to yearly').props.disabled);
 });
@@ -167,7 +201,7 @@ test('an active cafe can upgrade now, but not move down or change period mid-upg
 test('a plan that is no longer sold stays off the cards but can be renewed as it was',async()=>{
  const old={...plan,code:'grow',name:'Grow Plan',price:2499,cyclePrices:{monthly:2499},features:{...plan.features,legacy:true,extra_pc_monthly:99}};
  const current={...activePlan,commercial_terms:{...activePlan.commercial_terms,package_name:'Grow Plan',package_code:'grow',extra_pcs:2,pc_limit:12}};
- const t=setup({plans:[...sold,old],current,extra:{}});
+ const t=setup({plans:[...sold,old],current});
  assert.equal(t.nodes.filter(n=>n.type==='article').length,3);
  assert.match(text(t,'Your earlier plan'),/₹2,697 every month/);
  t.button('Renew Grow Plan').props.onClick();await tick();
