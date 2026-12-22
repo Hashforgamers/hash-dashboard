@@ -3,7 +3,7 @@
  * /api/vendors/<id>/console-devices. Pure helpers live here so they can be unit tested. */
 
 export type Role = "owner" | "manager" | "staff"
-export type HubTab = "tvs" | "activity" | "settings"
+export type HubTab = "tvs" | "requests" | "activity" | "settings"
 export type Tone = "ok" | "warn" | "bad" | "busy" | "off"
 
 export type TvCommandType =
@@ -90,7 +90,7 @@ export const CONSOLE_STATIONS = (stations: TvStation[]) => stations.filter(s => 
 export const pairedTvs = (stations: TvStation[]) => stations.filter(s => s.deviceKind === "CONSOLE_TV" && s.device)
 
 export function resolveTab(value: string | null | undefined): HubTab {
-  return value === "activity" || value === "settings" ? value : "tvs"
+  return value === "requests" || value === "activity" || value === "settings" ? value : "tvs"
 }
 
 const playing = (s: TvStation) => !!s.session && (s.session.status === "ACTIVE" || s.session.status === "EXPIRING")
@@ -160,6 +160,7 @@ const EVENT_LABELS: Record<string, string> = {
   "device.capability.staff_verified": "Staff checked the TV", "device.control.received": "TV received a command",
   "device.control.stale_result": "Late answer ignored", "device.control.expired_result": "Answer came too late",
   "device.maintenance.started": "Maintenance unlock started", "device.maintenance.ended": "Maintenance unlock ended",
+  "device.alert.created": "TV needs attention",
   "station.input_configured": "HDMI source changed", "settings.updated": "TV settings changed",
   "session.started": "Session started", "session.extended": "Session extended", "session.expiring": "Session ending soon",
   "session.expired": "Session time up", "session.ended": "Session ended",
@@ -199,11 +200,13 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
 export type TvSettings = {
   lock_screen: { style: "cafe_brand" | "slideshow" | "clock"; message: string; show_booking_qr: boolean; show_rates: boolean; image_urls: string[] }
   warnings: { minutes_before_end: number[]; overlay: boolean; sound: boolean }
-  session_end: { console_action: "none" | "standby"; show_extend_qr: boolean }
+  session_end: { console_action: "none" | "standby"; show_extend_qr: boolean; review_url?: string }
   idle: { screen_off_minutes: number; console_standby_minutes: number }
   volume: { lock_screen_level: number; max_level: number }
   maintenance: { default_minutes: number; max_minutes: number }
   staff_menu: { enabled: boolean }
+  /** Missing on a server older than the Arena TV update. */
+  display?: { language: "en" | "hi" }
 }
 
 /** Only the sections and keys that changed, for a partial PUT. */
@@ -238,10 +241,19 @@ const ERRORS: Record<string, string> = {
   invalid_message_text: "Type a message of up to 200 characters.",
   end_session_first: "End the running session on this station first.",
   device_not_found: "That TV is no longer paired.",
+  arena_tv_migration_required: "Requests from TVs need a server update first.",
+  invalid_review_url: "The review link must start with https://",
+  alert_not_found: "That alert is gone. Reload the page.",
+  help_request_not_found: "That request is gone. Reload the page.",
+  invalid_status_change: "Someone already moved this order. Check its status.",
+  order_already_billed: "This food is already on the bill. Use Return items on the bill to take it off.",
+  billing_in_progress: "This order is being added to the bill. Wait a moment.",
+  price_changed: "The menu price changed after this order. Collect it at the desk, or cancel it.",
   rate_limited: "Too many attempts. Wait a minute and try again.",
 }
 
 export function errorText(error: unknown): string {
-  const data = (error as { response?: { data?: { code?: string; message?: string; error?: string } } })?.response?.data
+  const data = (error as { response?: { data?: { code?: string; message?: string; error?: string; reason?: string | null } } })?.response?.data
+  if (data?.code === "billing_refused") return data.reason ? `The bill refused this order: ${data.reason}` : "The bill refused this order."
   return (data?.code && ERRORS[data.code]) || data?.message || data?.error || "Request failed"
 }

@@ -6,5 +6,5 @@ import {ThemeProvider} from 'next-themes';
 const DashboardProviders=dynamic(()=>import('./DashboardProviders'),{ssr:false,loading:()=><HashLoader fullScreen label="Loading…"/>});
 export function PublicRouteBoundary({children}:{children:React.ReactNode}) {
   const pathname=usePathname();
-  return pathname==='/play' ? <ThemeProvider attribute="class" forcedTheme="dark">{children}</ThemeProvider> : <DashboardProviders>{children}</DashboardProviders>;
+  return (pathname==='/play'||pathname?.startsWith('/play/')) ? <ThemeProvider attribute="class" forcedTheme="dark">{children}</ThemeProvider> : <DashboardProviders>{children}</DashboardProviders>;
 }

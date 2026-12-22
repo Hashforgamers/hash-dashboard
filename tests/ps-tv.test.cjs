@@ -13,7 +13,7 @@ const tv=(o={})=>({stationId:1,stationNumber:1,stationName:'PS5 Bay',consoleType
 const fleet=(o={})=>({role:'staff',features:{psTvV2:true},commandCapability:{SHOW_MESSAGE:'showMessage',SET_VOLUME:'volumeControl',REBOOT_TV:'tvReboot'},commandRoles:{REBOOT_TV:'manager',MAINTENANCE_UNLOCK:'manager'},...o})
 
 test('tabs',()=>{
- assert.equal(m.resolveTab('activity'),'activity');assert.equal(m.resolveTab('settings'),'settings');assert.equal(m.resolveTab('x'),'tvs');assert.equal(m.resolveTab(null),'tvs')
+ assert.equal(m.resolveTab('activity'),'activity');assert.equal(m.resolveTab('requests'),'requests');assert.equal(m.resolveTab('settings'),'settings');assert.equal(m.resolveTab('x'),'tvs');assert.equal(m.resolveTab(null),'tvs')
 })
 test('status reads like the floor, most urgent first',()=>{
  assert.deepEqual(clone(m.tvStatus(tv({linked:false,deviceKind:null,device:null,display:null}))),{tone:'off',label:'No TV paired'})
