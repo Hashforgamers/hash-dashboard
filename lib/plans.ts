@@ -39,7 +39,7 @@ export const featureLabel = (key: string) => PLAN_FEATURES.find((row) => row.key
 export const isLegacy = (plan: Plan) => Boolean(plan.legacy ?? plan.features.legacy);
 export const isShared = (plan?: Plan | null) => Boolean(plan?.features.shared_stations);
 /** New plans count PCs and console TVs together; older ones only count PCs. */
-export const unitWord = (shared: boolean, count = 2) => (shared ? (count === 1 ? "station" : "stations") : count === 1 ? "PC" : "PCs");
+export const unitWord = (shared: boolean, count = 2) => (shared ? (count === 1 ? "PC or console" : "PCs or consoles") : count === 1 ? "PC" : "PCs");
 
 export function planPrice(plan: Plan, cycle: Cycle, extra = 0) {
   const {months} = CYCLES[cycle];
@@ -56,16 +56,6 @@ export function planPrice(plan: Plan, cycle: Cycle, extra = 0) {
 
 /** Biggest saving on sale for a billing period, for the "Save up to" label. */
 export const bestSaving = (plans: Plan[], cycle: Cycle) => Math.max(0, ...plans.filter((p) => !isLegacy(p)).map((p) => planPrice(p, cycle).savedPercent));
-
-/** The next plan up when it costs at most a quarter more than the recommended one with its extra stations. */
-export function stepUp(plans: Plan[], pick: {plan: Plan; extra: number; perMonth: number}, cycle: Cycle) {
-  if (!pick.extra) return null;
-  const next = plans.filter((p) => !isLegacy(p) && p.pc_limit > pick.plan.pc_limit).sort((a, b) => a.pc_limit - b.pc_limit)[0];
-  if (!next || next.pc_limit < pick.plan.pc_limit + pick.extra) return null;
-  const more = planPrice(next, cycle).perMonth - pick.perMonth;
-  const adds = (next.features.entitlements || []).filter((key) => !(pick.plan.features.entitlements || []).includes(key));
-  return more > 0 && more <= pick.perMonth / 4 && adds.length ? {plan: next, more, adds} : null;
-}
 
 /** Cheapest plan that covers this many stations, adding extra stations where the plan sells them. */
 export function recommendPlan(plans: Plan[], stations: number, cycle: Cycle) {
