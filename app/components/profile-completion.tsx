@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import Link from "next/link"
+import Link from "@/components/ui/app-link"
 import { Check, ChevronDown, ChevronUp, ClipboardCheck, X } from "lucide-react"
 import { useApiClient } from "@/app/hooks/useApiClient"
 import { DASHBOARD_URL } from "@/src/config/env"

@@ -1,6 +1,6 @@
 "use client"
 import { useCallback, useEffect } from "react"
-import Link from "next/link"
+import Link from "@/components/ui/app-link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { SectionTabs, SectionTitle } from "@/app/components/section-tabs"

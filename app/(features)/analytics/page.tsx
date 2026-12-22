@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/app-link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowDownRight, ArrowUpRight, Lock, MessageCircle, RefreshCw } from "lucide-react";
 import { DashboardLayout } from "@/app/(layout)/dashboard-layout";

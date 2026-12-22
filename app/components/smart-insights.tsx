@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/app-link";
 import { ArrowRight, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Info, Lightbulb, Sparkles, TriangleAlert, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getPageInsights, Insight, InsightTone } from "@/lib/analytics-api";

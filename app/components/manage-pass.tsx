@@ -41,7 +41,7 @@ import { SectionSkeleton } from "@/components/ui/section-skeleton"
 import { HashLoader } from "@/components/ui/hash-loader"
 import { FieldError } from "@/components/ui/field-error";
 import { amountError, intError, lengthError, nameError } from "@/lib/validation";
-import Link from "next/link";
+import Link from "@/components/ui/app-link";
 import { Crown, ShoppingCart, Ticket, Users } from "lucide-react";
 import { MembersSection, MembershipPlansSection } from "./memberships";
 import { SectionTabs } from "./section-tabs";

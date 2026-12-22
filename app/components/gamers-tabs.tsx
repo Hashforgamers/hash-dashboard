@@ -1,5 +1,5 @@
 "use client"
-import Link from "next/link"
+import Link from "@/components/ui/app-link"
 import { usePathname } from "next/navigation"
 import { Baby, Users, Wallet } from "lucide-react"
 import { useAccess } from "@/app/context/AccessContext"
