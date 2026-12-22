@@ -48,6 +48,7 @@ function errorText(error: unknown) {
     session_not_authorized: "There is no paid session on this station, so the TV cannot be sent back to the console.",
     pairing_code_not_found: "That code is wrong or has expired. Ask the TV to show a new code.",
     station_already_paired: "This station already has a paired device.",
+    station_limit_reached: "Your plan has no free station left. Add stations or upgrade in Subscription, or unlink a PC or TV you no longer use.",
     station_is_pc: "PC stations use the PC kiosk link instead.",
     rate_limited: "Too many attempts. Wait a minute and try again.",
   };

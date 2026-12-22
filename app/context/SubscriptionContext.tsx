@@ -7,6 +7,8 @@ import { subscriptionApi } from "@/lib/api"
 
 interface SubscriptionStatus {
   entitlements?: string[]
+  /** Features this server can lock. Older servers do not send it. */
+  gated_features?: string[]
   is_active: boolean
   locked: boolean
   message: string
@@ -82,6 +84,7 @@ function normalizeSubscriptionStatus(raw: any): SubscriptionStatus {
     message: String(raw?.message || (isActive ? "Active" : "Subscription inactive")),
     server_time_utc: raw?.server_time_utc,
     entitlements: Array.isArray(raw?.entitlements) ? raw.entitlements : [],
+    gated_features: Array.isArray(raw?.gated_features) ? raw.gated_features : undefined,
     active_subscription: raw?.active_subscription || null,
     latest_subscription: raw?.latest_subscription || null,
   }
