@@ -37,3 +37,23 @@ test('Private room levels charged per player per hour, with a player cap',()=>{
  assert.deepEqual([5,6].map(p=>rates.deskSubtotal(level3,60,p)),[700,840])
  assert.equal(rates.deskSubtotal(level3,90,4),840) // 1.5 h for 4 players
 })
+
+test('Member IDs are read however staff type them, and phones or names are not mistaken for one',()=>{
+ for(const typed of ['HM-3F9A2C','hm3f9a2c',' hm-3f9a2c '])assert.equal(members.memberCode(typed),'HM-3F9A2C')
+ for(const typed of ['9822011223','Hema','HM-12','3F9A2C',''])assert.equal(members.memberCode(typed),null)
+})
+
+test('A membership needs a sensible birth date; a pass does not need one',()=>{
+ const now=new Date(2026,11,22)
+ assert.match(members.dobError('',true,now),/needed for a membership/)
+ assert.equal(members.dobError('',false,now),null)
+ assert.equal(members.dobError('2001-05-09',true,now),null)
+ for(const bad of ['2030-01-01','1890-01-01','2025-01-01','09/05/2001'])assert.equal(members.dobError(bad,false,now),'Check the date of birth')
+})
+
+test('Birthday offer is part of the plan summary only when the cafe set one',()=>{
+ const plan={pc_discount_percent:10,console_discount_percent:10,food_discount_percent:10,free_offpeak_minutes:0}
+ assert.equal(members.planSummary({...plan,birthday_discount_percent:20}),'10% off gaming · 10% off food · 20% off gaming in birthday month')
+ assert.equal(members.planSummary({...plan,birthday_discount_percent:0}),'10% off gaming · 10% off food')
+ assert.equal(members.birthdayText({day:9,month:5}),'9 May')
+})

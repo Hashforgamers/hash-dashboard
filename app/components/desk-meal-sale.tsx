@@ -9,7 +9,7 @@ import {useSocket} from '@/app/context/SocketContext';
 import {BOOKING_URL, DASHBOARD_URL} from '@/src/config/env';
 import {creditAuthHeaders} from '@/lib/credit-auth';
 import {CartLine, MenuItem, cartSubtotal, inr, parseDiscount, quantityOf, saleSummary, setQuantity, validPhone} from '@/lib/meal-sale';
-import {percentOf, useMembership} from '@/lib/memberships';
+import {memberCode, percentOf, useMembership} from '@/lib/memberships';
 import {DEMO_MODE} from '@/lib/demo';
 import {addReturn, demoReturns, newReturnKey, saleRefund, saleReturnables, saveDemoReturn} from '@/lib/meal-return';
 import MealReturnDialog, {type ReturnChoice} from './meal-return-dialog';
@@ -119,9 +119,16 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
 
   const subtotal = cartSubtotal(cart);
   const discount = parseDiscount(discountText, subtotal);
-  const phoneOk = validPhone(phone);
+  const typedCode = memberCode(phone);
+  const phoneOk = validPhone(phone) && !typedCode;
   // A cafe member (found by phone) gets their plan's food % after any staff discount.
-  const {membership} = useMembership(vendorId, {phone: phoneOk ? phone : ''});
+  const {membership} = useMembership(vendorId, {phone: phoneOk || typedCode ? phone : ''});
+  // A Member ID typed in the phone box becomes that member's phone and name.
+  const codeMember = typedCode && membership?.member_code === typedCode ? membership : null;
+  useEffect(() => {
+    if (!codeMember?.customer_phone) return;
+    setPhone(codeMember.customer_phone); setName(codeMember.customer_name || '');
+  }, [codeMember]);
   const [useMember, setUseMember] = useState(true);
   const memberPercent = membership && useMember ? membership.plan.food_discount_percent : 0;
   const memberDiscount = discount == null ? 0 : Math.min(subtotal - discount, percentOf(subtotal - discount, memberPercent));
@@ -269,9 +276,9 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
           : <ul className="space-y-1 text-sm">{cart.map(line => <li key={line.item.id} className="flex justify-between gap-2"><span>{line.quantity}× {line.item.name}</span><span className="tabular-nums">{inr(Number(line.item.price) * line.quantity)}</span></li>)}</ul>}
         <div className="grid grid-cols-2 gap-2">
           <label className="text-xs font-medium">Customer (optional)<Input value={name} maxLength={120} onChange={e => setName(e.target.value)} placeholder="Walk-in customer" className="mt-1 h-9"/></label>
-          <label className="text-xs font-medium">Phone (optional)<Input value={phone} inputMode="tel" maxLength={16} onChange={e => setPhone(e.target.value)} className="mt-1 h-9" aria-invalid={!phoneOk}/></label>
+          <label className="text-xs font-medium">Phone or Member ID (optional)<Input value={phone} maxLength={16} onChange={e => setPhone(e.target.value)} className="mt-1 h-9" aria-invalid={!phoneOk}/></label>
         </div>
-        {!phoneOk && <p role="alert" className="text-xs text-amber-500">Enter a 10-digit phone number, or leave it empty.</p>}
+        {!phoneOk && <p role="alert" className="text-xs text-amber-500">{codeMember ? 'This member has no phone saved. Add it under Passes & Memberships → Members.' : typedCode ? 'Looking for an active member with this ID…' : 'Enter a 10-digit phone number or a Member ID, or leave it empty.'}</p>}
         {membership && <label className="flex items-center justify-between gap-2 rounded border border-emerald-500/40 px-2 py-1.5 text-xs">
           <span><b>{membership.plan.name} member</b>{membership.customer_name ? ` · ${membership.customer_name}` : ''} · {membership.plan.food_discount_percent}% off food{membership.birthday_month ? ' · Birthday month' : ''}</span>
           <input type="checkbox" checked={useMember} onChange={e => { setUseMember(e.target.checked); setRequestKey(newKey()); }} aria-label="Apply member discount"/>

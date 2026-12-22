@@ -9,7 +9,7 @@ import dynamic from "next/dynamic"
 import { motion } from "framer-motion"
 import {
   IndianRupee, CalendarCheck, WalletCards, Eye, EyeOff,
-  TrendingUp, Lock, MonitorPlay, ExternalLink, UtensilsCrossed
+  TrendingUp, Lock, MonitorPlay, ExternalLink, Ticket, UtensilsCrossed
 } from 'lucide-react'
 import { useDashboardData } from "@/app/context/DashboardDataContext"
 import { useAccess } from "@/app/context/AccessContext"
@@ -30,8 +30,13 @@ const DeskMealSale = dynamic(
   { loading: () => <p role="status" className="p-3 text-xs text-muted-foreground">Loading menu…</p> }
 )
 
+const DeskPassSale = dynamic(
+  () => import('./desk-pass-sale'),
+  { loading: () => <p role="status" className="p-3 text-xs text-muted-foreground">Loading passes…</p> }
+)
+
 const TERMINAL_BOOKING_STATUSES = ["cancelled", "canceled", "rejected", "completed", "discarded", "no_show"];
-const DASHBOARD_TABS = ["live", "booking", "food", "wallet"] as const
+const DASHBOARD_TABS = ["live", "booking", "food", "passes", "wallet"] as const
 type DashboardTab = (typeof DASHBOARD_TABS)[number]
 
 // ✅ Locked overlay component
@@ -90,7 +95,7 @@ export function DashboardContent() {
 
   useEffect(() => {
     const requestedTab = searchParams.get("tab")
-    setActiveDashboardTab(requestedTab === "booking" ? "booking" : requestedTab === "food" && can("booking.manage") ? "food" : requestedTab === "wallet" && can("wallet.topup") ? "wallet" : "live")
+    setActiveDashboardTab(requestedTab === "booking" ? "booking" : requestedTab === "food" && can("booking.manage") ? "food" : requestedTab === "passes" && can("booking.manage") ? "passes" : requestedTab === "wallet" && can("wallet.topup") ? "wallet" : "live")
   }, [searchParams, activeStaff])
 
   const openDashboardTab = useCallback((tab: DashboardTab) => {
@@ -474,6 +479,10 @@ export function DashboardContent() {
                       className={activeDashboardTab==="food"?"tab-active":"tab-inactive"}>
                       <UtensilsCrossed className="h-4 w-4"/><span>Food &amp; drinks</span>
                     </button>}
+                    {can("booking.manage") && <button type="button" onClick={()=>openDashboardTab("passes")}
+                      className={activeDashboardTab==="passes"?"tab-active":"tab-inactive"}>
+                      <Ticket className="h-4 w-4"/><span>Passes &amp; members</span>
+                    </button>}
                     {can("wallet.topup") && <button type="button" onClick={()=>openDashboardTab("wallet")}
                       className={activeDashboardTab==="wallet"?"tab-active":"tab-inactive"}>
                       <WalletCards className="h-4 w-4"/><span>Wallet top-up</span>
@@ -488,6 +497,8 @@ export function DashboardContent() {
 
           {activeDashboardTab === "food" && can("booking.manage") ? (
             <div className="mt-2 min-h-0 flex-1 overflow-y-auto rounded-lg"><DeskMealSale vendorId={vendorId ? Number(vendorId) : null} /></div>
+          ) : activeDashboardTab === "passes" && can("booking.manage") ? (
+            <div className="mt-2 min-h-0 flex-1 overflow-y-auto rounded-lg"><DeskPassSale vendorId={vendorId ? Number(vendorId) : null} /></div>
           ) : activeDashboardTab === "wallet" && can("wallet.topup") ? (
             <div className="mt-2 min-h-0 flex-1 overflow-y-auto rounded-lg"><DashboardWallet embedded /></div>
           ) : activeDashboardTab === "booking" ? (
