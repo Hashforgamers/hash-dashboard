@@ -12,6 +12,8 @@ export type MembershipPlan = {
   pc_discount_percent: number
   console_discount_percent: number
   food_discount_percent: number
+  /** % off gaming in the member's birthday month, used when it beats the normal %. 0 = no offer. */
+  birthday_discount_percent: number
   free_offpeak_minutes: number
   perks: string[]
   is_featured: boolean
@@ -36,6 +38,9 @@ export type ActiveMembership = {
   customer_name?: string
   customer_phone?: string | null
   birthday_month?: boolean
+  /** No birth date known, so the birthday offer can't apply until the desk adds it. */
+  dob_missing?: boolean
+  member_code?: string | null
 }
 
 export type MemberDiscount = {
@@ -46,6 +51,8 @@ export type MemberDiscount = {
   total: number
   gaming_percent: number
   food_percent: number
+  /** The birthday month % is the one being used. */
+  birthday?: boolean
 }
 
 export type Member = {
@@ -60,11 +67,44 @@ export type Member = {
   mode_of_payment: string
   staff_name: string | null
   status: "active" | "upcoming" | "expired"
+  member_code?: string | null
+  has_email?: boolean
+  birthday?: { day: number; month: number } | null
+  birthday_month?: boolean
 }
+
+/** Details the desk takes with a sale. The booking service keeps them per cafe. */
+export type CustomerDetails = { dob?: string; phone?: string; email?: string }
+
+/** What is already known about a customer, so staff are only asked for what's missing. */
+export type SaleCustomer = {
+  id: number; name: string; member_code: string | null
+  has_dob: boolean; has_phone: boolean; has_email: boolean
+  dob: string | null; phone: string | null; email: string | null
+}
+
+/** "hm3f9a2c", "HM-3F9A2C" -> "HM-3F9A2C"; null when it isn't a Member ID. */
+export function memberCode(value: string): string | null {
+  const match = /^HM-?([0-9A-F]{6})$/i.exec(value.replace(/\s/g, ""))
+  return match ? `HM-${match[1].toUpperCase()}` : null
+}
+
+/** Message for a birth date the booking service would refuse, or null. */
+export function dobError(value: string, required: boolean, now = new Date()): string | null {
+  if (!value) return required ? "Date of birth is needed for a membership" : null
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  const year = match ? Number(match[1]) : 0
+  const limit = new Date(now.getFullYear() - 3, now.getMonth(), Math.min(now.getDate(), 28))
+  if (!match || year < now.getFullYear() - 100 || new Date(year, Number(match[2]) - 1, Number(match[3])) > limit) return "Check the date of birth"
+  return null
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+export const birthdayText = (b: { day: number; month: number }) => `${b.day} ${MONTHS[b.month - 1]}`
 
 export const blankPlan = (): PlanDraft => ({
   name: "", price: 0, duration_days: 30, pc_discount_percent: 0, console_discount_percent: 0,
-  food_discount_percent: 0, free_offpeak_minutes: 0, perks: [], is_featured: false,
+  food_discount_percent: 0, birthday_discount_percent: 0, free_offpeak_minutes: 0, perks: [], is_featured: false,
 })
 
 export const newRequestKey = () =>
@@ -86,7 +126,7 @@ export async function membershipCall<T>(vendorId: number, path: string, method =
 }
 
 /** One line a cashier can read out: "10% off PC · 10% off rooms · 10% off food · 30 free off-peak PC min". */
-export function planSummary(plan: Pick<PlanDraft, "pc_discount_percent" | "console_discount_percent" | "food_discount_percent" | "free_offpeak_minutes">) {
+export function planSummary(plan: Pick<PlanDraft, "pc_discount_percent" | "console_discount_percent" | "food_discount_percent" | "free_offpeak_minutes"> & { birthday_discount_percent?: number }) {
   const parts: string[] = []
   if (plan.pc_discount_percent && plan.pc_discount_percent === plan.console_discount_percent) parts.push(`${plan.pc_discount_percent}% off gaming`)
   else {
@@ -95,6 +135,7 @@ export function planSummary(plan: Pick<PlanDraft, "pc_discount_percent" | "conso
   }
   if (plan.food_discount_percent) parts.push(`${plan.food_discount_percent}% off food`)
   if (plan.free_offpeak_minutes) parts.push(`${freeTime(plan.free_offpeak_minutes)} free off-peak PC`)
+  if (plan.birthday_discount_percent) parts.push(`${plan.birthday_discount_percent}% off gaming in birthday month`)
   return parts.join(" · ") || "No discounts"
 }
 
@@ -104,12 +145,13 @@ export const freeTime = (minutes: number) =>
 /** Half-up whole rupees, like the booking service. */
 export const percentOf = (amount: number, percent: number) => Math.floor((Math.max(0, amount) * percent + 50) / 100)
 
-/** The member's plan for a customer (by gamer id or phone), or null. */
+/** The member's plan for a customer (by gamer id, phone number or Member ID), or null. */
 export function useMembership(vendorId: number | null, who: { userId?: number | null; phone?: string }, date?: string) {
   const [membership, setMembership] = useState<ActiveMembership | null>(null)
   const [loading, setLoading] = useState(false)
   const phoneDigits = (who.phone || "").replace(/\D/g, "")
-  const key = who.userId ? `user_id=${who.userId}` : phoneDigits.length >= 10 ? `phone=${phoneDigits.slice(-10)}` : ""
+  const code = memberCode(who.phone || "")
+  const key = who.userId ? `user_id=${who.userId}` : code ? `code=${code}` : phoneDigits.length >= 10 ? `phone=${phoneDigits.slice(-10)}` : ""
   useEffect(() => {
     setMembership(null)
     if (!vendorId || !key) return

@@ -179,7 +179,7 @@ import { getBookingSettings } from "@/lib/booking-settings"
 import { slotOffer, slotUnitPrice } from "@/lib/slot-price"
 import { useTimeFormat } from "@/app/hooks/useTimeFormat"
 import { formatClock, formatMinutes } from "@/lib/time-format"
-import { freeTime, useMemberQuote, useMembership } from "@/lib/memberships"
+import { freeTime, memberCode, useMemberQuote, useMembership } from "@/lib/memberships"
 import { TimeField } from "@/app/components/time-field"
 import {
   normalizeConsoleSlug as normalizeCatalogSlug,
@@ -1880,6 +1880,13 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
   // for this exact session; the desk shows it and sends it back so the bill can't silently change.
   const { membership } = useMembership(isOpen ? settingsVendorId : null, { userId: matchedPrimaryUser?.id ?? null },
     normalizeBookedDate(flexMode ? startDate : selectedSlots[0]?.date || "") || undefined)
+  // A Member ID typed in the phone box, or a phone only this cafe has saved, picks that member.
+  const typedMember = memberCode(phone) || (phone.replace(/\D/g, "").length >= 10 ? phone : "")
+  const { membership: foundMember } = useMembership(isOpen && !matchedPrimaryUser ? settingsVendorId : null, { phone: typedMember })
+  useEffect(() => {
+    if (!foundMember?.customer_phone) return
+    handleSuggestionClick({ id: foundMember.user_id, name: foundMember.customer_name || "", phone: foundMember.customer_phone, email: "" } as UserSuggestion)
+  }, [foundMember])
   const [useMember, setUseMember] = useState(true)
   const memberApplies = !!membership && useMember && paymentType !== 'Pass' && !isExtend
   const memberSpans = flexMode
@@ -1895,7 +1902,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
   const memberLabel = membership && memberQuote ? [
     `${membership.plan.name} member`,
     memberQuote.free_minutes ? `${freeTime(memberQuote.free_minutes)} free` : "",
-    memberQuote.gaming_discount ? `${memberQuote.gaming_percent}% off gaming` : "",
+    memberQuote.gaming_discount ? `${memberQuote.birthday ? "Birthday " : ""}${memberQuote.gaming_percent}% off gaming` : "",
     memberQuote.food_discount ? `${memberQuote.food_percent}% off food` : "",
   ].filter(Boolean).join(" · ") : ""
   const totalAmount = Math.max(
@@ -2922,13 +2929,13 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                       {bookingFieldConfig.phone.visible && (
                         <div className="relative">
                           <input
-                            type="tel"
+                            type="text"
                             value={phone}
                             onChange={(e) => handlePhoneInputChange(e.target.value)}
                             onFocus={handlePhoneFocus}
                             onBlur={handleBlur}
                             autoComplete="off"
-                            placeholder="Mobile Number"
+                            placeholder="Mobile or Member ID"
                             className={cn(
                               "h-10 w-full rounded-lg border bg-background pl-10 pr-4 text-sm transition-colors duration-150",
                               errors.phone
@@ -3177,6 +3184,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                   <span className="text-muted-foreground"> · till {new Date(`${membership.ends_on}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
                     {membership.plan.free_offpeak_minutes ? ` · ${freeTime(membership.free_minutes_left)} free off-peak PC left` : ""}
                     {membership.birthday_month ? " · Birthday month" : ""}
+                    {membership.dob_missing ? " · Birth date missing" : ""}
                     {paymentType === 'Pass' ? " · not with pass payment" : ""}</span>
                   {memberQuoteError && <span role="alert" className="block text-amber-400">{memberQuoteError} Billing without the member discount.</span>}
                 </span>

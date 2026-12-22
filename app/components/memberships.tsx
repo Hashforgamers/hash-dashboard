@@ -1,150 +1,30 @@
 "use client"
-// Cafe memberships (e.g. Basic / Pro / Elite) and counter sales of memberships and passes.
-// Plans live in the booking service; the desk applies a member's discount automatically.
+// Cafe memberships (e.g. Basic / Pro / Elite): setting up plans, and the member list.
+// Selling happens at the Front Desk (desk-pass-sale.tsx).
 import { useCallback, useEffect, useState } from "react"
-import { Crown, Loader2, Pencil, Plus, ShoppingCart, Star } from "lucide-react"
+import { Cake, Loader2, Mail, Pencil, Plus, Star } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { useAccess } from "@/app/context/AccessContext"
-import { cafeCall } from "@/lib/cafe-api"
-import { BOOKING_URL } from "@/src/config/env"
-import { creditAuthHeaders } from "@/lib/credit-auth"
+import { emailError } from "@/lib/validation"
 import {
-  Member, MembershipPlan, MembershipSettings, PlanDraft, blankPlan, freeTime, membershipCall, newRequestKey, planSummary,
+  Member, MembershipPlan, MembershipSettings, PlanDraft, birthdayText, blankPlan, dobError, membershipCall, planSummary,
 } from "@/lib/memberships"
 
-const METHODS = [["cash", "Cash"], ["upi", "UPI"], ["card", "Card"]] as const
-type Method = (typeof METHODS)[number][0]
 const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`
 const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
 const field = "mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm"
 
 /** Common three-tier set to start from; every number can be changed before saving. */
 export const STARTER_PLANS: PlanDraft[] = [
-  { name: "Basic", price: 199, duration_days: 30, pc_discount_percent: 5, console_discount_percent: 5, food_discount_percent: 5,
+  { name: "Basic", price: 199, duration_days: 30, pc_discount_percent: 5, console_discount_percent: 5, food_discount_percent: 5, birthday_discount_percent: 0,
     free_offpeak_minutes: 0, perks: ["Birthday month offer"], is_featured: false },
-  { name: "Pro", price: 499, duration_days: 30, pc_discount_percent: 10, console_discount_percent: 10, food_discount_percent: 10,
+  { name: "Pro", price: 499, duration_days: 30, pc_discount_percent: 10, console_discount_percent: 10, food_discount_percent: 10, birthday_discount_percent: 0,
     free_offpeak_minutes: 30, perks: ["Priority room booking"], is_featured: true },
-  { name: "Elite", price: 999, duration_days: 30, pc_discount_percent: 10, console_discount_percent: 10, food_discount_percent: 10,
+  { name: "Elite", price: 999, duration_days: 30, pc_discount_percent: 10, console_discount_percent: 10, food_discount_percent: 10, birthday_discount_percent: 0,
     free_offpeak_minutes: 60, perks: ["Priority booking", "Event access"], is_featured: false },
 ]
-
-type Gamer = { id: number; name: string; phone?: string | null; game_username?: string }
-
-/** Pick an existing gamer, or add a walk-in with name and phone. */
-function GamerPicker({ vendorId, value, onChange }: { vendorId: number; value: Gamer | null; onChange: (gamer: Gamer | null) => void }) {
-  const [query, setQuery] = useState("")
-  const [rows, setRows] = useState<Gamer[]>([])
-  const [searching, setSearching] = useState(false)
-  const [adding, setAdding] = useState(false)
-  const [name, setName] = useState("")
-  const [phone, setPhone] = useState("")
-  const [error, setError] = useState("")
-  useEffect(() => {
-    let active = true
-    setRows([]); setError("")
-    const q = query.trim()
-    if (q.length < 2 && !/^\d+$/.test(q)) return
-    setSearching(true)
-    const timer = setTimeout(() => {
-      cafeCall<Gamer[]>(`/${vendorId}/gamers?q=${encodeURIComponent(q)}`)
-        .then(data => { if (active) setRows(Array.isArray(data) ? data : []) })
-        .catch(e => { if (active) setError(e instanceof Error ? e.message : "Search failed") })
-        .finally(() => { if (active) setSearching(false) })
-    }, 300)
-    return () => { active = false; clearTimeout(timer) }
-  }, [query, vendorId])
-
-  const add = async () => {
-    setError("")
-    try {
-      const response = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/users`, {
-        method: "POST", headers: creditAuthHeaders(), body: JSON.stringify({ name: name.trim(), phone: phone.trim() }),
-      })
-      const data = await response.json().catch(() => null)
-      if (!response.ok || !data?.user?.id) throw new Error(data?.message || data?.error || "Could not add the customer.")
-      onChange({ id: Number(data.user.id), name: data.user.name || name.trim(), phone: phone.trim() })
-      setAdding(false)
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not add the customer.") }
-  }
-
-  if (value) return <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
-    <span><b>{value.name}</b>{value.phone ? ` · ${value.phone}` : ""}</span>
-    <Button type="button" variant="ghost" size="sm" onClick={() => onChange(null)}>Change</Button>
-  </div>
-  return <div className="space-y-2">
-    {!adding ? <>
-      <label className="block text-xs font-medium">Customer
-        <Input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="Search name, phone or Hash ID" className="mt-1 h-9" autoComplete="off" />
-      </label>
-      {searching && <p role="status" className="text-xs text-muted-foreground">Searching…</p>}
-      {rows.length > 0 && <ul className="max-h-48 overflow-auto rounded-md border text-sm">
-        {rows.map(row => <li key={row.id}><button type="button" className="flex w-full justify-between gap-2 px-3 py-2 text-left hover:bg-muted/40" onClick={() => onChange(row)}>
-          <span className="font-medium">{row.name}</span><span className="text-xs text-muted-foreground">{row.phone || row.game_username}</span>
-        </button></li>)}
-      </ul>}
-      <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => setAdding(true)}>New customer</Button>
-    </> : <div className="grid grid-cols-2 gap-2">
-      <label className="text-xs font-medium">Name<Input value={name} onChange={e => setName(e.target.value)} className="mt-1 h-9" /></label>
-      <label className="text-xs font-medium">Phone<Input value={phone} inputMode="tel" onChange={e => setPhone(e.target.value)} className="mt-1 h-9" /></label>
-      <div className="col-span-2 flex gap-2">
-        <Button type="button" size="sm" disabled={!name.trim() || phone.replace(/\D/g, "").length < 10} onClick={() => void add()}>Add customer</Button>
-        <Button type="button" size="sm" variant="ghost" onClick={() => setAdding(false)}>Search instead</Button>
-      </div>
-    </div>}
-    {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-  </div>
-}
-
-export type SellItem = { kind: "membership" | "pass"; id: number; name: string; price: number; detail?: string }
-
-/** Sell a membership or a prepaid pass at the counter for cash, UPI or card. */
-export function SellDialog({ vendorId, item, onClose, onSold }: { vendorId: number; item: SellItem | null; onClose: () => void; onSold?: () => void }) {
-  const [gamer, setGamer] = useState<Gamer | null>(null)
-  const [method, setMethod] = useState<Method>("cash")
-  const [key, setKey] = useState(newRequestKey)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
-  const [done, setDone] = useState("")
-  useEffect(() => { setGamer(null); setMethod("cash"); setKey(newRequestKey()); setError(""); setDone("") }, [item])
-  if (!item) return null
-  const sell = async () => {
-    if (!gamer || busy) return
-    setBusy(true); setError("")
-    try {
-      const body = { user_id: gamer.id, mode_of_payment: method, idempotency_key: key, expected_total: item.price }
-      if (item.kind === "membership") {
-        const data = await membershipCall<{ membership: { starts_on: string; ends_on: string; collect: number } }>(vendorId, "/memberships/sell", "POST", { ...body, plan_id: item.id })
-        setDone(`${gamer.name} is a ${item.name} member from ${day(data.membership.starts_on)} to ${day(data.membership.ends_on)}. Collect ${inr(data.membership.collect)}.`)
-      } else {
-        const data = await membershipCall<{ collect?: number; user_pass: { pass_uid?: string | null; remaining_hours?: number | null } }>(vendorId, "/passes/sell", "POST", { ...body, cafe_pass_id: item.id })
-        setDone(`${item.name} added for ${gamer.name}${data.user_pass?.pass_uid ? ` (pass ${data.user_pass.pass_uid})` : ""}. Collect ${inr(data.collect ?? item.price)}.`)
-      }
-      onSold?.()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not record the sale. Nothing was charged.")
-    } finally { setBusy(false) }
-  }
-  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-    <DialogContent className="max-w-md">
-      <DialogHeader>
-        <DialogTitle>Sell {item.name}</DialogTitle>
-        <DialogDescription>{inr(item.price)}{item.detail ? ` · ${item.detail}` : ""}</DialogDescription>
-      </DialogHeader>
-      {done ? <div className="space-y-3"><p role="status" className="text-sm text-emerald-400">{done}</p><Button className="w-full" onClick={onClose}>Done</Button></div> : <div className="space-y-3">
-        <GamerPicker vendorId={vendorId} value={gamer} onChange={g => { setGamer(g); setKey(newRequestKey()) }} />
-        <div className="flex gap-2" role="group" aria-label="Payment method">
-          {METHODS.map(([value, label]) => <Button key={value} type="button" size="sm" className="flex-1" variant={method === value ? "default" : "outline"} aria-pressed={method === value} onClick={() => { setMethod(value); setKey(newRequestKey()) }}>{label}</Button>)}
-        </div>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <Button className="w-full" disabled={!gamer || busy} onClick={() => void sell()}>
-          {busy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Recording…</> : `Record sale · ${inr(item.price)}`}
-        </Button>
-      </div>}
-    </DialogContent>
-  </Dialog>
-}
 
 function PlanForm({ initial, onCancel, onSave, saving }: { initial: PlanDraft; onCancel: () => void; onSave: (plan: PlanDraft) => void; saving: boolean }) {
   const [plan, setPlan] = useState<PlanDraft>(initial)
@@ -162,39 +42,35 @@ function PlanForm({ initial, onCancel, onSave, saving }: { initial: PlanDraft; o
       {num("pc_discount_percent", "% off PC")}
       {num("console_discount_percent", "% off consoles & rooms")}
       {num("food_discount_percent", "% off food & drinks")}
+      {num("birthday_discount_percent", "% off gaming in birthday month", "0 = no birthday offer")}
       <label className="flex items-end gap-2 pb-2 text-xs font-medium"><input type="checkbox" checked={plan.is_featured} onChange={e => setPlan({ ...plan, is_featured: e.target.checked })} />Mark as recommended</label>
     </div>
     <label className="block text-xs font-medium">Perks (one per line, shown to staff)
       <textarea className="mt-1 min-h-[70px] w-full rounded-md border bg-background p-2 text-sm" value={perks} onChange={e => setPerks(e.target.value)} placeholder={"Birthday month offer\nPriority booking"} />
     </label>
-    <p className="text-[11px] text-muted-foreground">{planSummary(plan)}. Perks are reminders for staff; the discounts and free minutes apply automatically when you bill a member.</p>
+    <p className="text-[11px] text-muted-foreground">{planSummary(plan)}. Perks are reminders for staff; the discounts, birthday offer and free minutes apply automatically when you bill a member.</p>
     <div className="flex gap-2"><Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save plan"}</Button><Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button></div>
   </form>
 }
 
-export function MembershipsSection({ vendorId }: { vendorId: number | null }) {
+export function MembershipPlansSection({ vendorId }: { vendorId: number | null }) {
   const { can } = useAccess()
   const manage = can("passes.manage")
   const [plans, setPlans] = useState<MembershipPlan[]>([])
   const [settings, setSettings] = useState<MembershipSettings | null>(null)
-  const [members, setMembers] = useState<Member[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [status, setStatus] = useState("")
   const [editing, setEditing] = useState<{ plan: PlanDraft; id?: number; revision?: number } | null>(null)
   const [saving, setSaving] = useState(false)
-  const [selling, setSelling] = useState<SellItem | null>(null)
   const [showArchived, setShowArchived] = useState(false)
 
   const load = useCallback(async () => {
     if (!vendorId) return
     setLoading(true)
     try {
-      const [planData, memberData] = await Promise.all([
-        membershipCall<{ plans: MembershipPlan[]; settings: MembershipSettings }>(vendorId, "/membership-plans"),
-        membershipCall<{ members: Member[] }>(vendorId, "/members"),
-      ])
-      setPlans(planData.plans); setSettings(planData.settings); setMembers(memberData.members); setError("")
+      const data = await membershipCall<{ plans: MembershipPlan[]; settings: MembershipSettings }>(vendorId, "/membership-plans")
+      setPlans(data.plans); setSettings(data.settings); setError("")
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load memberships.") }
     finally { setLoading(false) }
   }, [vendorId])
@@ -234,12 +110,11 @@ export function MembershipsSection({ vendorId }: { vendorId: number | null }) {
 
   if (!vendorId) return null
   const visible = plans.filter(plan => showArchived || !plan.archived)
-  const activeMembers = members.filter(m => m.status !== "expired")
   return <section className="space-y-4" aria-labelledby="memberships-title">
     <header className="flex flex-wrap items-center justify-between gap-2">
       <div>
-        <h2 id="memberships-title" className="t-section-title flex items-center gap-2 text-foreground"><Crown className="h-4 w-4" />Memberships</h2>
-        <p className="text-xs text-muted-foreground">Monthly plans. Members get their discounts and free off-peak PC time automatically when you bill them.</p>
+        <h2 id="memberships-title" className="sr-only">Membership plans</h2>
+        <p className="text-xs text-muted-foreground">Sold at the Front Desk. Members get their discounts and free off-peak PC time automatically when you bill them.</p>
       </div>
       {manage && <div className="flex gap-2">
         {plans.some(p => p.archived) && <Button variant="outline" size="sm" onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Hide archived" : "Show archived"}</Button>}
@@ -264,7 +139,6 @@ export function MembershipsSection({ vendorId }: { vendorId: number | null }) {
           {plan.perks.length > 0 && <ul className="mt-2 list-disc pl-4 text-xs">{plan.perks.map(perk => <li key={perk}>{perk}</li>)}</ul>}
           <p className="mt-2 text-[11px] text-muted-foreground">{plan.archived ? "Archived" : plan.is_active ? "On sale" : "Not on sale"}</p>
           <div className="mt-auto flex flex-wrap gap-2 pt-3">
-            {plan.is_active && !plan.archived && <Button size="sm" onClick={() => setSelling({ kind: "membership", id: plan.id, name: `${plan.name} membership`, price: plan.price, detail: planSummary(plan) })}><ShoppingCart className="mr-1 h-3.5 w-3.5" />Sell</Button>}
             {manage && !plan.archived && <Button size="sm" variant="outline" onClick={() => { const { id, revision, is_active: _a, archived: _b, sort_order: _c, ...draft } = plan; setEditing({ plan: draft, id, revision }) }}><Pencil className="mr-1 h-3.5 w-3.5" />Edit</Button>}
             {manage && !plan.archived && <Button size="sm" variant="ghost" onClick={() => void maintain(plan, { is_active: !plan.is_active })}>{plan.is_active ? "Stop selling" : "Sell again"}</Button>}
             {manage && <Button size="sm" variant="ghost" onClick={() => void maintain(plan, { archived: !plan.archived })}>{plan.archived ? "Restore" : "Archive"}</Button>}
@@ -273,21 +147,6 @@ export function MembershipsSection({ vendorId }: { vendorId: number | null }) {
       </div>}
 
     {settings && <OffPeakSettings settings={settings} disabled={!manage} onSave={next => void saveSettings(next)} />}
-
-    <div className="gaming-panel overflow-hidden rounded-xl border">
-      <div className="flex items-center justify-between border-b px-4 py-2.5"><h3 className="text-sm font-medium">Members</h3><span className="text-xs text-muted-foreground">{activeMembers.length} current</span></div>
-      {!members.length ? <p className="p-4 text-sm text-muted-foreground">No members yet. Use Sell on a plan.</p>
-        : <div className="max-h-80 overflow-auto"><table className="w-full min-w-[560px] text-left text-sm">
-          <thead className="sticky top-0 bg-background text-xs text-muted-foreground"><tr><th className="px-4 py-2">Member</th><th className="px-4 py-2">Plan</th><th className="px-4 py-2">Valid</th><th className="px-4 py-2 text-right">Paid</th></tr></thead>
-          <tbody>{members.map(m => <tr key={m.id} className="border-t">
-            <td className="px-4 py-2"><div className="font-medium">{m.customer_name || `Gamer #${m.user_id}`}</div><div className="text-xs text-muted-foreground">{m.phone || ""}</div></td>
-            <td className="px-4 py-2">{m.plan_name}</td>
-            <td className="px-4 py-2 text-xs">{day(m.starts_on)} – {day(m.ends_on)}<span className={`ml-2 rounded px-1.5 py-0.5 ${m.status === "active" ? "bg-emerald-500/15 text-emerald-300" : m.status === "upcoming" ? "bg-sky-500/15 text-sky-300" : "bg-muted text-muted-foreground"}`}>{m.status === "active" ? "Active" : m.status === "upcoming" ? "Renewal" : "Expired"}</span></td>
-            <td className="px-4 py-2 text-right tabular-nums">{inr(m.price)}<div className="text-xs text-muted-foreground">{m.mode_of_payment.toUpperCase()}{m.staff_name ? ` · ${m.staff_name}` : ""}</div></td>
-          </tr>)}</tbody>
-        </table></div>}
-    </div>
-    <SellDialog vendorId={vendorId} item={selling} onClose={() => setSelling(null)} onSold={() => void load()} />
   </section>
 }
 
@@ -302,4 +161,98 @@ function OffPeakSettings({ settings, disabled, onSave }: { settings: MembershipS
     <label className="flex items-center gap-2 pb-2 text-xs font-medium"><input type="checkbox" disabled={disabled} checked={draft.offpeak_weekdays_only} onChange={e => setDraft({ ...draft, offpeak_weekdays_only: e.target.checked })} />Weekdays only</label>
     {!disabled && <Button size="sm" variant="outline" disabled={!changed} onClick={() => onSave(draft)}>Save hours</Button>}
   </div>
+}
+
+/** Everyone with a current membership (and those that ended in the last week). */
+export function MembersSection({ vendorId }: { vendorId: number | null }) {
+  const [members, setMembers] = useState<Member[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState("")
+  const [status, setStatus] = useState("")
+  const [query, setQuery] = useState("")
+  const [editing, setEditing] = useState<Member | null>(null)
+  const [sending, setSending] = useState<number | null>(null)
+
+  const load = useCallback(async () => {
+    if (!vendorId) return
+    setLoading(true)
+    try { setMembers((await membershipCall<{ members: Member[] }>(vendorId, "/members")).members ?? []); setError("") }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not load members.") }
+    finally { setLoading(false) }
+  }, [vendorId])
+  useEffect(() => { void load() }, [load])
+
+  const emailCard = async (member: Member) => {
+    if (!vendorId || sending) return
+    setSending(member.id); setStatus(""); setError("")
+    try {
+      const data = await membershipCall<{ email_to?: string }>(vendorId, `/memberships/${member.id}/email`, "POST", {})
+      setStatus(`Emailing the membership card to ${data.email_to || member.customer_name}.`)
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not send the email.") }
+    finally { setSending(null) }
+  }
+
+  if (!vendorId) return null
+  const q = query.trim().toLowerCase()
+  const digits = q.replace(/\D/g, "")
+  const shown = members.filter(m => !q || [m.customer_name, m.member_code, m.plan_name].some(v => (v || "").toLowerCase().includes(q)) || (digits.length > 2 && (m.phone || "").includes(digits)))
+  const current = members.filter(m => m.status === "active").length
+  const missing = new Set(members.filter(m => !m.birthday && m.status !== "expired").map(m => m.user_id)).size
+  return <section className="space-y-3" aria-label="Members">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <Input value={query} onChange={e => setQuery(e.target.value)} placeholder="Name, phone or Member ID" aria-label="Search members" className="h-9 max-w-xs" />
+      <p className="text-xs text-muted-foreground">{current} active{missing ? ` · ${missing} without a birth date` : ""}</p>
+    </div>
+    {error && <p role="alert" className="rounded border border-amber-500/40 p-3 text-sm">{error} <Button variant="ghost" size="sm" onClick={() => void load()}>Reload</Button></p>}
+    {status && <p role="status" className="text-sm text-emerald-400">{status}</p>}
+    <div className="gaming-panel overflow-hidden rounded-xl border">
+      {loading && !members.length ? <p role="status" className="flex items-center gap-2 p-4 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Loading members…</p>
+        : !shown.length ? <p className="p-4 text-sm text-muted-foreground">{members.length ? "No member matches that search." : <>No members yet. Sell a membership from the <a className="underline" href="/dashboard?tab=passes">Front Desk</a>.</>}</p>
+        : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm">
+          <thead className="text-xs text-muted-foreground"><tr><th className="px-4 py-2">Member</th><th className="px-4 py-2">Member ID</th><th className="px-4 py-2">Plan</th><th className="px-4 py-2">Valid</th><th className="px-4 py-2">Birthday</th><th className="px-4 py-2 text-right">Paid</th><th className="px-4 py-2"><span className="sr-only">Actions</span></th></tr></thead>
+          <tbody>{shown.map(m => <tr key={m.id} className="border-t">
+            <td className="px-4 py-2"><div className="font-medium">{m.customer_name || `Gamer #${m.user_id}`}</div><div className="text-xs text-muted-foreground">{m.phone || "No phone"}</div></td>
+            <td className="whitespace-nowrap px-4 py-2 font-mono text-xs">{m.member_code || "—"}</td>
+            <td className="px-4 py-2">{m.plan_name}</td>
+            <td className="px-4 py-2 text-xs">{day(m.starts_on)} – {day(m.ends_on)}<span className={`ml-2 rounded px-1.5 py-0.5 ${m.status === "active" ? "bg-emerald-500/15 text-emerald-300" : m.status === "upcoming" ? "bg-sky-500/15 text-sky-300" : "bg-muted text-muted-foreground"}`}>{m.status === "active" ? "Active" : m.status === "upcoming" ? "Renewal" : "Expired"}</span></td>
+            <td className="whitespace-nowrap px-4 py-2 text-xs">{m.birthday ? <span className={m.birthday_month ? "font-medium text-amber-300" : ""}>{m.birthday_month && <Cake className="mr-1 inline h-3.5 w-3.5" />}{birthdayText(m.birthday)}</span>
+              : <Button size="sm" variant="outline" className="h-7 text-xs text-amber-400" onClick={() => setEditing(m)}>Add birth date</Button>}</td>
+            <td className="px-4 py-2 text-right tabular-nums">{inr(m.price)}<div className="text-xs text-muted-foreground">{m.mode_of_payment.toUpperCase()}{m.staff_name ? ` · ${m.staff_name}` : ""}</div></td>
+            <td className="whitespace-nowrap px-4 py-2 text-right">
+              {m.has_email && m.status !== "expired" && <Button size="sm" variant="ghost" className="h-7 px-2" disabled={sending === m.id} aria-label={`Email membership card to ${m.customer_name}`} title="Email membership card" onClick={() => void emailCard(m)}><Mail className="h-3.5 w-3.5" /></Button>}
+              <Button size="sm" variant="ghost" className="h-7 px-2" aria-label={`Edit ${m.customer_name}'s details`} title="Edit details" onClick={() => setEditing(m)}><Pencil className="h-3.5 w-3.5" /></Button>
+            </td>
+          </tr>)}</tbody>
+        </table></div>}
+    </div>
+    {editing && <MemberDetailsDialog vendorId={vendorId} member={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setStatus("Details saved."); void load() }} />}
+  </section>
+}
+
+function MemberDetailsDialog({ vendorId, member, onClose, onSaved }: { vendorId: number; member: Member; onClose: () => void; onSaved: () => void }) {
+  const [dob, setDob] = useState("")
+  const [email, setEmail] = useState("")
+  const [phone, setPhone] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const problem = dobError(dob, false) || emailError(email, { required: false })
+  const save = async () => {
+    setBusy(true); setError("")
+    try {
+      await membershipCall(vendorId, `/members/${member.user_id}/details`, "PUT", { dob: dob || undefined, email: email.trim() || undefined, phone: phone.trim() || undefined })
+      onSaved()
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not save."); setBusy(false) }
+  }
+  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
+    <DialogContent className="max-w-md">
+      <DialogHeader><DialogTitle>{member.customer_name}</DialogTitle><DialogDescription>{member.member_code || member.plan_name}. Fill in only what you want to add or change.</DialogDescription></DialogHeader>
+      <form className="space-y-3" onSubmit={e => { e.preventDefault(); void save() }}>
+        <label className="block text-xs font-medium">Date of birth<Input type="date" value={dob} max={new Date().toISOString().slice(0, 10)} onChange={e => setDob(e.target.value)} className="mt-1 h-9" /></label>
+        <label className="block text-xs font-medium">Phone<Input value={phone} inputMode="tel" maxLength={16} placeholder={member.phone || ""} onChange={e => setPhone(e.target.value)} className="mt-1 h-9" /></label>
+        <label className="block text-xs font-medium">Email<Input type="email" value={email} maxLength={254} placeholder={member.has_email ? "Already saved" : ""} onChange={e => setEmail(e.target.value)} className="mt-1 h-9" /></label>
+        {(error || problem) && <p role="alert" className="text-xs text-destructive">{error || problem}</p>}
+        <Button type="submit" className="w-full" disabled={busy || !!problem || !(dob || email.trim() || phone.trim())}>{busy ? "Saving…" : "Save details"}</Button>
+      </form>
+    </DialogContent>
+  </Dialog>
 }
