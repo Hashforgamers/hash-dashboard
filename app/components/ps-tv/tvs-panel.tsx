@@ -4,7 +4,7 @@ import { tvHttp } from "@/lib/tv-http"
 import { toast } from "sonner"
 import {
   BellRing, CheckSquare, Gamepad2, Link2, Loader2, Lock, LockOpen, MessageSquare, MoreHorizontal, Power, RotateCcw,
-  ShieldAlert, Square, Timer, Tv, Volume2, Wifi, WifiOff, Wrench, Download, MonitorPlay, MonitorOff,
+  FileText, ShieldAlert, SlidersHorizontal, Square, TriangleAlert, X, Timer, Tv, Volume2, Wifi, WifiOff, Wrench, Download, MonitorPlay, MonitorOff,
 } from "lucide-react"
 import { DASHBOARD_URL } from "@/src/config/env"
 import { Button } from "@/components/ui/button"
@@ -19,9 +19,11 @@ import { useTimeFormat } from "@/app/hooks/useTimeFormat"
 import { formatClock } from "@/lib/time-format"
 import ConsoleLockPanel from "@/app/components/console-lock-panel"
 import { Empty, Stat, Tone } from "@/app/components/pc-manage/shared"
+import { TvOwnSettingsDialog } from "./tv-own-settings"
+import { TvReportDialog } from "./tv-report-dialog"
 import {
-  COMMAND_LABELS, CONSOLE_STATIONS, ago, appUpdateState, canMaintain, commandBlock, consolePowerLabel, counts, errorText, minutesLeft,
-  pairedTvs, tvStatus, type TvCommandType, type TvFleet, type TvStation,
+  COMMAND_LABELS, CONSOLE_STATIONS, ROLE_RANK, actionText, ago, appUpdateState, canMaintain, commandBlock, consolePowerLabel, counts, errorText, minutesLeft,
+  needsAttention, pairedTvs, tvStatus, type TvCommandType, type TvFleet, type TvStation,
 } from "@/lib/ps-tv"
 
 const api = (vendorId: number, path = "") => `${DASHBOARD_URL}/api/vendors/${vendorId}/console-devices${path}`
@@ -45,11 +47,20 @@ export function TvsPanel({ vendorId, fleet, available, refresh }: {
   const [details, setDetails] = useState<TvStation | null>(null)
   const [ask, setAsk] = useState<Ask | null>(null)
   const [pairing, setPairing] = useState(false)
+  const [onlyProblems, setOnlyProblems] = useState(false)
+  const [own, setOwn] = useState<TvStation[] | null>(null)
+  const [report, setReport] = useState<TvStation | null>(null)
 
   const stations = useMemo(() => CONSOLE_STATIONS(fleet?.stations || []), [fleet])
   const tvs = useMemo(() => pairedTvs(stations), [stations])
   const c = counts(fleet?.stations || [])
   const chosen = tvs.filter(s => selected.has(s.device!.deviceId))
+
+  const problems = tvs.filter(needsAttention)
+  const filtering = onlyProblems && problems.length > 0
+  const shown = filtering ? problems : stations
+  const fleetReady = !!fleet?.features?.fleet
+  const manager = ROLE_RANK[fleet?.role || "staff"] >= ROLE_RANK.manager
 
   if (!available) return <Empty icon={Tv} title="PS TV is not enabled on the server yet">Run the console lock migration on the server, then reload this page.</Empty>
   if (!fleet) return <div className="flex justify-center p-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
@@ -60,7 +71,8 @@ export function TvsPanel({ vendorId, fleet, available, refresh }: {
     try {
       if (targets.length === 1) {
         await tvHttp.post(api(vendorId, `/${targets[0].device!.deviceId}/commands`), { commandType, ...extra })
-        toast.success(`${COMMAND_LABELS[commandType]} sent to ${targets[0].stationName}`)
+        if (!targets[0].device!.online && fleet?.queueable?.includes(commandType)) toast.info(`${targets[0].stationName} is offline. ${COMMAND_LABELS[commandType]} will run when it is back.`)
+        else toast.success(`${COMMAND_LABELS[commandType]} sent to ${targets[0].stationName}`)
       } else {
         const r = (await tvHttp.post(api(vendorId, "/commands"), { commandType, deviceIds: targets.map(s => s.device!.deviceId), ...extra })).data
         if (r.refused) toast.warning(`${COMMAND_LABELS[commandType]}: sent to ${r.sent}, ${r.refused} TV${r.refused === 1 ? "" : "s"} refused`)
@@ -68,6 +80,15 @@ export function TvsPanel({ vendorId, fleet, available, refresh }: {
       }
       await refresh()
     } catch (e) { toast.error(errorText(e)) } finally { setBusy(null) }
+  }
+
+  async function cancel(s: TvStation, commandId: string) {
+    if (busy) return
+    setBusy(commandId)
+    try {
+      await tvHttp.post(api(vendorId, `/${s.device!.deviceId}/commands/${commandId}/cancel`))
+      toast.success("Cancelled")
+    } catch (e) { toast.error(errorText(e)) } finally { setBusy(null); void refresh() }
   }
 
   const toggle = (id: number) => setSelected(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next })
@@ -78,7 +99,11 @@ export function TvsPanel({ vendorId, fleet, available, refresh }: {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Stat label="TVs online" value={`${c.online}/${c.paired}`} icon={Wifi} tone={c.offline ? "warn" : "ok"} hint={c.offline ? `${c.offline} offline` : "All connected"} />
         <Stat label="In session" value={c.inSession} icon={Gamepad2} tone="busy" />
-        <Stat label="Not securely locked" value={c.notSecure} icon={ShieldAlert} tone={c.notSecure ? "warn" : undefined} hint="Idle TVs without a confirmed lock" />
+        {fleet.stations.some(s => s.issues) ? (
+          <button type="button" className="text-left" aria-pressed={filtering} disabled={!problems.length} onClick={() => setOnlyProblems(v => !v)}>
+            <Stat label="Need attention" value={problems.length} icon={TriangleAlert} tone={problems.length ? "warn" : "ok"} hint={filtering ? "Showing only these. Press to show all" : problems.length ? "Press to show only these" : "No problems found"} />
+          </button>
+        ) : <Stat label="Not securely locked" value={c.notSecure} icon={ShieldAlert} tone={c.notSecure ? "warn" : undefined} hint="Idle TVs without a confirmed lock" />}
         <Stat label="Consoles without a TV" value={c.unpaired} icon={Tv} hint={c.unpaired ? "Pair a TV to lock them" : "Every console has a TV"} />
         <div className="flex items-center justify-center rounded-2xl border border-dashed p-3">
           <Button size="sm" onClick={() => setPairing(true)}><Link2 className="mr-1.5 h-4 w-4" />Pair a TV</Button>
@@ -94,6 +119,17 @@ export function TvsPanel({ vendorId, fleet, available, refresh }: {
           <Button size="sm" variant="outline" disabled={!chosen.length || !!busy} onClick={() => send(chosen, "LOCK")}><Lock className="mr-1 h-4 w-4" />Lock</Button>
           <Button size="sm" variant="outline" disabled={!chosen.length || !!busy || !fleet.features?.psTvV2} onClick={() => setAsk({ kind: "message", targets: chosen })}><MessageSquare className="mr-1 h-4 w-4" />Message</Button>
           <Button size="sm" variant="outline" disabled={!chosen.length || !!busy || !fleet.features?.psTvV2} onClick={() => send(chosen, "CONSOLE_STANDBY")}><Power className="mr-1 h-4 w-4" />Console standby</Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button size="sm" variant="outline" disabled={!chosen.length || !!busy || !fleet.features?.psTvV2}><MoreHorizontal className="mr-1 h-4 w-4" />More</Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              {fleetReady && <><DropdownMenuItem disabled={!manager} onSelect={() => setOwn(chosen)}><SlidersHorizontal className="mr-2 h-4 w-4" />Settings and pictures{!manager && <span className="ml-auto text-[10px] text-muted-foreground">Managers only</span>}</DropdownMenuItem><DropdownMenuSeparator /></>}
+              <DropdownMenuItem onSelect={() => setAsk({ kind: "volume", targets: chosen })}><Volume2 className="mr-2 h-4 w-4" />Set volume</DropdownMenuItem>
+              {MENU.filter(m => m.type !== "HDMI_TEST").map(({ type, icon: Icon }) => {
+                const managers = fleet.commandRoles?.[type] === "manager" && !manager
+                return <DropdownMenuItem key={type} disabled={managers} onSelect={() => send(chosen, type)}><Icon className="mr-2 h-4 w-4" />{COMMAND_LABELS[type]}{managers && <span className="ml-auto text-[10px] text-muted-foreground">Managers only</span>}</DropdownMenuItem>
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       )}
 
@@ -101,7 +137,7 @@ export function TvsPanel({ vendorId, fleet, available, refresh }: {
         <Empty icon={Tv} title="No console stations yet">Add your PS5, PS4 or Xbox stations under Gaming Stations, then pair a TV to each one.</Empty>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {stations.map(s => {
+          {shown.map(s => {
             const status = tvStatus(s)
             const left = minutesLeft(s)
             const power = consolePowerLabel(s.device?.heartbeat)
@@ -137,6 +173,17 @@ export function TvsPanel({ vendorId, fleet, available, refresh }: {
                     {s.display?.maintenance?.active && s.display.maintenance.until && <span className="text-amber-300">Maintenance until {formatClock(new Date(s.display.maintenance.until), format, { fallback: "--" })}</span>}
                   </p>
                 )}
+                {s.offlineReason && <p className="mt-1 text-xs text-red-400">{s.offlineReason.label}.</p>}
+                {(s.issues || []).filter(i => i.code !== "OFFLINE" && i.code !== "OFFLINE_DURING_SESSION").map(i =>
+                  <p key={i.code} className="mt-1 flex items-start gap-1.5 text-xs text-amber-300"><TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />{i.message}</p>)}
+                {(s.actions || []).map(a => (
+                  <div key={a.commandId} className="mt-2 rounded-lg border px-2.5 py-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2"><span className="min-w-0">{actionText(a)}</span>
+                      <button type="button" className="inline-flex shrink-0 items-center gap-1 text-muted-foreground hover:text-foreground disabled:opacity-50" disabled={!!busy || (fleet.commandRoles?.[a.commandType] === "manager" && !manager)} onClick={() => cancel(s, a.commandId)}><X className="h-3 w-3" />Cancel</button></div>
+                    {a.progress != null && <div className="mt-1.5 h-1 rounded-full bg-muted"><div className="h-1 rounded-full bg-primary" style={{ width: `${a.progress}%` }} /></div>}
+                  </div>
+                ))}
+                {!!s.ownSettings?.length && <p className="mt-1 text-xs text-muted-foreground">Has its own settings</p>}
                 {s.display?.warning && s.display.security === "NOT_SECURE" && <p className="mt-1 text-xs text-amber-300">{s.display.warning}.</p>}
 
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -163,6 +210,10 @@ export function TvsPanel({ vendorId, fleet, available, refresh }: {
                             </DropdownMenuItem>
                           })}
                           <DropdownMenuSeparator />
+                          {fleetReady && <>
+                            <DropdownMenuItem disabled={!manager} onSelect={() => setOwn([s])}><SlidersHorizontal className="mr-2 h-4 w-4" />Settings for this TV{!manager && <span className="ml-auto text-[10px] text-muted-foreground">Managers only</span>}</DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => setReport(s)}><FileText className="mr-2 h-4 w-4" />TV reports</DropdownMenuItem>
+                          </>}
                           <DropdownMenuItem onSelect={() => setDetails(s)}><Tv className="mr-2 h-4 w-4" />TV details, move, unpair</DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -183,6 +234,9 @@ export function TvsPanel({ vendorId, fleet, available, refresh }: {
       </Dialog>
 
       {ask && <AskDialog ask={ask} fleet={fleet} busy={!!busy} onClose={() => setAsk(null)} onSend={async (type, extra) => { await send(ask.targets, type, extra); setAsk(null) }} />}
+      {own && <TvOwnSettingsDialog vendorId={vendorId} stations={own} onClose={() => setOwn(null)} onSaved={() => { setOwn(null); void refresh() }} />}
+      {report && <TvReportDialog vendorId={vendorId} station={fleet.stations.find(s => s.stationId === report.stationId) || report} block={commandBlock(report, "SEND_REPORT", fleet)}
+        onAsk={() => send([report], "SEND_REPORT")} onClose={() => setReport(null)} />}
       {pairing && <PairDialog vendorId={vendorId} stations={stations} onClose={() => setPairing(false)} onPaired={() => { setPairing(false); void refresh() }} />}
     </div>
   )

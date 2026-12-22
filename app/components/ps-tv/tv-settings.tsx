@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/switch"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 import { cn } from "@/lib/utils"
 import { Empty } from "@/app/components/pc-manage/shared"
+import { TvImagePicker } from "./tv-image-picker"
 import { errorText, parseWarnMinutes, settingsPatch, type Role, type TvSettings } from "@/lib/ps-tv"
 
 const url = (vendorId: number) => `${DASHBOARD_URL}/api/vendors/${vendorId}/console-devices/settings`
@@ -68,6 +69,8 @@ export function TvSettingsPanel({ vendorId, role }: { vendorId: number; role?: R
   const set = <S extends keyof TvSettings, K extends keyof TvSettings[S]>(section: S, key: K, value: TvSettings[S][K]) =>
     setDraft(d => d && ({ ...d, [section]: { ...d[section], [key]: value } }))
 
+  const setAlert = (change: Partial<NonNullable<TvSettings["alerts"]>>) => setDraft(d => d?.alerts ? { ...d, alerts: { ...d.alerts, ...change } } : d)
+
   async function save() {
     if (!warnMinutes) { toast.error("Warning minutes: up to 4 numbers between 1 and 30"); return }
     setSaving(true)
@@ -102,9 +105,8 @@ export function TvSettingsPanel({ vendorId, role }: { vendorId: number; role?: R
           <Row label="Booking QR" hint="Gamers scan it to book or pay for this console"><Switch checked={draft.lock_screen.show_booking_qr} onCheckedChange={v => set("lock_screen", "show_booking_qr", v)} /></Row>
           <Row label="Show rates" hint="Console price per hour from Pricing & Offers"><Switch checked={draft.lock_screen.show_rates} onCheckedChange={v => set("lock_screen", "show_rates", v)} /></Row>
           {draft.lock_screen.style === "slideshow" && (
-            <Row label="Slideshow images" hint="https links, one per line, up to 10">
-              <textarea className="h-24 w-64 rounded-md border bg-transparent p-2 text-xs" value={draft.lock_screen.image_urls.join("\n")}
-                onChange={e => set("lock_screen", "image_urls", e.target.value.split("\n").map(x => x.trim()).filter(Boolean).slice(0, 10))} />
+            <Row label="Slideshow pictures" hint="JPG, PNG or WEBP, up to 10. Wide pictures (16:9) fill the TV.">
+              <TvImagePicker vendorId={vendorId} urls={draft.lock_screen.image_urls} disabled={readOnly} onChange={urls => set("lock_screen", "image_urls", urls)} />
             </Row>
           )}
         </Card>
@@ -119,6 +121,11 @@ export function TvSettingsPanel({ vendorId, role }: { vendorId: number; role?: R
         </Card>
 
         <Card title="When a session ends">
+          {draft.session_end.staff_card !== undefined && (
+            <Row label="Ask staff before the end" hint="5 minutes before a booking ends, staff can extend it, end it, or ask the next gamer to come later. The TV still locks on time if nobody answers.">
+              <Switch checked={draft.session_end.staff_card} onCheckedChange={v => set("session_end", "staff_card", v)} />
+            </Row>
+          )}
           <Row label="Console" hint="Uses HDMI-CEC; works on TVs that report console power">
             <select className="h-9 rounded-md border bg-transparent px-2 text-sm" value={draft.session_end.console_action} onChange={e => set("session_end", "console_action", e.target.value as "none" | "standby")}>
               <option value="none">Leave it on</option><option value="standby">Put it in standby</option>
@@ -131,6 +138,17 @@ export function TvSettingsPanel({ vendorId, role }: { vendorId: number; role?: R
             </Row>
           )}
         </Card>
+
+        {draft.alerts && (
+          <Card title="Front desk alerts" hint="Needs a TV app version that reports these">
+            <Row label="Controller plugged in or out" hint="Only controllers connected to the TV itself. The TV can't see one paired to the PlayStation.">
+              <Switch checked={draft.alerts.controller} onCheckedChange={v => setAlert({ controller: v })} /></Row>
+            <Row label="No picture from the console" hint="A paid session is running but nothing arrives on HDMI">
+              <Switch checked={draft.alerts.console_no_picture} onCheckedChange={v => setAlert({ console_no_picture: v })} /></Row>
+            <Row label="Console on with no paid session" hint="0 means never">
+              <Num value={draft.alerts.console_on_minutes} min={0} max={240} unit="min" onChange={v => setAlert({ console_on_minutes: v })} /></Row>
+          </Card>
+        )}
 
         <Card title="Idle power saving" hint="0 means never">
           <Row label="Turn the screen off after"><Num value={draft.idle.screen_off_minutes} min={0} max={240} unit="min idle" onChange={v => set("idle", "screen_off_minutes", v)} /></Row>

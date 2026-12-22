@@ -15,11 +15,12 @@ export default function TvDeskNotices() {
 
   useEffect(() => {
     if (!socket || !selectedCafeId) return
-    const events = [...(floor ? ["help_request.created", "tv.alert.created"] : []), ...(orders ? ["order.created"] : [])]
+    const events = [...(floor ? ["help_request.created", "tv.alert.created", "tv.controller.changed"] : []), ...(orders ? ["order.created"] : [])]
     const handlers = events.map(name => [name, (payload: { vendorId?: number }) => {
       if (Number(payload?.vendorId) !== Number(selectedCafeId)) return
       const notice = deskNotice(name, payload)
       if (!notice) return
+      if (name === "tv.controller.changed") { toast.success(notice.title); return }
       toast[notice.urgent ? "info" : "warning"](notice.title, {
         description: notice.detail, duration: notice.urgent ? 30000 : 12000,
         action: { label: "Open", onClick: () => router.push("/ps-tv?tab=requests") },
