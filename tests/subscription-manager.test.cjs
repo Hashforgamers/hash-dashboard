@@ -6,10 +6,10 @@ const plan={code:'pro',name:'Pro',pc_limit:10,price:200,features:{plan_features:
 const quote={id:'quote-1',state:'preview',action:'new',amount_paise:24000,terms:{package_name:'Pro',package_code:'pro',pc_limit:12,billing_cycle:'monthly',recurring_paise:24000,entitlements:['kiosk']},period_start:'2026-10-01',period_end:'2026-11-01',description:'Full billing period',tax_note:'Total payable'};
 const activePlan={status:'active',pc_limit:10,active_links:4,period_end:'2026-12-31',paid_through:'2026-12-31',commercial_terms:{package_name:'Pro',package_code:'pro',pc_limit:10,extra_pcs:0,billing_cycle:'monthly',recurring_paise:20000,entitlements:['kiosk']}};
 // useState call order in SubscriptionManager.
-const ORDER=['plans','current','purchases','preview','addPcs','tab','cycle','extra','busy','error','loading'];
+const ORDER=['plans','current','purchases','preview','addPcs','tab','cycle','extra','busy','error','loading','stations'];
 
 function setup(seed={}){
- const values={plans:[plan],current:null,purchases:[],preview:null,addPcs:1,tab:'plans',cycle:'monthly',extra:{pro:2},busy:false,error:'',loading:false,...seed};
+ const values={plans:[plan],current:null,purchases:[],preview:null,addPcs:1,tab:'plans',cycle:'monthly',extra:{pro:2},busy:false,error:'',loading:false,stations:10,...seed};
  let index=0;const calls=[];const updates=[];
  const apiCall=async(p,options)=>{calls.push({path:p,options});
   if(p.endsWith('/preview'))return quote;
@@ -19,27 +19,31 @@ function setup(seed={}){
   return {purchases:[]};};
  const fakeReact={...React,useState:()=>{const name=ORDER[index++];return[values[name],value=>updates.push({name,value})]},useEffect:()=>{},useCallback:fn=>fn};
  const icon=()=>null;
+ const load=(file,require)=>{const module={exports:{}};
+  const code=ts.transpileModule(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2020}}).outputText;
+  vm.runInNewContext(code,{require,module,exports:module.exports,Intl,Date,console,setTimeout,Promise});return module.exports;};
+ const resolve=name=>name in modules?modules[name]:require(name);
  const modules={'react':fakeReact,'next/link':{__esModule:true,default:'a'},'lucide-react':new Proxy({},{get:()=>icon}),
   '@/lib/api':{apiCall,subscriptionApi:{getPackages:async()=>({packages:[plan]}),getSubscription:async()=>({status:'none'})}},
   '@/hooks/useSubscription':{useSubscription:()=>({vendorId:1,refreshStatus:async()=>{}})},
   '@/lib/razorpay':{createRazorpayOptions:(...args)=>({kind:'order',args}),createSubscriptionOptions:(...args)=>({kind:'subscription',args}),openRazorpay:async options=>calls.push({gateway:options})},
   '@/src/config/env':{DASHBOARD_URL:'http://test'},'@/components/ui/button':{Button:'button'},'@/components/ui/badge':{Badge:'span'},
-  '@/app/components/confirm-dialog':{confirmDialog:async()=>true},sonner:{toast:{success:()=>{},info:()=>{}}}};
- const module={exports:{}};
- const code=ts.transpileModule(fs.readFileSync(path.join(__dirname,'../app/components/subscription-manager.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2020}}).outputText;
- vm.runInNewContext(code,{require:name=>name in modules?modules[name]:require(name),module,exports:module.exports,Intl,Date,console,setTimeout,Promise});
- const tree=module.exports.SubscriptionManager({});
+  '@/app/components/confirm-dialog':{confirmDialog:async()=>true},'@/components/ui/section-skeleton':{SectionSkeleton:'div'},sonner:{toast:{success:()=>{},info:()=>{}}}};
+ modules['@/lib/plans']=load('lib/plans.ts',resolve);
+ modules['@/app/components/plan-picker']=load('app/components/plan-picker.tsx',resolve);
+ const manager=load('app/components/subscription-manager.tsx',resolve);
+ const tree=manager.SubscriptionManager({});
  function nodes(el,all=[]){if(!el)return all;if(Array.isArray(el)){el.forEach(e=>nodes(e,all));return all;}
   if(typeof el==='object'){if(typeof el.type==='function'&&el.type!==icon){return nodes(el.type(el.props),all);}all.push(el);nodes(el.props?.children,all);}return all;}
  const all=nodes(tree);
  const text=n=>Array.isArray(n)?n.map(text).join(''):typeof n==='object'&&n?text(n.props?.children):n==null||typeof n==='boolean'?'':String(n);
  const button=label=>all.find(n=>n.type==='button'&&text(n).includes(label));
- return {calls,updates,nodes:all,text,button,summary:module.exports.autopaySummary};
+ return {calls,updates,nodes:all,text,button,summary:manager.autopaySummary};
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
 test('choosing a plan requests a server preview with extra PCs and opens no payment',async()=>{
- const t=setup();t.button('Choose plan').props.onClick();await tick();
+ const t=setup();t.button('Get Pro').props.onClick();await tick();
  assert.equal(t.calls[0].path,'/api/vendors/1/subscription/preview');
  assert.deepEqual(JSON.parse(t.calls[0].options.body),{package_code:'pro',billing_cycle:'monthly',extra_pcs:2});
  assert.equal(t.calls.some(c=>c.gateway),false);
@@ -108,15 +112,69 @@ test('billing history lists invoices and never a second payment for paid rows',(
  assert.equal(t.button('Resume'),undefined);
 });
 
-for(const [cycle,price,extra] of [['monthly','₹200','₹20'],['quarterly','₹600','₹60'],['yearly','₹2,400','₹240']]){
- test(`${cycle} selection updates prices and the preview request`,async()=>{
-  const t=setup({cycle});
-  const card=t.text(t.nodes.find(n=>n.type==='article'));
-  assert.ok(card.includes(price),card);assert.ok(card.includes(`Extra PCs · ${extra} each`),card);
-  t.button('Choose plan').props.onClick();await tick();
-  assert.equal(JSON.parse(t.calls[0].options.body).billing_cycle,cycle);
-  t.nodes.find(n=>n.props?.role==='radio'&&t.text(n)==='Quarterly').props.onClick();
+const setupText=n=>Array.isArray(n)?n.map(setupText).join(''):typeof n==='object'&&n?setupText(n.props?.children):n==null||typeof n==='boolean'?'':String(n);
+const text=(t,label)=>t.text(t.nodes.find(n=>n.props?.['aria-label']===label));
+const sold=[
+ {code:'hash_starter',name:'Starter',pc_limit:5,price:1499,cyclePrices:{monthly:1499,quarterly:3999,yearly:11999},features:{plan_features:['Kiosk'],entitlements:['kiosk'],extra_pc_monthly:149,shared_stations:true}},
+ {code:'hash_growth',name:'Growth',pc_limit:15,price:2999,cyclePrices:{monthly:2999,quarterly:7499,yearly:23999},features:{plan_features:['Everything in Starter'],entitlements:['kiosk','passes'],extra_pc_monthly:119,shared_stations:true,popular:true}},
+ {code:'hash_pro',name:'Pro',pc_limit:40,price:5999,cyclePrices:{monthly:5999,quarterly:13999,yearly:41999},features:{plan_features:['Everything in Growth'],entitlements:['kiosk','passes','insights'],extra_pc_monthly:99,shared_stations:true}},
+];
+const onStarter={...activePlan,pc_limit:5,commercial_terms:{...activePlan.commercial_terms,package_name:'Starter',package_code:'hash_starter',pc_limit:5,recurring_paise:149900,shared_stations:true}};
+
+for(const [cycle,perMonth,total,saving] of [['monthly','₹1,499','Cancel any time',null],['quarterly','₹1,333','₹3,999 every 3 months','−11% | Save ₹498'],['yearly','₹1,000','₹11,999 every year','−33% | Save ₹5,989']]){
+ test(`${cycle} selection updates prices, savings and the preview request`,async()=>{
+  const t=setup({cycle,plans:sold,extra:{}});
+  const card=text(t,'Starter');
+  assert.ok(card.includes(perMonth),card);assert.ok(card.includes(total),card);
+  if(saving)assert.ok(card.includes(saving),card);else assert.ok(!card.includes('Save'),card);
+  t.button('Get Starter').props.onClick();await tick();
+  assert.deepEqual(JSON.parse(t.calls[0].options.body),{package_code:'hash_starter',billing_cycle:cycle,extra_pcs:0});
+  t.nodes.find(n=>n.props?.role==='radio'&&t.text(n)==='3 months').props.onClick();
   assert.ok(t.updates.some(u=>u.name==='cycle'&&u.value==='quarterly'));
   assert.ok(t.updates.some(u=>u.name==='preview'&&u.value===null));
  });
 }
+
+test('extra stations are priced for the whole billing period',()=>{
+ const card=text(setup({cycle:'yearly',plans:sold,extra:{hash_starter:3}}),'Starter');
+ assert.match(card,/8 stations in any mix/);assert.match(card,/₹17,363 every year/);
+});
+
+test('the finder recommends the cheapest plan for the number of stations',async()=>{
+ for(const [stations,name,extra] of [[5,'Starter',0],[8,'Starter',3],[15,'Growth',0],[38,'Pro',0],[45,'Pro',5]]){
+  const t=setup({cycle:'yearly',plans:sold,extra:{},stations});
+  t.button(`Pick ${name}`).props.onClick();await tick();
+  assert.equal(JSON.parse(t.calls[0].options.body).extra_pcs,extra);
+ }
+});
+
+test('the finder mentions the next plan only when it costs a little more',()=>{
+ const said=stations=>setup({cycle:'yearly',plans:sold,extra:{},stations}).nodes.some(n=>n.type==='span'&&/^Growth is ₹\d+\/mo more, covers 15 and adds passes/.test(''+(n.props.className?.includes('block text-xs')?setupText(n):'')));
+ assert.equal(said(10),true);assert.equal(said(6),false);assert.equal(said(5),false);
+});
+
+test('an active cafe can upgrade now, but not move down or change period mid-upgrade',()=>{
+ const t=setup({cycle:'monthly',plans:sold,extra:{},current:onStarter});
+ assert.ok(!t.button('Upgrade to Growth').props.disabled);
+ const growth={...onStarter,commercial_terms:{...onStarter.commercial_terms,package_name:'Growth',package_code:'hash_growth',pc_limit:15,recurring_paise:299900}};
+ const down=setup({cycle:'monthly',plans:sold,extra:{},current:growth});
+ assert.equal(down.button('Get Starter').props.disabled,true);assert.match(text(down,'Starter'),/after 31 Dec 2026/);
+ const mixed=setup({cycle:'yearly',plans:sold,extra:{},current:onStarter});
+ assert.equal(mixed.button('Upgrade to Growth').props.disabled,true);assert.match(text(mixed,'Growth'),/Choose Monthly above/);
+ assert.ok(!mixed.button('Switch to yearly').props.disabled);
+});
+
+test('a plan that is no longer sold stays off the cards but can be renewed as it was',async()=>{
+ const old={...plan,code:'grow',name:'Grow Plan',price:2499,cyclePrices:{monthly:2499},features:{...plan.features,legacy:true,extra_pc_monthly:99}};
+ const current={...activePlan,commercial_terms:{...activePlan.commercial_terms,package_name:'Grow Plan',package_code:'grow',extra_pcs:2,pc_limit:12}};
+ const t=setup({plans:[...sold,old],current,extra:{}});
+ assert.equal(t.nodes.filter(n=>n.type==='article').length,3);
+ assert.match(text(t,'Your earlier plan'),/₹2,697 every month/);
+ t.button('Renew Grow Plan').props.onClick();await tick();
+ assert.deepEqual(JSON.parse(t.calls[0].options.body),{package_code:'grow',billing_cycle:'monthly',extra_pcs:2});
+});
+
+test('review warns about features the new plan does not include',()=>{
+ const t=setup({preview:{...quote,action:'upgrade',dropped_features:['insights','tournaments']}});
+ assert.match(text(t,'Review and confirm'),/does not include features you have now: Owner analytics and growth coach, Tournaments/);
+});

@@ -211,7 +211,7 @@ export function ManageGamingConsole() {
         <h1 className="premium-heading">Gaming Stations</h1>
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <KioskDownload />
-          {!DEMO_MODE && <a className="text-muted-foreground hover:underline" href="/subscription">PC licences</a>}
+          {!DEMO_MODE && <a className="text-muted-foreground hover:underline" href="/subscription">Plan and stations</a>}
           <details className="relative"><summary className="cursor-pointer text-muted-foreground">Setup</summary><div className="absolute z-20 right-0 mt-2 w-64 rounded-lg border bg-background p-3 shadow-lg"><p>Install on each PC, then link it to your cafe. Each linked PC uses one licence.</p><a className="mt-2 inline-block underline" href="https://drive.google.com/drive/folders/171RmdWLzuBhl0qE5xAhFvmtgyppmN0Cv?usp=sharing" target="_blank" rel="noopener noreferrer">All releases</a></div></details>
         </div>
         <div className="tab-container" aria-label="Console views">

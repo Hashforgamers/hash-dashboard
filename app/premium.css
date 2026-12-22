@@ -2932,3 +2932,9 @@ h6 {
   box-shadow: none;
   white-space: normal;
 }
+
+/* Plan price cards: the one place in the workspace that keeps a coloured gradient. */
+.premium-shell .plan-hero { border: 1px solid rgb(255 255 255 / 0.12); }
+.premium-shell .plan-hero-0 { background: linear-gradient(135deg, #4a4d57 0%, #2b2d35 55%, #1c1e24 100%); }
+.premium-shell .plan-hero-1 { background: linear-gradient(135deg, #4d86ff 0%, #2456d6 50%, #17379a 100%); box-shadow: 0 0 44px -14px rgb(77 124 254 / 0.8); }
+.premium-shell .plan-hero-2 { background: linear-gradient(135deg, #a45bf0 0%, #7a2fd0 50%, #4a1a8c 100%); box-shadow: 0 0 44px -14px rgb(168 85 247 / 0.75); }

@@ -22,6 +22,7 @@ import { StatusBar } from "../components/shell/status-bar"
 import { availabilitySummary, buildStations, stationBarVisible } from "@/lib/station-map"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { useIsMobile } from "@/components/ui/use-mobile"
+import { featureLabel } from "@/lib/plans"
 import { normalizeConsoleSlug, resolveConsoleColor, resolveConsoleIcon } from "../components/console-catalog"
 
 interface DashboardLayoutProps {
@@ -46,9 +47,11 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
   const { vendorId, consoles, consolesLoading, landingData, refreshLanding, refreshConsoles } = useDashboardData()
   const hasAccess = activeStaff ? canAccessPath(pathname, activeStaff.permissions) : true
   const subscriptionExempt = ["/subscription", "/select-cafe"]
-  const featurePaths: Record<string,string> = {"/console-pricing":"pricing","/cafe-wallet":"cafe_wallet","/pass":"passes","/manage-extraservice":"food","/transaction":"analytics","/know-your-gamers":"analytics","/tournaments":"tournaments","/employee-access":"staff"}
+  const featurePaths: Record<string,string> = {"/console-pricing":"pricing","/cafe-wallet":"cafe_wallet","/pass":"passes","/manage-extraservice":"food","/transaction":"analytics","/know-your-gamers":"analytics","/tournaments":"tournaments","/employee-access":"staff","/analytics":"insights","/instagram":"marketing"}
+  // Sold separately since the 2027 plans; never lock them on a server that does not know them yet.
+  const newerFeatures = ["insights","marketing"]
   const neededFeature = Object.entries(featurePaths).find(([path])=>pathname===path||pathname.startsWith(path+"/"))?.[1]
-  const hasPlanFeature = DEMO_MODE || !neededFeature || Boolean(subscriptionStatus?.entitlements?.includes(neededFeature))
+  const hasPlanFeature = DEMO_MODE || !neededFeature || (newerFeatures.includes(neededFeature) && !subscriptionStatus?.gated_features?.includes(neededFeature)) || Boolean(subscriptionStatus?.entitlements?.includes(neededFeature))
   const hasSubscriptionAccess = (!isLocked && hasPlanFeature) || subscriptionExempt.some((path) => pathname === path || pathname.startsWith(`${path}/`))
   const subscriptionPending = !subscriptionStatus && subscriptionLoading && !subscriptionExempt.some(path => pathname === path || pathname.startsWith(`${path}/`))
   const subscriptionUnavailable = subscriptionStatus?.message === "Unable to verify subscription status"
@@ -270,9 +273,9 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
             ) : (
               <div className="flex h-full min-h-[220px] items-center justify-center">
                 <div className="w-full max-w-xl rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-center">
-                  <h2 className="text-xl font-semibold text-amber-200">{subscriptionUnavailable ? "Unable to verify subscription" : "Subscription access required"}</h2>
+                  <h2 className="text-xl font-semibold text-amber-200">{subscriptionUnavailable ? "Unable to verify subscription" : !isLocked && neededFeature ? `${featureLabel(neededFeature)} is not in your plan` : "Subscription access required"}</h2>
                   <p className="mt-2 text-sm text-amber-100/80">
-                    {subscriptionUnavailable ? "Please retry the subscription check." : !hasPlanFeature ? "Upgrade to a plan that includes this feature." : subscriptionStatus?.message || "Renew your subscription to use this module."}
+                    {subscriptionUnavailable ? "Please retry the subscription check." : !hasPlanFeature ? "Upgrade to use it. You pay only the difference until your renewal date." : subscriptionStatus?.message || "Renew your subscription to use this module."}
                   </p>
                   {subscriptionStatus?.latest_subscription ? (
                     <p className="mt-2 text-xs text-amber-100/60">
@@ -283,7 +286,7 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
                     className="mt-4"
                     onClick={() => subscriptionUnavailable ? void refreshStatus() : router.push("/subscription")}
                   >
-                    {subscriptionUnavailable ? "Retry" : "Go To Subscription"}
+                    {subscriptionUnavailable ? "Retry" : "See plans"}
                   </Button>
                 </div>
               </div>

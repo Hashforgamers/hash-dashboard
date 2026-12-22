@@ -2,31 +2,29 @@
 import {useCallback, useEffect, useState} from "react";
 import Link from "next/link";
 import {toast} from "sonner";
-import {AlertTriangle, CheckCircle2, CreditCard, FileText, Loader2, Minus, Monitor, Plus, Repeat, ShieldCheck} from "lucide-react";
+import {AlertTriangle, CreditCard, FileText, Loader2, Repeat, ShieldCheck} from "lucide-react";
 import {apiCall, subscriptionApi} from "@/lib/api";
 import {useSubscription} from "@/hooks/useSubscription";
 import {createRazorpayOptions, createSubscriptionOptions, openRazorpay} from "@/lib/razorpay";
 import {DASHBOARD_URL} from "@/src/config/env";
 import {Button} from "@/components/ui/button";
 import {Badge} from "@/components/ui/badge";
+import {PlanPicker, type PlanAction} from "@/app/components/plan-picker";
+import {CYCLES, featureLabel, isLegacy, isShared, money as rupees, planPrice, unitWord, type Cycle, type Plan} from "@/lib/plans";
 import {confirmDialog} from "@/app/components/confirm-dialog";
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
-type Cycle = "monthly" | "quarterly" | "yearly";
 type Tone = "success" | "warning" | "danger" | "neutral" | "info";
-type Plan = {code: string; name: string; pc_limit: number; price: number; cyclePrices?: Record<string, number>; features: {plan_features?: string[]; entitlements?: string[]; extra_pc_monthly?: number; quarterly_price_inr?: number; yearly_price_inr?: number}};
-type Terms = {package_name: string; package_code: string; pc_limit: number; extra_pcs: number; billing_cycle: Cycle; entitlements: string[]; recurring_paise?: number};
+type Terms = {package_name: string; package_code: string; pc_limit: number; extra_pcs: number; billing_cycle: Cycle; entitlements: string[]; recurring_paise?: number; shared_stations?: boolean};
 type Autopay = {status: string; live: boolean; kind?: string; billing_cycle: Cycle; amount_paise: number; upfront_paise?: number; package_name?: string; pc_limit?: number; payment_method?: string | null; next_charge_at?: string | null; paid_through?: string | null; message?: string | null; short_url?: string | null; cancelled_at?: string | null};
-type Purchase = {id: string; state: string; action?: string; terms: Terms; amount_paise: number; period_start: string; period_end: string; description: string; tax_note: string; key_id?: string; order_id?: string; razorpay_subscription_id?: string; prefill?: {name?: string; email?: string; contact?: string}; autopay?: Autopay | null; invoice_number?: string; activation_error?: string; created_at?: string; paid_at?: string};
-type Current = {status?: string; pc_limit?: number; period_end?: string; paid_through?: string; active_links?: number; commercial_terms?: Terms; package?: {code?: string; name?: string}; autopay?: Autopay | null};
+type Purchase = {id: string; state: string; action?: string; terms: Terms; amount_paise: number; period_start: string; period_end: string; dropped_features?: string[]; cycle_changed?: boolean; description: string; tax_note: string; key_id?: string; order_id?: string; razorpay_subscription_id?: string; prefill?: {name?: string; email?: string; contact?: string}; autopay?: Autopay | null; invoice_number?: string; activation_error?: string; created_at?: string; paid_at?: string};
+type Current = {status?: string; pc_limit?: number; period_end?: string; paid_through?: string; active_links?: number; commercial_terms?: Terms; package?: {code?: string; name?: string}; autopay?: Autopay | null; legacy_plan?: Plan | null};
 type Tab = "plans" | "licences" | "billing";
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", {style: "currency", currency: "INR", maximumFractionDigits: paise % 100 ? 2 : 0}).format(paise / 100);
 const date = (value?: string | null) => (value ? new Date(value).toLocaleDateString("en-IN", {day: "numeric", month: "short", year: "numeric"}) : "—");
-const CYCLES: Record<Cycle, {label: string; months: number; per: string}> = {monthly: {label: "Monthly", months: 1, per: "month"}, quarterly: {label: "Quarterly", months: 3, per: "quarter"}, yearly: {label: "Yearly", months: 12, per: "year"}};
-const FEATURE_LABELS: Record<string, string> = {kiosk: "PC kiosk", pricing: "Console pricing", cafe_wallet: "Cafe wallet", passes: "Passes", food: "Food & extras", analytics: "Reports", tournaments: "Tournaments", staff: "Team access"};
 const METHOD_LABELS: Record<string, string> = {upi: "UPI AutoPay", card: "Card", emandate: "Bank eMandate", nach: "NACH"};
-const featureList = (items?: string[]) => (items || []).map((item) => FEATURE_LABELS[item] || item);
+const featureList = (items?: string[]) => (items || []).map(featureLabel);
 const PENDING_STATES = ["ordered", "mandate_pending"];
 
 /** What the cafe pays now and what is debited automatically afterwards. */
@@ -63,11 +61,12 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
   const [preview, setPreview] = useState<Purchase | null>(null);
   const [addPcs, setAddPcs] = useState(1);
   const [tab, setTab] = useState<Tab>("plans");
-  const [cycle, setCycle] = useState<Cycle>("monthly");
+  const [cycle, setCycle] = useState<Cycle>("yearly");
   const [extra, setExtra] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [stations, setStations] = useState(10);
   const base = `/api/vendors/${vendorId}/subscription`;
 
   const load = useCallback(async () => {
@@ -78,7 +77,10 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
         subscriptionApi.getSubscription(vendorId),
         apiCall<{purchases: Purchase[]}>(`/api/vendors/${vendorId}/subscription/purchases`),
       ]);
-      setPlans((catalog.packages || []).map((plan: Plan) => ({
+      const kept: Plan | null | undefined = subscription.legacy_plan;
+      const onSale: Plan[] = catalog.packages || [];
+      const all = kept && !onSale.some((plan) => plan.code === kept.code) ? [...onSale, kept] : onSale;
+      setPlans(all.map((plan: Plan) => ({
         ...plan,
         cyclePrices: {
           monthly: plan.price,
@@ -86,7 +88,7 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
           yearly: plan.price === 0 ? 0 : catalog.dev_mode ? plan.price : Number(plan.features.yearly_price_inr ?? plan.price * 12),
         },
       })));
-      setCurrent(subscription.status === "none" ? (subscription.autopay ? {autopay: subscription.autopay} : null) : subscription);
+      setCurrent(subscription.status === "none" ? (subscription.autopay || kept ? {autopay: subscription.autopay, legacy_plan: kept} : null) : subscription);
       setPurchases(history.purchases || []);
       const terms = subscription.commercial_terms;
       if (terms) {
@@ -285,6 +287,30 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
   const usage = limit ? Math.min(100, Math.round((linked / limit) * 100)) : 0;
   const extraPcPrice = Number(currentPlan?.features.extra_pc_monthly || 0);
   const locked = busy || Boolean(pending);
+  const legacyCycle: Cycle = terms?.billing_cycle || (cycle as Cycle);
+  const legacyExtra = terms?.extra_pcs || 0;
+  const onSale = plans.filter((plan) => !isLegacy(plan));
+  const legacyPlan = plans.find(isLegacy);
+  const sharedNow = terms ? Boolean(terms.shared_stations) : onSale.some(isShared);
+  const unit = unitWord(sharedNow);
+
+  /** What the button on a plan card does for this cafe right now. */
+  function actionFor(plan: Plan, qty: number): PlanAction {
+    if (!terms) return {label: `Get ${plan.name}`};
+    const sameCycle = cycle === terms.billing_cycle;
+    if (plan.code === currentCode) {
+      const sameSize = qty === (terms.extra_pcs || 0);
+      if (sameSize && sameCycle) return autopayOn ? {label: "Current plan", disabled: true} : {label: "Renew this plan"};
+      if (sameSize && CYCLES[cycle].months > termsCycle.months) return {label: `Switch to ${CYCLES[cycle].label.toLowerCase()}`, note: `Starts ${date(paidThrough)}, after the time you already paid for`};
+      if (sameSize) return {label: "Current plan", disabled: true, note: `You can move to shorter billing after ${date(paidThrough)}`};
+      if (qty < (terms.extra_pcs || 0)) return {label: "Current plan", disabled: true, note: `You can remove ${unit} after ${date(paidThrough)}`};
+      return sameCycle ? {label: `Add ${qty - (terms.extra_pcs || 0)} ${unit}`} : {label: `Add ${unit}`, disabled: true, note: `Choose ${termsCycle.label} above to add ${unit} now`};
+    }
+    // Moving plans mid-period only works upwards and on the same billing period.
+    if (!sameCycle) return {label: `Upgrade to ${plan.name}`, disabled: true, note: `Choose ${termsCycle.label} above to upgrade now`};
+    if (Math.round(planPrice(plan, cycle, qty).total * 100) <= recurring || plan.pc_limit + qty < (terms.pc_limit || 0)) return {label: `Get ${plan.name}`, disabled: true, note: `You can move to this plan after ${date(paidThrough)}`};
+    return {label: `Upgrade to ${plan.name}`, note: "Pay only the difference until your renewal date"};
+  }
 
   let status: {label: string; tone: Tone} = {label: "No plan", tone: "neutral"};
   if (hasPlan) status = autopay?.status === "pending" ? {label: "Payment retrying", tone: "warning"} : autopayOn ? {label: "Autopay on", tone: "success"} : {label: "Autopay off", tone: "info"};
@@ -334,22 +360,22 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
 
         {hasPlan && (
           <dl className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-lg border border-border/70 p-3">
-              <dt className="text-xs text-muted-foreground">PC licences</dt>
+            <div className="rounded-lg border border-border p-3">
+              <dt className="text-xs text-muted-foreground">{sharedNow ? "PCs and consoles" : "PC licences"}</dt>
               <dd className="mt-1 font-medium">{linked} of {limit} in use</dd>
               <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"><div className={`h-full rounded-full ${usage >= 100 ? "bg-amber-400" : "bg-primary"}`} style={{width: `${usage}%`}} /></div>
             </div>
-            <div className="rounded-lg border border-border/70 p-3">
+            <div className="rounded-lg border border-border p-3">
               <dt className="text-xs text-muted-foreground">Billing</dt>
               <dd className="mt-1 font-medium">{recurring ? `${money(recurring)} / ${termsCycle.per}` : "Free"}</dd>
               <p className="mt-1 text-xs text-muted-foreground">{termsCycle.label}</p>
             </div>
-            <div className="rounded-lg border border-border/70 p-3">
+            <div className="rounded-lg border border-border p-3">
               <dt className="text-xs text-muted-foreground">Paid until</dt>
               <dd className="mt-1 font-medium">{date(paidThrough)}</dd>
               {autopayOn && <p className="mt-1 text-xs text-muted-foreground">Next debit {date(autopay?.next_charge_at || paidThrough)}</p>}
             </div>
-            <div className="rounded-lg border border-border/70 p-3">
+            <div className="rounded-lg border border-border p-3">
               <dt className="text-xs text-muted-foreground">Payment method</dt>
               <dd className="mt-1 flex items-center gap-1.5 font-medium"><CreditCard className="h-4 w-4 text-muted-foreground" />{autopayOn ? METHOD_LABELS[autopay?.payment_method || ""] || "Autopay mandate" : "Pay manually"}</dd>
             </div>
@@ -399,89 +425,46 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
         onInvoice={() => void invoice(preview)} onClose={() => setPreview(null)} />}
 
       <nav aria-label="Subscription sections" className="flex gap-1 rounded-lg border border-border bg-card/40 p-1">
-        {([["plans", "Plans"], ["licences", "PC licences"], ["billing", "Billing history"]] as const).map(([key, label]) => (
+        {([["plans", "Plans"], ["licences", sharedNow ? "Stations" : "PC licences"], ["billing", "Billing history"]] as const).map(([key, label]) => (
           <button key={key} type="button" aria-pressed={tab === key} onClick={() => { setTab(key); setPreview(null); }}
             className={`flex-1 rounded-md px-3 py-2 text-sm font-medium transition-colors ${tab === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>{label}</button>
         ))}
       </nav>
 
-      {tab === "plans" && (
-        <section aria-label="Plans" className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div role="radiogroup" aria-label="Billing period" className="inline-flex rounded-lg border border-border p-1">
-              {(Object.keys(CYCLES) as Cycle[]).map((value) => (
-                <button key={value} type="button" role="radio" aria-checked={cycle === value} disabled={busy}
-                  onClick={() => { setCycle(value); setPreview(null); }}
-                  className={`rounded-md px-3 py-1.5 text-sm ${cycle === value ? "bg-muted font-medium text-foreground" : "text-muted-foreground"}`}>{CYCLES[value].label}</button>
-              ))}
-            </div>
-            {hasPlan && <p className="text-xs text-muted-foreground">Upgrades keep your billing period and renewal date. To change billing period or downgrade, contact Hash.</p>}
+      {tab === "plans" && legacyPlan && (
+        <section aria-label="Your earlier plan" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/60 p-4">
+          <div className="min-w-0">
+            <p className="font-medium">{legacyPlan.name} is no longer sold, but you can keep it</p>
+            <p className="text-muted-foreground">Same price and features: {rupees(planPrice(legacyPlan, legacyCycle, legacyExtra).total)} every {CYCLES[legacyCycle].per}. {hasPlan ? "Compare it with the new plans below." : "This offer ends 30 days after your plan ended."}</p>
           </div>
-          {plans.length === 0 ? <p className="text-muted-foreground">No plans are available right now. Contact Hash.</p> : (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {plans.map((plan) => {
-                const months = CYCLES[cycle].months;
-                const price = Number(plan.cyclePrices?.[cycle] ?? plan.price * months);
-                const fullPrice = plan.price * months;
-                const saving = months > 1 && fullPrice > price ? Math.round(((fullPrice - price) / fullPrice) * 100) : 0;
-                const isCurrent = plan.code === currentCode;
-                const extraPrice = Number(plan.features.extra_pc_monthly || 0);
-                const qty = extra[plan.code] || 0;
-                const bullets = plan.features.plan_features?.length ? plan.features.plan_features : featureList(plan.features.entitlements);
-                return (
-                  <article key={plan.code} className={`flex flex-col rounded-xl border p-5 ${isCurrent ? "border-primary/60 bg-primary/5" : "border-border bg-card/40"}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="!text-base font-semibold">{plan.name}</h3>
-                      {isCurrent ? <Badge variant="info">Current</Badge> : saving ? <Badge variant="success">Save {saving}%</Badge> : null}
-                    </div>
-                    <p className="mt-3 text-3xl font-semibold">{price ? money(Math.round(price * 100)) : "Free"}{price ? <span className="text-sm font-normal text-muted-foreground"> / {CYCLES[cycle].per}</span> : null}</p>
-                    {price > 0 && months > 1 && <p className="text-xs text-muted-foreground">{money(Math.round((price / months) * 100))} / month equivalent</p>}
-                    <p className="mt-3 flex items-center gap-2"><Monitor className="h-4 w-4 text-muted-foreground" />{plan.pc_limit} PCs / kiosks included</p>
-                    <ul className="mt-3 flex-1 space-y-1.5">
-                      {bullets.map((feature, i) => (
-                        <li key={i} className="flex items-start gap-2 text-muted-foreground"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />{feature}</li>
-                      ))}
-                    </ul>
-                    {extraPrice > 0 && (
-                      <div className="mt-4 flex items-center justify-between gap-2 rounded-lg border border-border/70 p-2">
-                        <span className="text-xs text-muted-foreground">Extra PCs · {money(Math.round(extraPrice * months * 100))} each / {CYCLES[cycle].per}</span>
-                        <div className="flex items-center gap-1">
-                          <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Fewer extra PCs for ${plan.name}`} disabled={qty <= 0}
-                            onClick={() => { setExtra((prev) => ({...prev, [plan.code]: Math.max(0, qty - 1)})); setPreview(null); }}><Minus className="h-3.5 w-3.5" /></Button>
-                          <span className="w-6 text-center font-medium" aria-label={`Extra PCs for ${plan.name}`}>{qty}</span>
-                          <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`More extra PCs for ${plan.name}`}
-                            onClick={() => { setExtra((prev) => ({...prev, [plan.code]: Math.min(10000, qty + 1)})); setPreview(null); }}><Plus className="h-3.5 w-3.5" /></Button>
-                        </div>
-                      </div>
-                    )}
-                    <Button className="mt-4 w-full" variant={isCurrent ? "outline" : "default"} disabled={locked || (isCurrent && autopayOn && qty === (terms?.extra_pcs || 0))} onClick={() => review(plan)}>
-                      {isCurrent ? (qty !== (terms?.extra_pcs || 0) ? "Update PCs" : autopayOn ? "Current plan" : "Renew this plan") : hasPlan ? "Upgrade" : "Choose plan"}
-                    </Button>
-                  </article>
-                );
-              })}
-            </div>
-          )}
+          {autopayOn ? <Badge variant="success">Renews automatically</Badge> : <Button variant="outline" disabled={locked} onClick={() => review(legacyPlan, {cycle: legacyCycle, extraPcs: legacyExtra})}>Renew {legacyPlan.name}</Button>}
         </section>
       )}
 
+      {tab === "plans" && (onSale.length === 0 ? <p className="text-muted-foreground">No plans are available right now. Contact Hash.</p> : (
+        <PlanPicker plans={onSale} cycle={cycle} onCycle={(value) => { setCycle(value); setPreview(null); }}
+          extra={extra} onExtra={(code, value) => { setExtra((prev) => ({...prev, [code]: value})); setPreview(null); }}
+          stations={stations} onStations={setStations} currentCode={hasPlan ? currentCode : undefined} busy={locked} actionFor={actionFor}
+          onChoose={(plan, qty) => { setExtra((prev) => ({...prev, [plan.code]: qty})); void review(plan, {extraPcs: qty}); }} />
+      ))}
+
       {tab === "licences" && (
-        <section aria-label="PC licences" className="space-y-4 rounded-xl border border-border bg-card/40 p-5">
+        <section aria-label={sharedNow ? "Stations" : "PC licences"} className="space-y-4 rounded-xl border border-border bg-card/40 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div><h2 className="!text-base font-semibold">PC licences</h2><p className="text-muted-foreground">Link PCs within your limit from <Link href="/gaming" className="underline">Gaming consoles</Link>.</p></div>
+            <div><h2 className="!text-base font-semibold">{sharedNow ? "Stations" : "PC licences"}</h2><p className="text-muted-foreground">{sharedNow ? <>Each linked PC and paired console TV uses one station. Link them from <Link href="/pc-kiosk" className="underline">PC Kiosk</Link> and <Link href="/ps-tv" className="underline">PS TV</Link>.</> : <>Link PCs within your limit from <Link href="/gaming" className="underline">Gaming consoles</Link>.</>}</p></div>
             <Badge variant={usage >= 100 ? "warning" : "neutral"}>{Math.max(0, limit - linked)} available</Badge>
           </div>
           {hasPlan && currentPlan && extraPcPrice > 0 ? (
             <div className="flex flex-wrap items-end gap-3">
-              <label className="text-xs text-muted-foreground">PCs to add
+              <label className="text-xs text-muted-foreground">{sharedNow ? "Stations" : "PCs"} to add
                 <input className="mt-1 block w-28 rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground" type="number" min="1" max="10000" step="1" value={addPcs}
                   onChange={(e) => { setAddPcs(Number(e.target.value)); setPreview(null); }} />
               </label>
               <Button disabled={locked || !Number.isInteger(addPcs) || addPcs < 1} onClick={() => review(currentPlan, {addPcs: true})}>Review</Button>
-              <p className="w-full text-xs text-muted-foreground">{money(extraPcPrice * 100)} per PC per month. You pay the prorated amount until {date(paidThrough)}; {autopayOn ? "autopay then debits the new total." : "your renewal date stays the same."}</p>
+              <p className="w-full text-xs text-muted-foreground">{money(extraPcPrice * 100)} per {unitWord(sharedNow, 1)} per month. You pay the prorated amount until {date(paidThrough)}; {autopayOn ? "autopay then debits the new total." : "your renewal date stays the same."}</p>
             </div>
           ) : (
-            <p className="text-muted-foreground">{hasPlan ? "Your plan does not offer extra PCs. Upgrade to a larger plan or contact Hash." : "Choose a plan to get PC licences."}</p>
+            <p className="text-muted-foreground">{hasPlan ? `Your plan does not offer extra ${unit}. Upgrade to a larger plan or contact Hash.` : "Choose a plan to link your PCs and consoles."}</p>
           )}
         </section>
       )}
@@ -500,7 +483,7 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
                     return (
                       <tr key={row.id}>
                         <td className="whitespace-nowrap px-4 py-3">{date(row.paid_at || row.created_at || row.period_start)}</td>
-                        <td className="px-4 py-3"><div className="font-medium">{row.terms.package_name}</div><div className="text-xs text-muted-foreground">{actionLabel(row)} · {row.terms.pc_limit} PCs</div></td>
+                        <td className="px-4 py-3"><div className="font-medium">{row.terms.package_name}</div><div className="text-xs text-muted-foreground">{actionLabel(row)} · {row.terms.pc_limit} {unitWord(Boolean(row.terms.shared_stations), row.terms.pc_limit)}</div></td>
                         <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{date(row.period_start)} – {date(row.period_end)}</td>
                         <td className="px-4 py-3 text-right font-medium">{money(row.amount_paise)}</td>
                         <td className="px-4 py-3"><Badge variant={state.tone}>{state.label}</Badge></td>
@@ -535,19 +518,22 @@ function ReviewPanel({preview, busy, locked, autopayOn, onAutopay, onPayOnce, on
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="text-xs uppercase tracking-wide text-muted-foreground">Review & confirm</p>
-          <h2 className="!text-lg font-semibold">{preview.terms.package_name} · {preview.terms.pc_limit} PCs</h2>
-          <p className="text-muted-foreground">{CYCLES[preview.terms.billing_cycle]?.label} billing · {action === "upgrade" ? "Prorated upgrade; your renewal date stays the same" : action === "renew" ? "Continues after your current period" : "Starts today"}</p>
+          <h2 className="!text-lg font-semibold">{preview.terms.package_name} · {preview.terms.pc_limit} {unitWord(Boolean(preview.terms.shared_stations), preview.terms.pc_limit)}</h2>
+          <p className="text-muted-foreground">{CYCLES[preview.terms.billing_cycle]?.label} billing · {action === "upgrade" ? "Prorated upgrade; your renewal date stays the same" : action === "renew" ? `Starts ${date(preview.period_start)}, after the time you already paid for` : "Starts today"}</p>
         </div>
         <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
       </div>
+      {Boolean(preview.dropped_features?.length) && (
+        <div role="note" className="mt-4 flex gap-2 rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-amber-100"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><p>{preview.terms.package_name} does not include features you have now: <strong>{featureList(preview.dropped_features).join(", ")}</strong>. They stop working as soon as this plan starts.</p></div>
+      )}
       <dl className="mt-4 grid gap-3 sm:grid-cols-2">
-        <div className="rounded-lg border border-border/70 bg-background/40 p-3">
+        <div className="rounded-lg border border-border bg-background/40 p-3">
           <dt className="text-xs text-muted-foreground">Due today{summary.autopayAvailable ? " with autopay" : ""}</dt>
           <dd className="mt-1 text-2xl font-semibold">{money(free ? 0 : summary.autopayAvailable ? summary.dueToday : preview.amount_paise)}</dd>
           <p className="mt-1 text-xs text-muted-foreground">{action === "renew" ? "Your bank may show a small verification charge that is refunded." : `Covers ${action === "upgrade" ? "today" : date(preview.period_start)} – ${date(preview.period_end)}`}</p>
         </div>
         {summary.autopayAvailable && (
-          <div className="rounded-lg border border-border/70 bg-background/40 p-3">
+          <div className="rounded-lg border border-border bg-background/40 p-3">
             <dt className="text-xs text-muted-foreground">Then, debited automatically</dt>
             <dd className="mt-1 text-2xl font-semibold">{money(summary.recurring)}<span className="text-sm font-normal text-muted-foreground"> / {summary.per}</span></dd>
             <p className="mt-1 text-xs text-muted-foreground">First automatic debit on {date(summary.firstDebit)}</p>
@@ -565,7 +551,7 @@ function ReviewPanel({preview, busy, locked, autopayOn, onAutopay, onPayOnce, on
             {summary.autopayAvailable && (
               <Button disabled={locked} onClick={onAutopay}>
                 {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Repeat className="mr-2 h-4 w-4" />}
-                {action === "renew" ? "Turn on autopay" : `Set up autopay & pay ${money(summary.dueToday)}`}
+                {action === "renew" ? (preview.cycle_changed ? "Switch with autopay" : "Turn on autopay") : `Set up autopay & pay ${money(summary.dueToday)}`}
               </Button>
             )}
             {canPayOnce && <Button variant="outline" disabled={locked} onClick={onPayOnce}>Pay {money(preview.amount_paise)} once</Button>}
