@@ -1,12 +1,13 @@
 'use client';
 /**
- * Staff decide when a PC session ends.
+ * Staff decide when a PC or PS TV session ends.
  *
  * The server (hfg-dashboard session_end_decision.py) alerts 5 min before a PC
  * booking's paid time runs out and, with no decision, holds the PC open. This
  * shows one card per PC until staff choose Extend (pay at desk), End now, or
  * push the next booked gamer back (a strike against the cafe; Hash sets the
- * limit). Only runs while the owner has turned the hold on in Settings.
+ * limit). PCs need the hold turned on in Settings. TVs are never held open: with
+ * no decision they lock at the paid end (PS TV > TV settings turns the card off).
  */
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {useAccess} from '@/app/context/AccessContext';
@@ -18,7 +19,7 @@ import {Button} from '@/components/ui/button';
 type EndDecision={status:'none'|'awaiting_staff'|'hold'|'extended'|'ending';alerted_at:string|null;hold_until:string|null;
   ends_at:string|null;extended_minutes:number|null;next_booking_at:string|null;message:string|null;can_hold:boolean|null};
 type Session={runtime_id:string;revision:number;console_id:number;ended_at:string|null;reserved_until:string|null;
-  gamer_name:string;console_name:string;end_decision?:EndDecision};
+  gamer_name:string;console_name:string;device_type?:string;end_decision?:EndDecision};
 type Strikes={count:number;limit:number;remaining:number;window_days:number;max_delay_minutes:number;
   max_delays_per_booking:number;blocked:boolean;delays_enabled:boolean};
 
@@ -28,6 +29,7 @@ const DELAYS=[5,10,15];
 /** "Ask next gamer to come later" is offered when the next booking starts within this window of the end. */
 const NEXT_SOON_MS=30*60*1000;
 
+const screen=(s:Session)=>s.device_type==='CONSOLE_TV'?'TV':'PC';
 export const clock=(iso:string|null|undefined)=>iso?new Date(iso).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kolkata'}):'';
 const windowLabel=(days:number)=>days===30?'this month':`in the last ${days} days`;
 
@@ -78,7 +80,7 @@ export default function SessionEndDecisions(){
       const ok=await confirmDialog(`Push the next gamer on ${row.console_name} back ${minutes} min? They keep their full time and get an email. This adds a strike (${strikes.count+1} of ${strikes.limit} ${windowLabel(strikes.window_days)}).`);
       if(!ok)return;
     }
-    if(kind==='staff-end'&&!(await confirmDialog(`End ${row.gamer_name}'s session on ${row.console_name}? The PC locks in one minute.`)))return;
+    if(kind==='staff-end'&&!(await confirmDialog(`End ${row.gamer_name}'s session on ${row.console_name}? The ${screen(row)} locks in one minute.`)))return;
     lock.current=true;setBusy(row.runtime_id);setErrors(e=>({...e,[row.runtime_id]:''}));
     try{
       await cafeCall(`/${selectedCafeId}/extensions/${row.runtime_id}/${kind}`,{
@@ -102,7 +104,7 @@ export default function SessionEndDecisions(){
           <button type="button" className="text-xs text-muted-foreground hover:text-foreground" aria-label="Hide this alert" onClick={()=>setHidden(h=>({...h,[hideKey]:true}))}>✕</button>
         </div>
         {d.message&&<p className="mt-1 text-xs text-muted-foreground">{d.message}</p>}
-        {d.next_booking_at&&<p className="mt-1 text-xs text-amber-300">Next booking on this PC at {clock(d.next_booking_at)}</p>}
+        {d.next_booking_at&&<p className="mt-1 text-xs text-amber-300">Next booking on this {screen(s)} at {clock(d.next_booking_at)}</p>}
         {manage?<>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <span className="text-xs text-muted-foreground">Extend (pay at desk)</span>

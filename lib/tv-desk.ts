@@ -15,6 +15,7 @@ export type TvOrder = {
 }
 export type TvAlert = {
   id: string; type: "OFFLINE_DURING_SESSION" | "INPUT_SWITCH_FAILED" | "PERMISSION_MISSING" | "NOT_LOCKED_AFTER_SESSION"
+    | "CONTROLLER_DISCONNECTED" | "CONSOLE_NO_PICTURE" | "CONSOLE_ON_UNPAID"
   title: string; detail: string | null; status: "OPEN" | "RESOLVED"; station: TvStationRef; createdAt: string
 }
 
@@ -57,6 +58,10 @@ export function deskNotice(event: string, payload: unknown): { title: string; de
     return { title: `${data.request.station.stationName}: ${HELP_LABELS[data.request.type] || "Needs help"}`, detail: data.request.note || "Asked from the TV", urgent: true }
   if (event === "order.created" && data.order)
     return { title: `${data.order.station.stationName}: food order ₹${data.order.total}`, detail: data.order.items.map(i => `${i.qty} × ${i.name}`).join(", "), urgent: true }
+  const pad = payload as { station?: TvStationRef; name?: string; connected?: boolean } | null
+  // Unplugging also opens an alert when it matters, so only plugging in is announced from here.
+  if (event === "tv.controller.changed" && pad?.station && pad.connected)
+    return { title: `${pad.station.stationName}: ${pad.name || "Controller"} connected`, detail: "", urgent: false }
   if (event === "tv.alert.created" && data.alert)
     return { title: `${data.alert.station.stationName}: ${data.alert.title}`, detail: data.alert.detail || "", urgent: false }
   return null

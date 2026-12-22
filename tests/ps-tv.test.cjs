@@ -71,3 +71,18 @@ test('TV app update state follows the published release',()=>{
  assert.equal(m.appUpdateState(at('1.0.0'),null),null)
  assert.equal(m.olderVersion('1.9.0','1.10.0'),true)
 })
+test('unfinished actions say what they wait for',()=>{
+ const a=(o={})=>({commandId:'c',commandType:'UPDATE_APP',issuedAt:'',expiresAt:'',waiting:false,waitsForIdle:false,received:false,progress:null,detail:null,...o})
+ assert.equal(m.actionText(a({waiting:true,waitsForIdle:true})),'Update TV app: waits until the TV is back and nobody is playing')
+ assert.equal(m.actionText(a({commandType:'SET_VOLUME',waiting:true})),'Set volume: waits until the TV is back')
+ assert.equal(m.actionText(a({received:true,progress:45,detail:'Downloading'})),'Update TV app: 45%, Downloading')
+ assert.equal(m.actionText(a()),'Update TV app: sent to the TV')
+ assert.equal(m.commandBlock(tv(),'SEND_REPORT',fleet()),'Server update needed')
+ assert.equal(m.needsAttention(tv()),false);assert.equal(m.needsAttention(tv({issues:[{code:'OFFLINE',message:'TV is offline'}]})),true)
+})
+test('one-TV settings send only the difference and clear what is unticked',()=>{
+ const before=m.flattenOverrides({volume:{lock_screen_level:40},lock_screen:{message:'VIP'}})
+ assert.deepEqual(clone(before),{'volume.lock_screen_level':40,'lock_screen.message':'VIP'})
+ assert.deepEqual(clone(m.ownSettingsChange(before,{'volume.lock_screen_level':50})),{set:{volume:{lock_screen_level:50}},clear:['lock_screen.message'],dirty:true})
+ assert.equal(m.ownSettingsChange(before,{...before}).dirty,false)
+})

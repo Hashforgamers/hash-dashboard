@@ -37,3 +37,8 @@ test('phone errors are plain words, with or without a server answer',async()=>{
  await ok.phoneCall('orders',{token:'t'})
  assert.equal(sent[0],'https://api.invalid/api/public/orders');assert.equal(sent[1].method,'POST');assert.equal(sent[1].headers.Authorization,undefined)
 })
+test('plugging a controller in is announced; unplugging comes as an alert',()=>{
+ const p={station:{stationName:'PS5 Bay'},name:'DualSense',connected:true}
+ assert.equal(desk.deskNotice('tv.controller.changed',p).title,'PS5 Bay: DualSense connected')
+ assert.equal(desk.deskNotice('tv.controller.changed',{...p,connected:false}),null)
+})

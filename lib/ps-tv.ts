@@ -9,7 +9,7 @@ export type Tone = "ok" | "warn" | "bad" | "busy" | "off"
 export type TvCommandType =
   | "LOCK" | "UNLOCK" | "HDMI_TEST"
   | "SHOW_MESSAGE" | "SET_VOLUME" | "CONSOLE_STANDBY" | "CONSOLE_WAKE" | "SCREEN_OFF" | "SCREEN_ON"
-  | "RESTART_APP" | "REBOOT_TV" | "UPDATE_APP"
+  | "RESTART_APP" | "REBOOT_TV" | "UPDATE_APP" | "SEND_REPORT"
 
 export type TvSession = {
   sessionId: string; status: "ACTIVE" | "EXPIRING" | "EXPIRED" | "ENDED"; startedAt: string | null; expiresAt: string | null
@@ -19,7 +19,14 @@ export type TvHeartbeat = {
   appVersion?: string; currentInput?: string; lockScreenVisible?: boolean; consolePower?: "ON" | "STANDBY" | "OFF" | "UNKNOWN"
   consoleName?: string; hdmiSignal?: boolean; screenOn?: boolean; volume?: number; muted?: boolean; settingsVersion?: number
   receivedAt?: string
+  controllers?: { id: string; name: string; connection: "USB" | "BLUETOOTH"; batteryPercent: number | null }[]
 }
+/** An action the TV has not finished: waiting for the TV to come back, or running on it. */
+export type TvAction = {
+  commandId: string; commandType: TvCommandType; issuedAt: string; expiresAt: string
+  waiting: boolean; waitsForIdle: boolean; received: boolean; progress: number | null; detail: string | null
+}
+export type TvReport = { id: string; createdAt: string; requested: boolean; report: Record<string, unknown>; log: string | null }
 export type TvDevice = {
   deviceId: number; tvPlatform: string | null; tvManufacturer: string | null; tvModel: string | null; appVersion: string | null
   online: boolean; lastHeartbeatAt: string | null; heartbeat: TvHeartbeat | null
@@ -35,6 +42,9 @@ export type TvStation = {
   stationId: number; stationNumber: number; stationName: string; consoleType: string; hdmiInput: string | null
   linked: boolean; deviceKind: "PC_KIOSK" | "CONSOLE_TV" | null
   device: TvDevice | null; session: TvSession | null; display: TvDisplay | null
+  /** Missing on a server older than the PS TV fleet update. */
+  actions?: TvAction[]; issues?: { code: string; message: string }[]
+  offlineReason?: { code: string; label: string } | null; ownSettings?: string[]
 }
 export type TvApp = {
   latestVersion: string | null; minVersion: string | null; downloadUrl: string | null; sha256: string | null; packageName: string
@@ -63,7 +73,7 @@ export function appUpdateState(s: TvStation, app: TvApp | null | undefined): nul
 }
 export type TvFleet = {
   serverTime: string; stations: TvStation[]; offlineAfterSeconds: number; role?: Role
-  features?: { psTvV2: boolean }; commandTypes?: TvCommandType[]; commandCapability?: Record<string, string>
+  features?: { psTvV2: boolean; fleet?: boolean }; queueable?: TvCommandType[]; commandTypes?: TvCommandType[]; commandCapability?: Record<string, string>
   commandRoles?: Record<string, Role>; app?: TvApp
 }
 export type TvEvent = {
@@ -77,6 +87,7 @@ export const COMMAND_LABELS: Record<TvCommandType, string> = {
   LOCK: "Lock", UNLOCK: "Unlock", HDMI_TEST: "Test HDMI switch", SHOW_MESSAGE: "Show a message", SET_VOLUME: "Set volume",
   CONSOLE_STANDBY: "Console to standby", CONSOLE_WAKE: "Wake console", SCREEN_OFF: "Turn screen off", SCREEN_ON: "Turn screen on",
   RESTART_APP: "Restart TV app", REBOOT_TV: "Restart TV", UPDATE_APP: "Update TV app",
+  SEND_REPORT: "Get a TV report",
 }
 
 /** What staff see for each capability the TV can claim. */
@@ -84,6 +95,7 @@ export const CAPABILITY_LABELS: Record<string, string> = {
   switchToApp: "Open Hash app", switchToHdmi: "Switch to console", lockEnforcement: "Enforce lock",
   showMessage: "Messages", volumeControl: "Volume", consolePower: "Console power (HDMI-CEC)",
   screenPower: "Screen on/off", appRestart: "Restart app", tvReboot: "Restart TV", appUpdate: "App update",
+  sendReport: "Send a report",
 }
 
 export const CONSOLE_STATIONS = (stations: TvStation[]) => stations.filter(s => s.consoleType !== "PC")
@@ -116,7 +128,7 @@ export function consolePowerLabel(beat: TvHeartbeat | null | undefined): string 
 /** Can this person send this command to this TV right now? Returns a reason when not. */
 export function commandBlock(s: TvStation, type: TvCommandType, fleet: Pick<TvFleet, "role" | "commandCapability" | "commandRoles" | "features">): string | null {
   if (!s.device) return "No TV paired"
-  const v2 = !!fleet.features?.psTvV2
+  const v2 = type === "SEND_REPORT" ? !!fleet.features?.fleet : !!fleet.features?.psTvV2
   const display = type === "LOCK" || type === "UNLOCK" || type === "HDMI_TEST"
   if (!display && !v2) return "Server update needed"
   const minimum = fleet.commandRoles?.[type]
@@ -127,6 +139,17 @@ export function commandBlock(s: TvStation, type: TvCommandType, fleet: Pick<TvFl
     if (capability && s.device.controlCapabilities?.[capability] !== true) return "This TV can't do this"
   }
   return null
+}
+
+/** A TV staff should walk over to, or that needs a manager. */
+export const needsAttention = (s: TvStation) => !!s.device && !!s.issues?.length
+
+/** What an unfinished action is doing, in one line. */
+export function actionText(a: TvAction): string {
+  const label = COMMAND_LABELS[a.commandType] || a.commandType
+  if (a.waiting) return `${label}: waits until the TV is back${a.waitsForIdle ? " and nobody is playing" : ""}`
+  if (a.progress != null) return `${label}: ${a.progress}%${a.detail ? `, ${a.detail}` : ""}`
+  return `${label}: ${a.received ? "TV is working on it" : "sent to the TV"}`
 }
 
 export function canMaintain(s: TvStation, fleet: Pick<TvFleet, "role" | "features">): string | null {
@@ -160,7 +183,9 @@ const EVENT_LABELS: Record<string, string> = {
   "device.capability.staff_verified": "Staff checked the TV", "device.control.received": "TV received a command",
   "device.control.stale_result": "Late answer ignored", "device.control.expired_result": "Answer came too late",
   "device.maintenance.started": "Maintenance unlock started", "device.maintenance.ended": "Maintenance unlock ended",
-  "device.alert.created": "TV needs attention",
+  "device.alert.created": "TV needs attention", "device.control.running": "TV started working on it",
+  "device.goodbye": "TV said it is going offline", "device.report.received": "TV sent a report",
+  "station.settings_updated": "Settings changed for this TV",
   "station.input_configured": "HDMI source changed", "settings.updated": "TV settings changed",
   "session.started": "Session started", "session.extended": "Session extended", "session.expiring": "Session ending soon",
   "session.expired": "Session time up", "session.ended": "Session ended",
@@ -179,6 +204,9 @@ export function describeEvent(e: TvEvent): string {
     const status = String(p.status || "").toLowerCase()
     return `${COMMAND_LABELS[type] || type}: TV says ${status === "succeeded" ? "done" : status}${p.detail ? ` (${p.detail})` : ""}`
   }
+  if (e.type === "device.command.cancelled" && type) return `${COMMAND_LABELS[type] || type} cancelled`
+  if (e.type === "device.controller.connected" || e.type === "device.controller.disconnected")
+    return `${String(p.name || "Controller")} ${e.type.endsWith("disconnected") ? "disconnected" : "connected"}`
   if (e.type.endsWith(".requested") && e.direction === "out") {
     const reason = p.reason ? ` (${String(p.reason).replaceAll("_", " ")})` : ""
     const label = e.type.replace("device.", "").replace(".requested", "").replaceAll("_", " ")
@@ -200,13 +228,37 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
 export type TvSettings = {
   lock_screen: { style: "cafe_brand" | "slideshow" | "clock"; message: string; show_booking_qr: boolean; show_rates: boolean; image_urls: string[] }
   warnings: { minutes_before_end: number[]; overlay: boolean; sound: boolean }
-  session_end: { console_action: "none" | "standby"; show_extend_qr: boolean; review_url?: string }
+  session_end: { console_action: "none" | "standby"; show_extend_qr: boolean; review_url?: string; staff_card?: boolean }
   idle: { screen_off_minutes: number; console_standby_minutes: number }
   volume: { lock_screen_level: number; max_level: number }
   maintenance: { default_minutes: number; max_minutes: number }
   staff_menu: { enabled: boolean }
   /** Missing on a server older than the Arena TV update. */
   display?: { language: "en" | "hi" }
+  /** Missing on a server older than the PS TV fleet update. */
+  alerts?: { controller: boolean; console_no_picture: boolean; console_on_minutes: number }
+}
+
+/** Flat "section.key" values, the shape the one-TV dialog edits. */
+export type OwnSettings = Record<string, unknown>
+export type StationSettings = { cafe: TvSettings; stations: Record<string, { overrides: Record<string, Record<string, unknown>> }> }
+
+export function flattenOverrides(overrides: Record<string, Record<string, unknown>> | undefined): OwnSettings {
+  const flat: OwnSettings = {}
+  for (const [section, fields] of Object.entries(overrides || {})) for (const [key, value] of Object.entries(fields)) flat[`${section}.${key}`] = value
+  return flat
+}
+
+/** Body for PUT station-settings: what to set, and what goes back to the cafe setting. */
+export function ownSettingsChange(before: OwnSettings, after: OwnSettings) {
+  const set: Record<string, Record<string, unknown>> = {}
+  for (const [name, value] of Object.entries(after)) {
+    if (JSON.stringify(value) === JSON.stringify(before[name])) continue
+    const [section, key] = name.split(".")
+    ;(set[section] ||= {})[key] = value
+  }
+  const clear = Object.keys(before).filter(name => !(name in after))
+  return { set, clear, dirty: Object.keys(set).length > 0 || clear.length > 0 }
 }
 
 /** Only the sections and keys that changed, for a partial PUT. */
@@ -249,6 +301,9 @@ const ERRORS: Record<string, string> = {
   order_already_billed: "This food is already on the bill. Use Return items on the bill to take it off.",
   billing_in_progress: "This order is being added to the bill. Wait a moment.",
   price_changed: "The menu price changed after this order. Collect it at the desk, or cancel it.",
+  ps_tv_fleet_migration_required: "This needs a server update first.",
+  command_already_finished: "Too late to cancel: the TV already finished this.",
+  command_not_found: "That action is gone. Reload the page.",
   rate_limited: "Too many attempts. Wait a minute and try again.",
 }
 
