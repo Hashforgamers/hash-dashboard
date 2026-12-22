@@ -89,6 +89,13 @@ export function TvSettingsPanel({ vendorId, role }: { vendorId: number; role?: R
               <option value="cafe_brand">Cafe logo and name</option><option value="slideshow">Slideshow</option><option value="clock">Clock</option>
             </select>
           </Row>
+          {draft.display && (
+            <Row label="Language" hint="The TV app's own words. Your message stays as you type it.">
+              <select className="h-9 rounded-md border bg-transparent px-2 text-sm" value={draft.display.language} onChange={e => setDraft(d => d && ({ ...d, display: { language: e.target.value as "en" | "hi" } }))}>
+                <option value="en">English</option><option value="hi">हिन्दी</option>
+              </select>
+            </Row>
+          )}
           <Row label="Message" hint="One line under the logo, up to 140 characters">
             <Input className="w-64" maxLength={140} value={draft.lock_screen.message} onChange={e => set("lock_screen", "message", e.target.value)} placeholder="Book your next slot at the desk" />
           </Row>
@@ -118,6 +125,11 @@ export function TvSettingsPanel({ vendorId, role }: { vendorId: number; role?: R
             </select>
           </Row>
           <Row label="Extend QR" hint="Gamer scans to buy more time from their phone"><Switch checked={draft.session_end.show_extend_qr} onCheckedChange={v => set("session_end", "show_extend_qr", v)} /></Row>
+          {draft.session_end.review_url !== undefined && (
+            <Row label="Review link" hint="Shown as a QR on the thank-you screen, for example your Google review link">
+              <Input type="url" className="w-64" maxLength={300} value={draft.session_end.review_url} placeholder="https://" onChange={e => set("session_end", "review_url", e.target.value.trim())} />
+            </Row>
+          )}
         </Card>
 
         <Card title="Idle power saving" hint="0 means never">
