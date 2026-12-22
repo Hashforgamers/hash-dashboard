@@ -23,7 +23,7 @@ function setup(seed={}){
   const code=ts.transpileModule(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2020}}).outputText;
   vm.runInNewContext(code,{require,module,exports:module.exports,Intl,Date,console,setTimeout,Promise});return module.exports;};
  const resolve=name=>name in modules?modules[name]:require(name);
- const modules={'react':fakeReact,'next/link':{__esModule:true,default:'a'},'lucide-react':new Proxy({},{get:()=>icon}),
+ const modules={'react':fakeReact,'@/components/ui/app-link':{__esModule:true,default:'a'},'lucide-react':new Proxy({},{get:()=>icon}),
   '@/lib/api':{apiCall,subscriptionApi:{getPackages:async()=>({packages:[plan]}),getSubscription:async()=>({status:'none'})}},
   '@/hooks/useSubscription':{useSubscription:()=>({vendorId:1,refreshStatus:async()=>{}})},
   '@/lib/razorpay':{createRazorpayOptions:(...args)=>({kind:'order',args}),createSubscriptionOptions:(...args)=>({kind:'subscription',args}),openRazorpay:async options=>calls.push({gateway:options})},

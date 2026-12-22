@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import Link from "next/link"
+import Link from "@/components/ui/app-link"
 import { format } from "date-fns"
 import { CalendarClock, Gamepad2, IndianRupee, Loader2, Mail, Phone, ReceiptText, Timer } from "lucide-react"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"

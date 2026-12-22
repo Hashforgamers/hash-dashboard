@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/app-link";
 import { ArrowRight, Check, Clock3, Rocket, Sparkles, UserPlus, Users, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GrowthPlay } from "@/lib/analytics-api";

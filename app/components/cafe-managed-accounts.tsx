@@ -1,6 +1,6 @@
 'use client';
 import {useEffect, useMemo, useRef, useState} from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/app-link';
 import {Search, Plus, KeyRound, Pencil, Copy, Check, RefreshCw, Lock, UserRound, Baby, X, ChevronDown, List} from 'lucide-react';
 import {cafeCall, rupees} from '@/lib/cafe-api';
 import {Button} from '@/components/ui/button';

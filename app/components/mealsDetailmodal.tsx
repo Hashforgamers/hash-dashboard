@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 // components/MealDetailsModal.tsx - Complete responsive version
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import Link from 'next/link';
+import Link from '@/components/ui/app-link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   X, ChefHat, Loader2, Plus, Minus, Search,
