@@ -26,7 +26,7 @@ const LOCAL_SIGNATURE = "demo_local"
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"])
 
 // POSTs that only read or quote; hfg-booking's demo guard keeps the same list.
-const READ_ONLY_POST = /(?:\/getSlotsBatch\/vendor\/\d+|\/flex-booking\/quote|\/bookings\/pricing-preview)(?:\?|$)/
+const READ_ONLY_POST = /(?:\/getSlotsBatch\/vendor\/\d+|\/flex-booking\/quote|\/bookings\/pricing-preview|\/memberships\/quote)(?:\?|$)/
 // The two auth calls that start a demo session must reach hfg-login-service.
 const DEMO_AUTH_CALL = /\/api\/(?:auth\/demo-login|validatePin)(?:\?|$)/
 

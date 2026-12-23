@@ -180,6 +180,7 @@ import { slotOffer, slotUnitPrice } from "@/lib/slot-price"
 import { useTimeFormat } from "@/app/hooks/useTimeFormat"
 import { formatClock, formatMinutes } from "@/lib/time-format"
 import { freeTime, memberCode, useMemberQuote, useMembership } from "@/lib/memberships"
+import { BookingMembershipPanel, SALE_MODES, useBookingMembershipSale } from "./booking-membership"
 import { TimeField } from "@/app/components/time-field"
 import {
   normalizeConsoleSlug as normalizeCatalogSlug,
@@ -1892,29 +1893,39 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
   // No time-based discount: the price covers exactly the booked minutes (same inputs, same price).
   // Cafe membership (Basic / Pro / Elite ...): the booking service works out the member's saving
   // for this exact session; the desk shows it and sends it back so the bill can't silently change.
-  const { membership } = useMembership(isOpen ? settingsVendorId : null, { userId: matchedPrimaryUser?.id ?? null },
-    normalizeBookedDate(flexMode ? startDate : selectedSlots[0]?.date || "") || undefined)
+  const [memberRefresh, setMemberRefresh] = useState(0)
+  const { membership, loading: membershipLoading } = useMembership(isOpen ? settingsVendorId : null, { userId: matchedPrimaryUser?.id ?? null },
+    normalizeBookedDate(flexMode ? startDate : selectedSlots[0]?.date || "") || undefined, memberRefresh)
   // A Member ID typed in the phone box, or a phone only this cafe has saved, picks that member.
   const typedMember = memberCode(phone) || (phone.replace(/\D/g, "").length >= 10 ? phone : "")
-  const { membership: foundMember } = useMembership(isOpen && !matchedPrimaryUser ? settingsVendorId : null, { phone: typedMember })
+  const { membership: foundMember, loading: foundMemberLoading } = useMembership(isOpen && !matchedPrimaryUser ? settingsVendorId : null, { phone: typedMember })
   useEffect(() => {
     if (!foundMember?.customer_phone) return
     handleSuggestionClick({ id: foundMember.user_id, name: foundMember.customer_name || "", phone: foundMember.customer_phone, email: "" } as UserSuggestion)
   }, [foundMember])
   const [useMember, setUseMember] = useState(true)
-  const memberApplies = !!membership && useMember && paymentType !== 'Pass' && !isExtend
+  // Not a member yet: staff can sell a plan here, and it already counts for this session.
+  const planSale = useBookingMembershipSale({
+    vendorId: settingsVendorId, enabled: isOpen && !isExtend && can("booking.manage"),
+    userId: matchedPrimaryUser?.id ? Number(matchedPrimaryUser.id) : null, name, phone, isMember: !!membership, paymentType,
+  })
+  const buyingPlan = planSale.plan
+  const memberApplies = (!!buyingPlan || (!!membership && useMember)) && paymentType !== 'Pass' && !isExtend
   const memberSpans = flexMode
     ? (flexQuote ? [{ start: flexQuote.window.start_at, end: flexQuote.window.end_at }] : [])
     : selectedSlots.map(slot => ({ start: `${normalizeBookedDate(slot.date)}T${slot.start_time}`, end: `${normalizeBookedDate(slot.date)}T${slot.end_time}` }))
-  const { discount: memberQuote, loading: memberQuoteLoading, error: memberQuoteError } = useMemberQuote(
+  const { discount: memberQuote, sale: planQuote, loading: memberQuoteLoading, error: memberQuoteError } = useMemberQuote(
     isOpen ? settingsVendorId : null,
-    { userId: membership?.user_id ?? null, gameId: flexMode && flexQuote ? Number(flexQuote.game_id) : Number(activePickerConsole) || 0,
+    { userId: membership?.user_id ?? (buyingPlan && matchedPrimaryUser?.id ? Number(matchedPrimaryUser.id) : null),
+      ...(buyingPlan ? { planId: buyingPlan.id, dob: planSale.dob && !planSale.problem ? planSale.dob : undefined } : {}),
+      gameId: flexMode && flexQuote ? Number(flexQuote.game_id) : Number(activePickerConsole) || 0,
       spans: memberSpans, gamingNet, mealsTotal },
-    memberApplies,
+    memberApplies || !!buyingPlan,
   )
   const memberDiscount = memberApplies && memberQuote ? memberQuote.total : 0
-  const memberLabel = membership && memberQuote ? [
-    `${membership.plan.name} member`,
+  const memberPlanName = membership?.plan.name ?? buyingPlan?.name
+  const memberLabel = memberPlanName && memberQuote ? [
+    `${memberPlanName} member`,
     memberQuote.free_minutes ? `${freeTime(memberQuote.free_minutes)} free` : "",
     memberQuote.gaming_discount ? `${memberQuote.birthday ? "Birthday " : ""}${memberQuote.gaming_percent}% off gaming` : "",
     memberQuote.food_discount ? `${memberQuote.food_percent}% off food` : "",
@@ -1923,6 +1934,9 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     0,
     consoleTotal - squadDiscountAmount - waiveOffAmount - memberDiscount + extraControllerFare + mealsTotal
   )
+  // The membership is its own sale, collected now; totalAmount stays the session's own bill.
+  const planCollect = buyingPlan && planQuote ? planQuote.collect : 0
+  const collectTotal = totalAmount + planCollect
 
   const paymentMethodMeta: Record<string, {
     icon: React.ComponentType<{ className?: string }>
@@ -2231,6 +2245,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
       return false
     }
     if (!paymentType) newErrors.payment = 'Please select a payment method'
+    if (buyingPlan && planSale.problem) newErrors.membership = planSale.problem
     if (isSquadMode) {
       if (!squadSupported) {
         newErrors.squad = 'Only 1 player can be booked on this console type'
@@ -2299,14 +2314,33 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     submittingRef.current = true
     setIsSubmitting(true)
 
+    // Membership first: if the booking then fails, the customer is a member and staff only retry the session.
+    let soldPlan: Awaited<ReturnType<typeof planSale.sell>> | null = null
+    if (buyingPlan) {
+      try {
+        if (!planQuote) throw new Error("The membership price has not loaded yet. Try again.")
+        soldPlan = await planSale.sell(planQuote)
+        upsertUsersInCache([{ id: soldPlan.userId, name: name.trim(), phone, email }])
+      } catch (error) {
+        const status = Number((error as { status?: number })?.status || 0)
+        const message = error instanceof Error ? error.message : "Could not sell the membership."
+        setSubmitError(status >= 400 && status < 500 ? `${message} Nothing was booked.`
+          : `${status >= 500 ? `${message} ` : ""}The membership is not confirmed and nothing was booked. Press Confirm again: the same membership is never charged twice.`)
+        submittingRef.current = false
+        setIsSubmitting(false)
+        return
+      }
+    }
+
     try {
 
+      const applyMember = memberApplies && !!memberQuote && (!soldPlan || soldPlan.coversSession)
       const bookingData = {
         consoleType: selectedSlots[0]?.console_name || '',
         name,
         email: bookingFieldConfig.email.visible ? email : '',
         phone: bookingFieldConfig.phone.visible ? (normalizePhone(phone) || phone.trim()) : '',
-        userId: matchedPrimaryUser?.id ?? null,
+        userId: soldPlan?.userId ?? matchedPrimaryUser?.id ?? null,
         bookedDate: normalizeBookedDate(selectedSlots[0]?.date || ''),
         slotId: selectedSlots.map(slot => slot.slot_id),
         // UPI QR bookings start as pay-after-session; the QR payment then marks them paid.
@@ -2315,8 +2349,8 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         pass_verification_token: paymentType === 'Pass' ? passVerificationToken : undefined,
         bookingType: isSquadMode ? 'squad' : 'direct',
         waiveOffAmount, // staff-entered discount only
-        applyMembership: memberApplies && !!memberQuote ? true : undefined,
-        membershipDiscount: memberApplies && memberQuote ? memberQuote.total : undefined,
+        applyMembership: applyMember ? true : undefined,
+        membershipDiscount: applyMember && memberQuote ? memberQuote.total : undefined,
         extraControllerQty: supportsExtraController ? extraControllerQty : 0,
         extraControllerFare: supportsExtraController ? extraControllerFare : 0,
         selectedMeals: selectedMeals.map(meal => ({
@@ -2404,6 +2438,12 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
 
 
 if (result?.success === true || result?.success === 'true' || result?.booking || result?.id) {
+  if (soldPlan) {
+    toast.success(soldPlan.demo ? `Demo: ${soldPlan.planName} membership, nothing is saved` : `${soldPlan.name} is now a ${soldPlan.planName} member`, {
+      description: [soldPlan.code ? `Member ID ${soldPlan.code}` : "", `${formatRupees(soldPlan.collect)} by ${SALE_MODES.find(m => m[0] === soldPlan?.mode)?.[1]}`].filter(Boolean).join(" · "),
+      duration: 30_000,
+    })
+  }
   const createdIds = Array.isArray(result?.booking_ids) ? result.booking_ids.map(Number).filter((id: number) => id > 0) : []
   if (paymentType === 'UPI QR' && createdIds.length > 0) {
     // Keep the form mounted behind the QR; it closes once paid or left for later.
@@ -2441,6 +2481,8 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
         : uncertain
         ? `Booking confirmation did not arrive. The booking may already have been saved. Close this form and check Booking Records${paymentType === 'Pass' ? ' and pass usage' : ''} before submitting again.`
         : message)
+      // The form now shows them as a member, so a retry books the session only.
+      if (soldPlan) setMemberRefresh(value => value + 1)
     } finally {
       submittingRef.current = false
       setIsSubmitting(false)
@@ -2481,6 +2523,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
     addOnCount: selectedMeals.reduce((n, meal) => n + meal.quantity, 0),
     memberDiscount,
     memberLabel,
+    membershipSale: buyingPlan && planQuote ? { label: `${buyingPlan.name} membership · ${buyingPlan.duration_days} days`, amount: planCollect } : null,
   })
   const windowStart = flexQuote && flexMode ? flexQuote.window.start : selectedSlots[0]?.start_time
   const windowEnd = flexQuote && flexMode ? flexQuote.window.end : selectedSlots[selectedSlots.length - 1]?.end_time
@@ -2500,6 +2543,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
     || deskRatesLoading || !!deskRateError || (variantPricingRequired && !effectiveDeskChoice) || (!!deskCard && deskPrice === null)
     || (paymentType === 'Monthly Credit' && (!creditAccount?.is_active || availableCreditAmount < totalAmount))
     || (memberApplies && memberQuoteLoading)
+    || (!!buyingPlan && (!planQuote || memberQuoteLoading || membershipLoading || foundMemberLoading || planSale.checking))
   const timeStatus = flexMode
     ? (flexLoading ? "Checking…" : flexProblem ? flexProblem.message : flexQuote && !flexQuote.available ? "No station free for the whole time." : "")
     : selectedSlots.length === 0 ? `No free ${pickerConsoleItem?.name || "console"} at ${startClock || "that time"}.`
@@ -3143,6 +3187,14 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                 {errors.squad_members && <p className="mt-2 text-xs text-red-500">{errors.squad_members}</p>}
               </FormSection>
 
+              {!membership && planSale.plans.length > 0 && !planSale.sold && (
+                <FormSection label="Add a membership">
+                  <BookingMembershipPanel sale={planSale} quote={planQuote} quoteError={buyingPlan ? memberQuoteError : ""} saving={memberDiscount}
+                    disabled={isSubmitting || submissionUncertain} phone={phone} onPhone={bookingFieldConfig.phone.visible ? undefined : setPhone}
+                    showProblem={!!errors.membership || !!planSale.dob} />
+                </FormSection>
+              )}
+
               <FormSection label="Extras">
                 <div className="flex flex-wrap items-center gap-2">
                   {supportsExtraController && <span className="inline-flex h-8 items-center overflow-hidden rounded-md border border-border text-xs">
@@ -3190,9 +3242,17 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
               </div>
               <div className="shrink-0 text-right">
                 <p className="text-[11px] text-muted-foreground">Total · GST incl.</p>
-                <strong className="text-3xl font-semibold leading-tight tabular-nums">{priceKnown ? formatRupees(totalAmount) : "—"}</strong>
+                <strong className="text-3xl font-semibold leading-tight tabular-nums">{priceKnown ? formatRupees(collectTotal) : "—"}</strong>
+                {planCollect > 0 && planSale.needsOwnPayment && priceKnown && (
+                  <p className="text-xs text-muted-foreground">Membership {formatRupees(planCollect)} now · session {formatRupees(totalAmount)}</p>
+                )}
               </div>
             </div>
+            {planSale.sold && (
+              <p role="status" className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+                {planSale.sold.planName} membership sold to {planSale.sold.name}{planSale.sold.code ? ` · ${planSale.sold.code}` : ""}. Collect {formatRupees(planSale.sold.collect)} for it; the total here is the session only.
+              </p>
+            )}
             {membership && !isExtend && (
               <label className="flex items-center justify-between gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/5 px-3 py-2 text-xs">
                 <span className="min-w-0">
@@ -3224,7 +3284,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
               {errors.payment && <p className="mt-1.5 text-xs text-red-500">{errors.payment}</p>}
             </div>
             <Button type="submit" form="slot-booking-form" disabled={confirmBlocked} className="ui-action-primary h-12 w-full gap-2 text-base font-semibold disabled:opacity-50">
-              {isSubmitting ? <><Loader2 className="h-4 w-4 animate-spin" />Booking…</> : <><CheckCircle className="h-4 w-4" />{priceKnown ? `Confirm · ${formatRupees(totalAmount)}` : "Confirm"}<kbd className="ml-1 hidden rounded border border-white/25 px-1.5 text-[10px] font-medium opacity-80 sm:inline">↵</kbd></>}
+              {isSubmitting ? <><Loader2 className="h-4 w-4 animate-spin" />Booking…</> : <><CheckCircle className="h-4 w-4" />{priceKnown ? `Confirm · ${formatRupees(collectTotal)}` : "Confirm"}<kbd className="ml-1 hidden rounded border border-white/25 px-1.5 text-[10px] font-medium opacity-80 sm:inline">↵</kbd></>}
             </Button>
           </div>
             </div>

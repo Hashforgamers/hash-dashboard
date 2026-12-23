@@ -6,6 +6,8 @@ const load=(file,stubs={})=>{
  return mod.exports
 }
 const members=load('lib/memberships.ts',{react:{useEffect(){},useState(v){return [v,()=>{}]}}})
+const validation=load('lib/validation.ts')
+const selling=load('lib/memberships.ts',{react:{},'@/lib/validation':validation})
 const rates=load('app/components/desk-rate-card.tsx')
 const {deskBill}=load('lib/desk-bill.ts')
 
@@ -56,4 +58,26 @@ test('Birthday offer is part of the plan summary only when the cafe set one',()=
  assert.equal(members.planSummary({...plan,birthday_discount_percent:20}),'10% off gaming · 10% off food · 20% off gaming in birthday month')
  assert.equal(members.planSummary({...plan,birthday_discount_percent:0}),'10% off gaming · 10% off food')
  assert.equal(members.birthdayText({day:9,month:5}),'9 May')
+})
+
+test('A membership bought with the session is billed in full, on its own line',()=>{
+ const sale={label:'Pro membership · 30 days',amount:499}
+ const bill=deskBill({device:'PC',minutes:60,gaming:100,memberDiscount:55,memberLabel:'Pro member',membershipSale:sale})
+ assert.deepEqual(JSON.parse(JSON.stringify(bill.lines.map(l=>[l.key,l.amount]))),[['gaming',100],['member',-55],['membership',499]])
+ assert.equal(bill.total,544)
+ assert.equal(deskBill({device:'PC',minutes:60,gaming:100,staffDiscount:150,membershipSale:sale}).total,499) // a session discount never eats into it
+})
+
+test('Only cash, UPI and card can pay for a membership with the session',()=>{
+ assert.deepEqual(['Cash','UPI','Card'].map(selling.salePaymentMode),['cash','upi','card'])
+ for(const other of ['UPI QR','Pass','pay_at_cafe','Monthly Credit','cafe_wallet'])assert.equal(selling.salePaymentMode(other),null)
+})
+
+test('Selling inside a booking asks only for what is not on file',()=>{
+ const now=new Date(2026,11,23),ok={phone:'9811122233',dob:'2001-05-09',email:'',known:null}
+ assert.equal(selling.saleProblem(ok,now),null)
+ assert.match(selling.saleProblem({...ok,phone:''},now),/mobile/)
+ assert.match(selling.saleProblem({...ok,dob:''},now),/Date of birth is needed/)
+ assert.match(selling.saleProblem({...ok,email:'x@'},now),/email/)
+ assert.equal(selling.saleProblem({phone:'',dob:'',email:'',known:{has_phone:true,has_dob:true}},now),null)
 })
