@@ -100,3 +100,39 @@ export const loadDeskPayment = (vendorId: number, ids: number[]) => call(vendorI
 
 export const saveDeskPayment = (vendorId: number, body: { transaction_ids: number[]; payments: PaymentPart[]; discount?: number; expected_collected: number; reason?: string }) =>
   call(vendorId, "", { method: "PUT", body: JSON.stringify(body) })
+
+export type DiscardBill = {
+  transaction_ids: number[]; booking_id: number | null; customer: string; amount: number
+  /** Why this bill can't be discarded, when it can't. */
+  blocked: string | null
+  notes: string[]
+}
+
+export const DISCARD_REASONS = ["Test entry", "Duplicate entry", "Entered by mistake", "Customer did not play", "Other"] as const
+
+/** The reason that gets recorded, or null while it still has to be given. */
+export function discardReason(choice: string, note: string): string | null {
+  const text = note.trim().replace(/\s+/g, " ")
+  if (!choice) return null
+  if (choice === "Other") return text.length >= 3 ? text : null
+  return text ? `${choice}: ${text}` : choice
+}
+
+/** Rows of the bill that live in the transactions table. The cafe wallet's own records can't be removed. */
+export const discardableIds = (charges: ReportRow[]): number[] =>
+  Array.from(new Set(charges.flatMap((row) => row.source || typeof row.id !== "number" ? [] : row.transactionIds?.length ? row.transactionIds : [row.id])))
+
+async function discardCall(vendorId: number, query: string, init: RequestInit = {}): Promise<DiscardBill> {
+  const response = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/desk-payments/discard${query}`, { ...init, headers: creditAuthHeaders(), cache: "no-store" })
+  const data = await response.json().catch(() => null)
+  if (response.ok && data?.bill) return data.bill as DiscardBill
+  if (data?.demo) throw new Error("This is the demo, so transactions can't be discarded here.")
+  if (response.status === 405 || (response.status === 404 && !data?.error)) throw new Error("Discarding needs the latest booking service. Ask Hash support to update it.")
+  if (response.status === 403) throw new Error("Only the owner can discard a transaction.")
+  throw new Error(data?.error || data?.message || "Could not reach the transaction. Please retry.")
+}
+
+export const loadDiscard = (vendorId: number, ids: number[]) => discardCall(vendorId, `?ids=${ids.join(",")}`)
+
+export const discardBill = (vendorId: number, bill: DiscardBill, reason: string) =>
+  discardCall(vendorId, "", { method: "POST", body: JSON.stringify({ transaction_ids: bill.transaction_ids, expected_amount: bill.amount, reason }) })
