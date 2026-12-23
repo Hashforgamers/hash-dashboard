@@ -18,7 +18,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import FilterComponent from "./filterComponenet";
 import { Input } from "@/components/ui/input";
 import { ArrowUpIcon, ArrowDownIcon, SearchIcon, DollarSignIcon, CreditCardIcon, UserIcon, ClockIcon, FilterIcon, Download, ChevronRight, Pencil } from 'lucide-react';
@@ -41,6 +41,8 @@ import { settlementFields } from "@/lib/settlement-rules";
 import { useAccess } from "@/app/context/AccessContext";
 import { istDate } from "@/lib/flex-booking";
 import { editableIds } from "@/lib/split-payment";
+import { billKey, groupBills, type Bill } from "@/lib/transaction-bills";
+import BookingBillDialog from "./booking-bill-dialog";
 import EditPaymentDialog from "./edit-payment-dialog";
 
 // Socket events after which the money on this page may have changed.
@@ -51,6 +53,8 @@ interface Transaction {
   id: number | string;
   /** Every payment behind this row, when the report grouped several. */
   transactionIds?: number[];
+  /** The payment this row was split from, when a bill was paid more than one way. */
+  splitOf?: number | null;
   source?: "cafe_wallet";
   label?: string;
   walletKind?: string;
@@ -137,26 +141,26 @@ type ColumnKey =
   | "totalWithTax";
 
 const transactionColumns: Array<{ key: ColumnKey; label: string }> = [
-  { key: "bookingId", label: "Booking ID" },
-  { key: "slotDate", label: "Booking Date" },
-  { key: "slotTime", label: "Transaction Time" },
-  { key: "userName", label: "User Name" },
+  { key: "bookingId", label: "Booking" },
+  { key: "userName", label: "Gamer" },
+  { key: "slotTime", label: "Time" },
+  { key: "bookingType", label: "For" },
+  { key: "totalWithTax", label: "Total (incl. GST)" },
+  { key: "modeOfPayment", label: "Paid by" },
+  { key: "settlementStatus", label: "Status" },
   { key: "staffFamily", label: "Staff Family" },
+  { key: "staffName", label: "Staff" },
+  { key: "shiftStaff", label: "Shift" },
+  { key: "collectedBy", label: "Collected By" },
   { key: "amount", label: "Amount" },
   { key: "appFeeAmount", label: "App Fee" },
   { key: "netAmount", label: "Net Amount" },
-  { key: "collectedBy", label: "Collected By" },
   { key: "hashOwesCafe", label: "Hash Owes You" },
   { key: "breakup", label: "Breakup" },
   { key: "gst", label: "GST" },
-  { key: "totalWithTax", label: "Total (incl. GST)" },
-  { key: "modeOfPayment", label: "Mode of Payment" },
   { key: "paymentUseCase", label: "Use Case" },
-  { key: "bookingType", label: "Booking Type" },
-  { key: "settlementStatus", label: "Settlement Status" },
   { key: "sourceChannel", label: "Source" },
-  { key: "staffName", label: "Staff" },
-  { key: "shiftStaff", label: "Shift" },
+  { key: "slotDate", label: "Date" },
 ];
 
 function getToken() {
@@ -605,7 +609,7 @@ export function TransactionTable() {
   }
 
   const [expandedDates, setExpandedDates] = useState<string[]>([]);
-  const [expandedUsers, setExpandedUsers] = useState<Record<string, number[]>>({});
+  const [openBill, setOpenBill] = useState<{ date: string; key: string } | null>(null);
 
   const toggleDateExpand = (dateKey: string) => {
     setExpandedDates(prev =>
@@ -613,50 +617,35 @@ export function TransactionTable() {
     );
   };
 
-  const toggleUserExpand = (dateKey: string, userId: number) => {
-    setExpandedUsers(prev => {
-      const currentExpanded = prev[dateKey] || [];
-      const isExpanded = currentExpanded.includes(userId);
-      const updatedUsers = isExpanded
-        ? currentExpanded.filter(id => id !== userId)
-        : [...currentExpanded, userId];
+  // One line per booking: its charges, extras, discount and split payments added up.
+  const bills = useMemo(() => groupBills(filteredTransactions, getTransactionTotalWithTax), [filteredTransactions, taxProfile]);
+  const billsByDate = new Map<string, Bill<Transaction>[]>();
+  for (const bill of bills) billsByDate.set(bill.summary.slotDate, [...(billsByDate.get(bill.summary.slotDate) || []), bill]);
+  // Opened booking: every charge of it that day, also those a search or filter hides from the list.
+  const openCharges = openBill ? transactions.filter((t) => t.slotDate === openBill.date && billKey(t) === openBill.key) : [];
+  const showBill = (bill: Bill<Transaction>) => setOpenBill({ date: bill.summary.slotDate, key: billKey(bill.charges[0]) });
 
-      return {
-        ...prev,
-        [dateKey]: updatedUsers,
-      };
-    });
-  };
+  // The newest day starts open, so today's bookings show without a tap.
+  const newestDate = filteredTransactions[0]?.slotDate;
+  const openedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!newestDate || openedFor.current === newestDate) return;
+    openedFor.current = newestDate;
+    setExpandedDates((prev) => prev.includes(newestDate) ? prev : [...prev, newestDate]);
+  }, [newestDate]);
 
-  const groupedByDate = filteredTransactions.reduce((acc, transaction) => {
-    const { slotDate, userId, userName } = transaction;
-    if (!acc[slotDate]) {
-      acc[slotDate] = {};
-    }
-    if (!acc[slotDate][userId]) {
-      acc[slotDate][userId] = {
-        userName,
-        bookings: [],
-        totalAmount: 0,
-      };
-    }
-    acc[slotDate][userId].bookings.push(transaction);
-    acc[slotDate][userId].totalAmount += getTransactionTotalWithTax(transaction);
-    return acc;
-  }, {} as Record<string, Record<number, { userName: string; bookings: Transaction[]; totalAmount: number }>>);
-
-  const renderTransactionCell = (transaction: Transaction, key: ColumnKey) => {
+  const renderTransactionCell = ({ summary: transaction, charges }: Bill<Transaction>, key: ColumnKey) => {
     switch (key) {
       case "bookingId":
-        return <TableCell className="px-4 py-3 text-muted-foreground">{transaction.bookingId ?? "-"}</TableCell>;
+        return <TableCell className="whitespace-nowrap px-4 py-3 font-medium text-primary">{transaction.bookingId ? `#${transaction.bookingId}` : "View"}</TableCell>;
       case "slotDate":
-        return <TableCell className="px-4 py-3 text-muted-foreground">{transaction.slotDate}</TableCell>;
+        return <TableCell className="whitespace-nowrap px-4 py-3 text-muted-foreground">{transaction.slotDate}</TableCell>;
       case "slotTime":
-        return <TableCell className="px-4 py-3 text-muted-foreground">{transaction.slotTime}</TableCell>;
+        return <TableCell className="whitespace-nowrap px-4 py-3 text-muted-foreground">{transaction.slotTime}</TableCell>;
       case "userName":
-        return <TableCell className="px-4 py-3 text-foreground">{transaction.userName}</TableCell>;
+        return <TableCell className="whitespace-nowrap px-4 py-3 font-medium text-foreground"><GamerName userId={transaction.userId} name={transaction.userName} className="font-medium" /></TableCell>;
       case "amount":
-        return <TableCell className="px-4 py-3 text-right font-medium text-foreground">₹{transaction.amount.toFixed(2)}</TableCell>;
+        return <TableCell className="px-4 py-3 text-right font-medium text-foreground">{formatSignedRupees(transaction.amount)}</TableCell>;
       case "appFeeAmount":
   return (
           <TableCell className="px-4 py-3 text-right text-muted-foreground">
@@ -666,7 +655,7 @@ export function TransactionTable() {
       case "netAmount":
         return (
           <TableCell className="px-4 py-3 text-right font-medium text-foreground">
-            ₹{Number(transaction.netAmount ?? (transaction.amount - (transaction.appFeeAmount || 0))).toFixed(2)}
+            {formatSignedRupees(Number(transaction.netAmount ?? (transaction.amount - (transaction.appFeeAmount || 0))))}
           </TableCell>
         );
       case "collectedBy": {
@@ -692,7 +681,7 @@ export function TransactionTable() {
           <TableCell className="px-4 py-3">
             <span className="inline-flex items-center gap-2 whitespace-nowrap">
               <Badge variant="secondary" className="bg-muted/80 text-foreground">{transaction.modeOfPayment}</Badge>
-              {editButton(transaction)}
+              {editButton(charges)}
             </span>
           </TableCell>
         );
@@ -706,8 +695,8 @@ export function TransactionTable() {
         );
       case "bookingType":
         return (
-          <TableCell className="px-4 py-3">
-            <Badge variant="outline" className="border-border text-muted-foreground">{transaction.label || transaction.bookingType}</Badge>
+          <TableCell className="whitespace-nowrap px-4 py-3 text-foreground">
+            {transaction.label || transaction.bookingType}
           </TableCell>
         );
       case "settlementStatus":
@@ -747,13 +736,13 @@ export function TransactionTable() {
         );
       case "breakup":
         return (
-          <TableCell className="px-4 py-3 text-xs text-muted-foreground">
+          <TableCell className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
             B:{(transaction.baseAmount || 0).toFixed(0)} M:{(transaction.mealsAmount || 0).toFixed(0)} C:{(transaction.controllerAmount || 0).toFixed(0)} W:{(transaction.waiveOffAmount || 0).toFixed(0)}
           </TableCell>
         );
       case "gst":
         return (
-          <TableCell className="px-4 py-3 text-xs text-muted-foreground">
+          <TableCell className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
             {transaction.gstRate ? `${transaction.gstRate}%` : "-"}
             {transaction.gstRate
               ? ` | C:${(transaction.cgstAmount || 0).toFixed(2)} S:${(transaction.sgstAmount || 0).toFixed(2)} I:${(transaction.igstAmount || 0).toFixed(2)}`
@@ -762,8 +751,8 @@ export function TransactionTable() {
         );
       case "totalWithTax":
         return (
-          <TableCell className="px-4 py-3 text-right font-medium text-foreground">
-            ₹{getTransactionTotalWithTax(transaction).toFixed(2)}
+          <TableCell className="px-4 py-3 text-right font-semibold tabular-nums text-foreground">
+            {formatSignedRupees(transaction.totalWithTax || getTransactionTotalWithTax(transaction))}
           </TableCell>
         );
       default:
@@ -771,12 +760,13 @@ export function TransactionTable() {
     }
   };
 
-  /** Edit button for money taken at the desk; nothing for online, wallet, pass or credit rows. */
-  const editButton = (transaction: Transaction) => {
-    const ids = can("wallet.refund") ? editableIds(transaction) : null;
-    return ids && (
-      <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" aria-label={`Edit payment of ${transaction.userName}`} onClick={() => setEditPayment(ids)}>
-        <Pencil className="h-3 w-3" />Edit
+  /** Edit button for money taken at the desk; nothing for online, wallet, pass or credit payments. */
+  const editButton = (charges: Transaction[]) => {
+    const ids = can("wallet.refund") ? charges.flatMap((charge) => editableIds(charge) || []) : [];
+    return ids.length > 0 && (
+      <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" aria-label={`Edit payment of ${charges[0].userName}`}
+        onClick={(event) => { event.stopPropagation(); setOpenBill(null); setEditPayment(ids); }}>
+        <Pencil className="h-3 w-3" />Edit payment
       </Button>
     );
   };
@@ -1081,13 +1071,13 @@ export function TransactionTable() {
           </MobileCompactCard>
         ) : (
           <>
-          {filteredTransactions.slice(0, mobileLimit).map((transaction) => (
-            <MobileCompactCard key={`mobile_txn_${transaction.id}`}>
+          {bills.slice(0, mobileLimit).map((bill) => { const transaction = bill.summary; return (
+            <MobileCompactCard key={`mobile_txn_${bill.key}`}>
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="text-sm font-semibold text-foreground">{transaction.userName || "Unknown"}</p>
                   <p className="text-xs text-muted-foreground">
-                    Booking #{transaction.bookingId ?? "-"} · {transaction.slotDate} {transaction.slotTime}
+                    {transaction.bookingId ? `Booking #${transaction.bookingId} · ` : ""}{transaction.slotDate} {transaction.slotTime}
                   </p>
                   {transaction.staffFamily && <p className="text-xs text-foreground">{transaction.staffFamily.staffName} pays ({transaction.staffFamily.relation.toLowerCase()})</p>}
                 </div>
@@ -1098,7 +1088,7 @@ export function TransactionTable() {
               <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
                 <div className="rounded-md border border-border bg-muted/40 p-2">
                   <p className="text-muted-foreground">Total</p>
-                  <p className="font-semibold text-foreground">₹{getTransactionTotalWithTax(transaction).toFixed(2)}</p>
+                  <p className="font-semibold text-foreground">{formatSignedRupees(transaction.totalWithTax || getTransactionTotalWithTax(transaction))}</p>
                 </div>
                 <div className="rounded-md border border-border bg-muted/40 p-2">
                   <p className="text-muted-foreground">App Fee</p>
@@ -1106,18 +1096,22 @@ export function TransactionTable() {
                 </div>
                 <div className="rounded-md border border-border bg-muted/40 p-2">
                   <p className="text-muted-foreground">Payment</p>
-                  <div className="flex items-center justify-between gap-2 font-semibold text-foreground">{transaction.modeOfPayment || "-"}{editButton(transaction)}</div>
+                  <p className="font-semibold text-foreground">{transaction.modeOfPayment || "-"}</p>
                 </div>
                 <div className="rounded-md border border-border bg-muted/40 p-2">
-                  <p className="text-muted-foreground">Type</p>
+                  <p className="text-muted-foreground">For</p>
                   <p className="font-semibold text-foreground">{transaction.label || transaction.bookingType || "-"}</p>
                 </div>
               </div>
+              <div className="mt-2 flex flex-wrap justify-end gap-2">
+                {editButton(bill.charges)}
+                <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => showBill(bill)}>Bill &amp; players</Button>
+              </div>
             </MobileCompactCard>
-          ))}
-          {filteredTransactions.length > mobileLimit && (
+          ); })}
+          {bills.length > mobileLimit && (
             <Button variant="outline" className="w-full" onClick={() => setMobileLimit((n) => n + MOBILE_PAGE_SIZE)}>
-              Show more ({filteredTransactions.length - mobileLimit} left)
+              Show more ({bills.length - mobileLimit} left)
             </Button>
           )}
           </>
@@ -1132,8 +1126,9 @@ export function TransactionTable() {
         transition={{ duration: 0.3, delay: 0.5 }}
         className="dashboard-module-surface relative hidden min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border md:flex"
       >
-        <div className="h-full min-h-0 w-full overflow-auto overscroll-contain [scrollbar-gutter:stable_both-edges]">
-          <Table className="min-w-[1950px]">
+        {/* The table scrolls inside this box only; its own 70vh limit used to push the last row off the screen. */}
+        <div className="min-h-0 w-full [&>.dashboard-table-wrap]:h-full [&>.dashboard-table-wrap]:max-h-none">
+          <Table className="min-w-[1700px]">
             <TableHeader className="dashboard-module-table-head sticky top-0 backdrop-blur-sm">
               <TableRow className="hover:bg-transparent border-border">
                 {transactionColumns
@@ -1158,128 +1153,31 @@ export function TransactionTable() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {Object.entries(groupedByDate).map(([slotDate, usersGroup]) => {
-                // Calculate total for the day and user count
-                const dayTotalAmount = Object.values(usersGroup).reduce((sum, userGroup) => sum + userGroup.totalAmount, 0);
-                const userCount = Object.keys(usersGroup).length;
+              {Array.from(billsByDate, ([slotDate, dayBills]) => {
+                const dayTotal = dayBills.reduce((sum, bill) => sum + bill.charges.reduce((part, charge) => part + getTransactionTotalWithTax(charge), 0), 0);
                 const visibleCols = transactionColumns.filter((col) => visibleColumns[col.key]);
-                const dayTotalTargetKey: ColumnKey | undefined = visibleColumns.totalWithTax
-                  ? "totalWithTax"
-                  : (visibleColumns.amount ? "amount" : visibleCols[visibleCols.length - 1]?.key);
+                const expanded = expandedDates.includes(slotDate);
                 return (
                   <React.Fragment key={slotDate}>
-                    {/* Slot Date Row */}
-                    <motion.tr
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      className="transition-colors border-border hover:bg-muted/70"
-                    >
-                      {visibleCols.map((col, idx) => {
-                        if (idx === 0) {
-                          return (
-                            <TableCell key={`${slotDate}_${col.key}_date`} className="whitespace-nowrap px-4 py-3 font-medium text-foreground">
-                              <button
-                                type="button"
-                                onClick={() => toggleDateExpand(slotDate)}
-                                className="inline-flex items-center gap-2 whitespace-nowrap text-left"
-                                aria-expanded={expandedDates.includes(slotDate)}
-                                aria-label={`Toggle transactions for ${slotDate}`}
-                              >
-                                <ChevronRight aria-hidden="true" className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ${expandedDates.includes(slotDate) ? "rotate-90" : ""}`} />
-                                <span>{slotDate}</span>
-                              </button>
-                            </TableCell>
-                          );
-                        }
-
-                        if (col.key === dayTotalTargetKey) {
-                          return (
-                            <TableCell key={`${slotDate}_${col.key}_total`} className={`whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums ${dayTotalAmount < 0 ? "text-red-400" : "text-foreground"}`}>
-                              {formatSignedRupees(dayTotalAmount)}
-                            </TableCell>
-                          );
-                        }
-
-                        return <TableCell key={`${slotDate}_${col.key}_empty`} className="px-4 py-3" />;
-                      })}
-                    </motion.tr>
-                    {/* Bookings under Slot Date */}
-                    <AnimatePresence>
-                      {expandedDates.includes(slotDate) &&
-                        Object.entries(usersGroup).flatMap(([userIdKey, userGroup]) => {
-                          const userId = Number(userIdKey);
-                          const userExpanded = (expandedUsers[slotDate] || []).includes(userId);
-
-                          const userSummaryRow = (
-                            <motion.tr
-                              key={`${slotDate}_user_${userId}`}
-                              initial={{ opacity: 0 }}
-                              animate={{ opacity: 1 }}
-                              exit={{ opacity: 0 }}
-                              className="transition-colors border-border bg-card hover:bg-muted/70"
-                            >
-                              {visibleCols.map((col, idx) => {
-                                if (idx === 0) {
-                                  return (
-                                    <TableCell key={`${slotDate}_${userId}_${col.key}_summary`} className="whitespace-nowrap py-2.5 pl-8 pr-4 font-medium text-foreground">
-                                      <span className="inline-flex items-center gap-2">
-                                        <button
-                                          type="button"
-                                          onClick={() => toggleUserExpand(slotDate, userId)}
-                                          className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                          aria-expanded={userExpanded}
-                                          aria-label={`Toggle transactions for ${userGroup.userName}`}
-                                        >
-                                          <ChevronRight aria-hidden="true" className={`h-4 w-4 transition-transform duration-200 ${userExpanded ? "rotate-90" : ""}`} />
-                                        </button>
-                                        <GamerName userId={userId} name={userGroup.userName} className="font-medium" />
-                                      </span>
-                                    </TableCell>
-                                  );
-                                }
-                                if (col.key === "amount" || col.key === "totalWithTax") {
-                                  return (
-                                    <TableCell key={`${slotDate}_${userId}_${col.key}_sum`} className={`whitespace-nowrap px-4 py-2.5 text-right font-medium tabular-nums ${userGroup.totalAmount < 0 ? "text-red-400" : "text-foreground"}`}>
-                                      {formatSignedRupees(userGroup.totalAmount)}
-                                    </TableCell>
-                                  );
-                                }
-                                if (col.key === "bookingType") {
-                                  return (
-                                    <TableCell key={`${slotDate}_${userId}_${col.key}_count`} className="whitespace-nowrap px-4 py-2.5">
-                                      <Badge variant="neutral">{userGroup.bookings.length} txn{userGroup.bookings.length === 1 ? "" : "s"}</Badge>
-                                    </TableCell>
-                                  );
-                                }
-                                return <TableCell key={`${slotDate}_${userId}_${col.key}_blank`} className="px-4 py-2.5" />;
-                              })}
-                            </motion.tr>
-                          );
-
-                          const bookingRows = userExpanded
-                            ? userGroup.bookings.map((transaction) => (
-                                <motion.tr
-                                  key={transaction.id}
-                                  initial={{ opacity: 0, y: 6 }}
-                                  animate={{ opacity: 1, y: 0 }}
-                                  exit={{ opacity: 0, y: -6 }}
-                                  transition={{ duration: 0.15 }}
-                                  className="transition-colors border-border hover:bg-muted/55"
-                                >
-                                  {transactionColumns
-                                    .filter((col) => visibleColumns[col.key])
-                                    .map((col) => (
-                                      <React.Fragment key={`${transaction.id}_${col.key}`}>
-                                        {renderTransactionCell(transaction, col.key)}
-                                      </React.Fragment>
-                                    ))}
-                                </motion.tr>
-                              ))
-                            : [];
-
-                          return [userSummaryRow, ...bookingRows];
-                        })}
-                    </AnimatePresence>
+                    <TableRow className="border-border bg-muted/40 hover:bg-muted/70">
+                      <TableCell colSpan={Math.max(visibleCols.length, 1)} className="whitespace-nowrap px-4 py-2.5">
+                        <button type="button" onClick={() => toggleDateExpand(slotDate)} className="inline-flex items-center gap-2 text-left font-medium text-foreground"
+                          aria-expanded={expanded} aria-label={`Toggle transactions for ${slotDate}`}>
+                          <ChevronRight aria-hidden="true" className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ${expanded ? "rotate-90" : ""}`} />
+                          <span>{slotDate}</span>
+                          <span className={`font-semibold tabular-nums ${dayTotal < 0 ? "text-red-400" : ""}`}>{formatSignedRupees(dayTotal)}</span>
+                          <span className="text-xs font-normal text-muted-foreground">{dayBills.length} {dayBills.length === 1 ? "entry" : "entries"}</span>
+                        </button>
+                      </TableCell>
+                    </TableRow>
+                    {expanded && dayBills.map((bill) => (
+                      <TableRow key={bill.key} tabIndex={0} aria-label={`Open the bill of ${bill.summary.userName}`}
+                        className="cursor-pointer border-border hover:bg-muted/55 focus-visible:bg-muted/55 focus-visible:outline-none"
+                        onClick={() => showBill(bill)}
+                        onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) showBill(bill); }}>
+                        {visibleCols.map((col) => <React.Fragment key={col.key}>{renderTransactionCell(bill, col.key)}</React.Fragment>)}
+                      </TableRow>
+                    ))}
                   </React.Fragment>
                 );
               })}
@@ -1287,6 +1185,8 @@ export function TransactionTable() {
           </Table>
         </div>
       </motion.div>
+      <BookingBillDialog vendorId={vendorId} charges={openCharges.length ? openCharges : null} totalOf={getTransactionTotalWithTax}
+        action={openCharges.length ? editButton(openCharges) : null} onClose={() => setOpenBill(null)} />
       <EditPaymentDialog vendorId={vendorId} transactionIds={editPayment} onClose={() => setEditPayment(null)}
         onSaved={() => setRefreshKey((key) => key + 1)} />
     </div>

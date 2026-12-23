@@ -1,0 +1,123 @@
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+import { Users } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { InlineSkeleton } from "@/components/ui/section-skeleton";
+import { BOOKING_URL } from "@/src/config/env";
+import { creditAuthHeaders } from "@/lib/credit-auth";
+import { billLines, billPayments, type ChargeRow } from "@/lib/transaction-bills";
+import { rupeeText } from "@/lib/split-payment";
+import type { SessionPlayer } from "@/lib/session-players";
+import type { StaffFamilyCharge } from "@/lib/staff-family";
+
+type Details = {
+  source_label?: string;
+  created_by?: { name: string } | null;
+  customer?: { phone?: string };
+  meals?: { name: string; quantity: number; total: number }[];
+  players?: SessionPlayer[];
+  squad_players?: number;
+};
+
+const money = (value: number) => `${value < 0 ? "− " : ""}${rupeeText(Math.abs(value))}`;
+
+function Section({ title, children }: { title: ReactNode; children: ReactNode }) {
+  return (
+    <section className="space-y-1.5 border-t border-border pt-3">
+      <h3 className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+/** One booking in full: what it was for, how it was paid and everyone who came along. */
+export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: StaffFamilyCharge | null }>({ vendorId, charges, totalOf, action, onClose }: {
+  vendorId: number | null;
+  /** Every charge of the booking on that day; null keeps the dialog closed. */
+  charges: T[] | null;
+  totalOf: (row: T) => number;
+  action?: ReactNode;
+  onClose: () => void;
+}) {
+  const first = charges?.[0];
+  const bookingId = first?.bookingId ?? null;
+  const [details, setDetails] = useState<Details | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setDetails(null); setFailed(false);
+    if (!vendorId || !bookingId) return;
+    const abort = new AbortController();
+    fetch(`${BOOKING_URL}/api/vendor/${vendorId}/bookings/${bookingId}/details`, { headers: creditAuthHeaders(), cache: "no-store", signal: abort.signal })
+      .then((response) => response.json().then((data) => { if (!response.ok || !data?.booking) throw new Error("no details"); return data.booking as Details; }))
+      .then((loaded) => { if (!abort.signal.aborted) setDetails(loaded); })
+      .catch(() => { if (!abort.signal.aborted) setFailed(true); });
+    return () => abort.abort();
+  }, [vendorId, bookingId]);
+
+  const total = charges ? charges.reduce((sum, row) => sum + totalOf(row), 0) : 0;
+  const players = details?.players || [];
+  const family = charges?.find((row) => row.staffFamily)?.staffFamily;
+
+  return (
+    <Dialog open={Boolean(first)} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-h-[92vh] max-w-md gap-3 overflow-y-auto p-5">
+        {first && charges && (
+          <>
+            <DialogHeader>
+              <DialogTitle className="text-base">{first.userName || "Walk-in customer"}</DialogTitle>
+              <DialogDescription className="text-xs">
+                {[bookingId ? `Booking #${bookingId}` : "", `${first.slotDate}, ${first.slotTime}`, details?.source_label].filter(Boolean).join(" · ")}
+              </DialogDescription>
+            </DialogHeader>
+
+            {bookingId && (
+              <Section title={<><Users className="h-3.5 w-3.5" />Who played{players.length ? ` (${players.length})` : ""}</>}>
+                {failed ? <p className="text-sm text-muted-foreground">Player details could not be loaded. Close and open the booking to retry.</p>
+                  : !details ? <InlineSkeleton className="w-40" label="Loading players" />
+                  : (
+                    <ul className="space-y-1 text-sm">
+                      {(players.length ? players : [{ position: 1, name: first.userName, phone: details.customer?.phone || null }]).map((player) => (
+                        <li key={player.position} className="flex items-baseline justify-between gap-3">
+                          <span className={player.name ? "text-foreground" : "text-muted-foreground"}>
+                            {player.name || `Player ${player.position}, name not added`}
+                            {player.position === 1 && <span className="ml-2 text-xs text-muted-foreground">{family ? `${family.staffName} pays` : "Main person, pays"}</span>}
+                          </span>
+                          {player.phone && <span className="shrink-0 tabular-nums text-muted-foreground">{player.phone}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+              </Section>
+            )}
+
+            <Section title="Bill">
+              <dl className="space-y-1 text-sm tabular-nums">
+                {billLines(charges, totalOf).map((line) => (
+                  <div key={line.label} className="flex justify-between gap-3">
+                    <dt className="text-foreground">{line.label}{line.count > 1 ? ` ×${line.count}` : ""}</dt><dd>{money(line.amount)}</dd>
+                  </div>
+                ))}
+                <div className="flex justify-between gap-3 border-t border-border pt-1.5 font-semibold text-foreground"><dt>Total</dt><dd>{money(total)}</dd></div>
+              </dl>
+              {!!details?.meals?.length && <p className="text-xs text-muted-foreground">Food: {details.meals.map((meal) => `${meal.quantity}× ${meal.name}`).join(", ")}</p>}
+            </Section>
+
+            <Section title="Payment">
+              <dl className="space-y-1 text-sm tabular-nums">
+                {billPayments(charges, totalOf).map((payment) => (
+                  <div key={payment.label} className="flex justify-between gap-3">
+                    <dt className={payment.due ? "text-amber-600 dark:text-amber-400" : "text-foreground"}>{payment.label}</dt><dd>{money(payment.amount)}</dd>
+                  </div>
+                ))}
+              </dl>
+              {(first.staffName || details?.created_by?.name) && <p className="text-xs text-muted-foreground">Recorded by {first.staffName || details?.created_by?.name}</p>}
+            </Section>
+            {action && <div className="flex justify-end border-t border-border pt-3">{action}</div>}
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

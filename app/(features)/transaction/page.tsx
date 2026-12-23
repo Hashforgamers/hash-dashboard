@@ -10,7 +10,7 @@ import { SmartInsights } from "@/app/components/smart-insights"
 export default function TransactionReportPage() {
   return (
     <DashboardLayout contentScroll="contained">
-      <div className="feature-page-shell">
+      <div className="feature-page-shell md:h-full">
         <PageHeader title="Transactions" />
         <SmartInsights page="transaction" className="mb-3" />
 
