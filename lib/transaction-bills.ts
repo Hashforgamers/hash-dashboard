@@ -1,0 +1,107 @@
+// The Transactions page shows one line per booking. The server records each charge
+// (play, food, extra time, discount, each way of paying) as its own row; these helpers
+// put them back together as one bill. Pure, unit-tested.
+import { settlementFields } from "@/lib/settlement-rules"
+
+export type ChargeRow = {
+  id: number | string; source?: string; label?: string; bookingId?: number | null; splitOf?: number | null
+  slotDate: string; slotTime: string; userId: number; userName: string
+  amount: number; bookingType: string; settlementStatus: string; modeOfPayment: string
+  staffName?: string; sourceChannel?: string; shiftStaff?: string | null
+  paymentMethodLabel?: string; hashOwesCafe?: number; collectedBy?: string
+}
+
+const norm = (value: unknown) => String(value ?? "").trim().toLowerCase()
+const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
+
+const CHARGE_LABELS: Record<string, string> = {
+  direct: "Play time", booking: "Play time", pay_at_cafe: "Play time", squad: "Play time", private: "Play time",
+  extra: "Extra time", kiosk_extension: "Extra time", additional_meals: "Food", meals_only: "Food",
+  extra_controller: "Extra controller", settlement_waive_off: "Discount", pass_purchase: "Pass",
+  monthly_credit_settlement: "Credit paid back", meal_return: "Food returned", refund: "Refund", credit: "Returned as credit",
+  no_show_refund: "No-show refund", no_show_writeoff: "No-show write-off", cancellation_fee: "Cancellation fee",
+  early_release_refund: "Unused time refunded", early_release_credit: "Unused time as credit",
+}
+
+/** What a charge was for, in words. */
+export function chargeLabel(row: Pick<ChargeRow, "label" | "bookingType">): string {
+  if (row.label) return row.label
+  const type = norm(row.bookingType)
+  const words = type.replaceAll("_", " ")
+  return CHARGE_LABELS[type] || (words ? words[0].toUpperCase() + words.slice(1) : "Other")
+}
+
+export const paidBy = (row: ChargeRow) => settlementFields(row).paymentMethodLabel
+const isPending = (row: ChargeRow) => ["pending", "due", "unpaid"].includes(norm(row.settlementStatus))
+const unique = (values: string[]) => Array.from(new Set(values.filter(Boolean)))
+
+/** Charges of the same booking belong together, and so do the parts of one split food sale. */
+export function billKey(row: ChargeRow): string {
+  if (row.bookingId) return `booking:${row.bookingId}`
+  return row.source ? String(row.id) : `sale:${row.splitOf || row.id}`
+}
+
+/** Same kind of charge and same direction on one line: two 280s of play time read "Play time ×2". */
+export function billLines<T extends ChargeRow>(charges: T[], totalOf: (row: T) => number) {
+  const lines = new Map<string, { label: string; count: number; amount: number }>()
+  for (const row of charges) {
+    const label = chargeLabel(row), line = lines.get(label) || { label, count: 0, amount: 0 }
+    // The parts of a split payment are one charge.
+    if (!row.splitOf) line.count += 1
+    line.amount = round2(line.amount + totalOf(row))
+    lines.set(label, line)
+  }
+  // Play time first, then extras, then what came off.
+  const place = (line: { label: string; amount: number }) => (line.amount < 0 ? 2 : line.label === "Play time" ? 0 : 1)
+  return Array.from(lines.values()).sort((a, b) => place(a) - place(b))
+}
+
+/** How much each way of paying covers, discounts taken off; still-owed money is kept apart by its own label. */
+export function billPayments<T extends ChargeRow>(charges: T[], totalOf: (row: T) => number) {
+  const sums = new Map<string, { label: string; amount: number; due: boolean }>()
+  for (const row of charges) {
+    const label = paidBy(row), sum = sums.get(label) || { label, amount: 0, due: false }
+    sum.amount = round2(sum.amount + totalOf(row))
+    sum.due = sum.due || (isPending(row) && totalOf(row) > 0)
+    sums.set(label, sum)
+  }
+  return Array.from(sums.values()).filter((sum) => sum.amount !== 0)
+}
+
+const SUMMED = ["amount", "appFeeAmount", "netAmount", "originalAmount", "discountedAmount", "baseAmount", "mealsAmount", "controllerAmount",
+  "waiveOffAmount", "taxableAmount", "cgstAmount", "sgstAmount", "igstAmount"] as const
+
+export type Bill<T> = { key: string; summary: T; charges: T[] }
+
+/** One bill per booking and day, newest first, each with a row that adds its charges up. */
+export function groupBills<T extends ChargeRow>(rows: T[], totalOf: (row: T) => number): Bill<T>[] {
+  const groups = new Map<string, T[]>()
+  for (const row of rows) {
+    const key = `${row.slotDate}|${billKey(row)}`
+    const group = groups.get(key)
+    if (group) group.push(row)
+    else groups.set(key, [row])
+  }
+  return Array.from(groups, ([key, charges]) => {
+    if (charges.length === 1) return { key, charges, summary: { ...charges[0], label: chargeLabel(charges[0]), modeOfPayment: paidBy(charges[0]) } }
+    const sum = (read: (row: T) => number) => round2(charges.reduce((total, row) => total + read(row), 0))
+    const paying = charges.filter((row) => totalOf(row) > 0)
+    const collectors = unique(charges.map((row) => settlementFields(row).collectedBy))
+    const summary = { ...charges[0] } as T & Record<string, unknown>
+    for (const field of SUMMED) Object.assign(summary, { [field]: sum((row) => Number((row as Record<string, unknown>)[field] ?? (field === "netAmount" ? row.amount : 0)) || 0) })
+    const due = charges.some((row) => isPending(row) && totalOf(row) > 0)
+    const settled = paying.some((row) => !isPending(row))
+    Object.assign(summary, {
+      id: key,
+      totalWithTax: sum(totalOf),
+      hashOwesCafe: sum((row) => row.source === "cafe_wallet" ? 0 : settlementFields(row).hashOwesCafe),
+      collectedBy: collectors.length === 1 ? collectors[0] : "cafe",
+      label: billLines(charges, totalOf).map((line) => line.label).join(" + ").replace(/ \+ Discount$/, ", with discount"),
+      modeOfPayment: unique((paying.length ? paying : charges).map(paidBy)).join(" + "),
+      paymentUseCase: unique(charges.map((row) => String((row as Record<string, unknown>).paymentUseCase || ""))).join(", "),
+      settlementStatus: due ? (settled ? "part paid" : "pending") : (paying[0] || charges[0]).settlementStatus,
+      staffName: unique(charges.map((row) => row.staffName || "")).join(", "),
+    })
+    return { key, charges, summary: summary as T }
+  })
+}

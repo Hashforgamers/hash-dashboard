@@ -4,10 +4,12 @@ import { creditAuthHeaders } from "@/lib/credit-auth";
 import { bookingFamily, loadFamilyDirectory, setBookingFamily, type FamilyDirectory, type FamilyTag } from "@/lib/staff-family";
 import { StaffFamilyPicker, type FamilyPickerHandle } from "./staff-family-picker";
 import { AnimatePresence, motion } from "framer-motion";
-import { IndianRupee, CreditCard, Smartphone, X, CheckCircle, Loader2, Wallet, QrCode, Info } from "lucide-react";
+import { IndianRupee, CreditCard, Split, Smartphone, X, CheckCircle, Loader2, Wallet, QrCode, Info } from "lucide-react";
 import { billFormatter, chargeUnmetered, collectLabel, kioskDueWithUnmetered, longOvertimeState, sessionStrip } from "@/lib/end-session-bill";
 import { useState, useEffect, useRef } from "react";
 import { BOOKING_URL } from "@/src/config/env";
+import SplitPaymentInput from "./split-payment-input";
+import { splitState, takeParts, type PaymentPart, type SplitDraft, type SplitMode } from "@/lib/split-payment";
 import CreditAccountModal, { type MonthlyCreditAccountSummary } from "./credit-account-modal";
 import { UpiQrPanel, cancelUpiQr, createUpiQr, useUpiQrPolling, type UpiQrState } from "./upi-qr-collect";
 import { useTimeFormat } from "@/app/hooks/useTimeFormat";
@@ -90,7 +92,8 @@ interface RuntimeBill {
 
 // Desk payment modes the session engine records for kiosk extra time. Credit and
 // Hash UPI QR move the PC time onto the booking bill and collect it there.
-const KIOSK_METHODS: Record<string, string> = { cash: "cash", card: "card", upi: "cafe_upi", credit: "booking_bill", upi_qr: "booking_bill" };
+const KIOSK_METHODS: Record<string, string> = { cash: "cash", card: "card", upi: "cafe_upi", credit: "booking_bill", upi_qr: "booking_bill", split: "booking_bill" };
+const SPLIT_MODES: SplitMode[] = ["cash", "upi", "card", "monthly_credit"];
 
 // "2026-11-22T04:28" in IST, for the datetime-local input.
 const istInputValue = (date: Date) =>
@@ -145,6 +148,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const { labelFor, machineName } = useStationLabels();
   const [paymentMode, setPaymentMode] = useState("cash");
   const [loading, setLoading] = useState(false);
+  const [splitDraft, setSplitDraft] = useState<SplitDraft>({});
   const [waiveOffAmount, setWaiveOffAmount] = useState<string>("");
   const [waiveOffError, setWaiveOffError] = useState("");
   const [settlementError,setSettlementError] = useState("");
@@ -474,8 +478,9 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     }
   };
 
+  const usesCredit = paymentMode === "credit" || (paymentMode === "split" && Number(splitDraft.monthly_credit || 0) > 0);
   useEffect(() => {
-    if (!showOverlay || !selectedSlot || !vendorId || paymentMode !== "credit") return;
+    if (!showOverlay || !selectedSlot || !vendorId || !usesCredit) return;
 
     let cancelled = false;
     const token = localStorage.getItem("rbac_access_token_v1") || localStorage.getItem("jwtToken");
@@ -531,7 +536,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [showOverlay, selectedSlot, vendorId, paymentMode, family?.creditUserId, family?.staffName]);
+  }, [showOverlay, selectedSlot, vendorId, usesCredit, family?.creditUserId, family?.staffName]);
 
   // Create extra booking function
   const createExtraBooking = async (payload: any) => {
@@ -559,7 +564,8 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     bookingId: number,
     mode: string,
     waiveOffAmount: number,
-    bookingTypes?: string[]
+    bookingTypes?: string[],
+    payments?: PaymentPart[]
   ) => {
     const response = await fetch(`${BOOKING_URL}/api/booking/${bookingId}/settle-pending`, {
       method: "POST",
@@ -570,6 +576,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       body: JSON.stringify({
         mode_of_payment: mode,
         waive_off_amount: waiveOffAmount,
+        payments,
         booking_types: bookingTypes && bookingTypes.length > 0 ? bookingTypes : ["extra", "additional_meals"],
       }),
     });
@@ -708,15 +715,21 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       if (typed === "stopped") return;
       if (typed !== "none") {
         // Credit needs a look first: the payer's account is only loaded now.
-        if (paymentMode === "credit") setSettlementError(`${typed.name} is saved under ${typed.staffName}. Check ${typed.staffName}'s credit, then press the button again.`);
+        if (usesCredit) setSettlementError(`${typed.name} is saved under ${typed.staffName}. Check ${typed.staffName}'s credit, then press the button again.`);
         else setSettleFor(typed.memberId);
         return;
       }
       setSettlementError("Choose who pays and which family member played, or switch back to Gamer.");
       return;
     }
+    if (paymentMode === "split" && payableAmount > 0 && !split.ok) {
+      setSettlementError("Enter how much was paid each way, adding up to the bill.");
+      return;
+    }
     setSettlementError("");
     setLoading(true);
+    // Set only for a split payment; otherwise the whole bill is one method.
+    let partsLeft = paymentMode === "split" && payableAmount > 0 ? split.parts : undefined;
     const extraTime = frozenExtraSeconds;
     const amount = computedExtraAmount;
     // Unpaid gaming time not played comes off what is collected (cafe policy decides).
@@ -773,7 +786,8 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
         ? Array.from(bookingTypesSet)
         : ["extra", "additional_meals"];
 
-      const settleMode = paymentMode === "credit" ? "monthly_credit" : paymentMode === "upi_qr" ? "upi" : paymentMode;
+      const settleMode = paymentMode === "credit" ? "monthly_credit" : paymentMode === "upi_qr" ? "upi"
+        : paymentMode === "split" ? partsLeft?.[0]?.mode || "cash" : paymentMode;
       if (isGroupBill) {
         // Settle every unpaid session of this gamer; the discount is used up
         // booking by booking so no single bill goes below zero.
@@ -792,7 +806,10 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
           waiveLeft -= waive;
           const types = new Set(items.map((item) => normalizeBookingType(item.booking_type)).filter(Boolean));
           if (overtime > 0) types.add("extra");
-          await settlePendingBookingCharges(id, settleMode, waive, types.size > 0 ? Array.from(types) : bookingTypesPayload);
+          const share = partsLeft && takeParts(partsLeft, due - waive);
+          if (share) partsLeft = share.rest;
+          await settlePendingBookingCharges(id, share?.taken[0]?.mode || settleMode, waive, types.size > 0 ? Array.from(types) : bookingTypesPayload,
+            share?.taken.length ? share.taken : undefined);
         }
         await releaseAndClose();
         return;
@@ -802,7 +819,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
         setLoading(false);
         return;
       }
-      await settlePendingBookingCharges(bookingId, settleMode, parsedWaiveOff, bookingTypesPayload);
+      await settlePendingBookingCharges(bookingId, settleMode, parsedWaiveOff, bookingTypesPayload, partsLeft);
 
       await releaseAndClose();
 
@@ -897,6 +914,10 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const kioskOnBill = kioskDuePaise > 0 && (parsedWaiveOff > 0 || familyMode || KIOSK_METHODS[paymentMode] === "booking_bill");
   const bookingPayable = Math.max(dueBeforeWaive + (kioskOnBill ? kioskDue : 0) - parsedWaiveOff, 0);
   const payableAmount = bookingPayable + (kioskOnBill ? 0 : kioskDue);
+  const split = splitState(splitDraft, payableAmount, SPLIT_MODES);
+  // What would go on the gamer's credit account.
+  const creditCharge = paymentMode === "credit" ? bookingPayable
+    : split.parts.find((part) => part.mode === "monthly_credit")?.amount || 0;
   // Confirm needs a known PC figure, and a desk method the session engine records.
   const kioskBlocker = !meteredByKiosk ? ""
     : runtimeBill?.billing.requires_reconciliation ? (runtimeBill.billing.pricing_error || "PC extra time could not be priced yet.")
@@ -944,6 +965,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     { key: "card", label: "Card", Icon: CreditCard },
     { key: "upi_qr", label: "UPI QR", Icon: QrCode },
     { key: "credit", label: "Credit", Icon: Wallet },
+    { key: "split", label: "Split", Icon: Split },
   ].filter(({ key }) => !(isGroupBill && key === "upi_qr"));
   // Every amount on this bill in one format, exactly as recorded (paise kept when charged).
   const offlinePaise = offlinePlay ? Number(offlinePlay.extra_paise || 0) : 0;
@@ -1180,10 +1202,14 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                     </div>
                   )}
 
-                  {paymentMode === "credit" && payableAmount > 0 && !(familyMode && !family) && (
+                  {!upiQr && paymentMode === "split" && payableAmount > 0 && (
+                    <div className="mt-2"><SplitPaymentInput total={payableAmount} value={splitDraft} onChange={setSplitDraft} modes={SPLIT_MODES} disabled={loading} format={fmt} /></div>
+                  )}
+
+                  {usesCredit && payableAmount > 0 && !(familyMode && !family) && (
                     <div className="mt-2 rounded-md border border-border bg-card px-3 py-2 text-xs">
                       {creditAccountLoading ? <InlineSkeleton className="w-40" label="Loading credit account" />
-                        : creditAccount?.is_active ? <span className="text-muted-foreground">Credit available{selectedUserProfile?.name ? ` for ${selectedUserProfile.name}` : ""} {fmt(availableCreditAmount)}{availableCreditAmount < bookingPayable ? " · not enough" : ""}</span>
+                        : creditAccount?.is_active ? <span className="text-muted-foreground">Credit available{selectedUserProfile?.name ? ` for ${selectedUserProfile.name}` : ""} {fmt(availableCreditAmount)}{availableCreditAmount < creditCharge ? " · not enough" : ""}</span>
                         : <span className="flex items-center justify-between gap-2 text-red-300">{creditAccountError || `No credit account for ${selectedUserProfile?.name || "this gamer"}.`}<button type="button" onClick={() => setShowCreditAccountModal(true)} className={buttonVariants({ variant: "soft-info", size: "sm" })}>Create</button></span>}
                     </div>
                   )}
@@ -1216,7 +1242,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                     onClick={handleSettle}
                     aria-label="End session"
                     className="dashboard-btn-primary flex-1 rounded-md px-4 py-2.5 text-sm font-semibold disabled:opacity-50"
-                    disabled={loading || summaryLoading || !!summaryError || !!waiveOffError || !vendorId || !!kioskBlocker || (paymentMode === "credit" && payableAmount > 0 && !(familyMode && !family) && (!creditAccount?.is_active || availableCreditAmount < bookingPayable))}
+                    disabled={loading || summaryLoading || !!summaryError || !!waiveOffError || !vendorId || !!kioskBlocker || (paymentMode === "split" && payableAmount > 0 && !split.ok) || (usesCredit && payableAmount > 0 && !(familyMode && !family) && (!creditAccount?.is_active || availableCreditAmount < creditCharge))}
                   >
                     <span className="flex items-center justify-center gap-2">
                       {loading ? <><Loader2 className="h-4 w-4 animate-spin" />Ending…</> : <><CheckCircle className="h-4 w-4" />{primaryLabel}</>}

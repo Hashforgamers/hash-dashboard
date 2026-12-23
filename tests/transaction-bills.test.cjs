@@ -1,0 +1,42 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript')
+const load=(name,stubs={})=>{
+  const mod={exports:{}},js=ts.transpileModule(fs.readFileSync(path.join(__dirname,`../lib/${name}.ts`),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
+  vm.runInNewContext(js,{module:mod,exports:mod.exports,require:n=>stubs[n]});return mod.exports
+}
+const lib=load('transaction-bills',{'@/lib/settlement-rules':load('settlement-rules')}),plain=v=>JSON.parse(JSON.stringify(v))
+const row=(id,amount,more={})=>({id,bookingId:1431,slotDate:'2026-12-24',slotTime:'12:13 AM',userId:5,userName:'Aakash',amount,bookingType:'direct',settlementStatus:'completed',modeOfPayment:'cash',paymentUseCase:'cash',staffName:'Asha',...more})
+const total=r=>r.amount
+
+test('the four rows of one booking read as one bill',()=>{
+  const charges=[row(1,58,{bookingType:'extra'}),row(2,280),row(3,280),row(4,-100,{bookingType:'settlement_waive_off'})]
+  const [bill,...rest]=lib.groupBills(charges,total)
+  assert.equal(rest.length,0)
+  assert.equal(bill.summary.totalWithTax,518);assert.equal(bill.summary.amount,518)
+  assert.equal(bill.summary.label,'Play time + Extra time, with discount')
+  assert.equal(bill.summary.modeOfPayment,'Cash');assert.equal(bill.summary.settlementStatus,'completed');assert.equal(bill.summary.staffName,'Asha')
+  assert.deepEqual(plain(lib.billLines(charges,total)),[{label:'Play time',count:2,amount:560},{label:'Extra time',count:1,amount:58},{label:'Discount',count:1,amount:-100}])
+  assert.deepEqual(plain(lib.billPayments(charges,total)),[{label:'Cash',amount:518,due:false}])
+})
+
+test('a split payment is one line that names both ways, and counts the charge once',()=>{
+  const charges=[row(7,200,{modeOfPayment:'upi',paymentUseCase:'upi'}),row(8,300,{splitOf:7})]
+  const [bill]=lib.groupBills(charges,total)
+  assert.equal(bill.summary.modeOfPayment,'UPI + Cash')
+  assert.equal(lib.billLines(charges,total)[0].count,1)
+  assert.deepEqual(plain(lib.billPayments(charges,total)).map(p=>p.amount),[200,300])
+})
+
+test('money still owed is never shown as settled',()=>{
+  const pending=row(2,100,{modeOfPayment:'monthly_credit',paymentUseCase:'monthly_credit',settlementStatus:'pending'})
+  assert.equal(lib.groupBills([row(1,200),pending],total)[0].summary.settlementStatus,'part paid')
+  assert.equal(lib.groupBills([pending,{...pending,id:3}],total)[0].summary.settlementStatus,'pending')
+  assert.equal(lib.billPayments([row(1,200),pending],total).find(p=>p.due).amount,100)
+})
+
+test('separate bookings, days, walk-in sales and wallet entries stay separate',()=>{
+  const sale={bookingId:null,bookingType:'meals_only'}
+  const bills=lib.groupBills([row(1,10),row(2,10,{bookingId:9}),row(3,10,{slotDate:'2026-12-23'}),row(4,10,sale),row(5,10,sale),row(6,10,{...sale,splitOf:5}),
+    row('wallet-1',10,{bookingId:null,source:'cafe_wallet',label:'PC extra time'})],total)
+  assert.equal(bills.length,6)
+  assert.equal(bills.reduce((s,b)=>s+b.summary.amount,0),70)
+})
