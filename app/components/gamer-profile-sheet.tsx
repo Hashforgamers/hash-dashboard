@@ -39,6 +39,8 @@ export interface GamerProfile {
   phone: string | null
   email: string | null
   membershipTier: string
+  /** When the Front Desk saved them, for gamers added without a booking. */
+  added_on?: string | null
   summary: {
     sessions: number
     visits: number
@@ -171,7 +173,7 @@ export function GamerProfileSheet({ vendorId, gamerId, booking, onOpenChange }: 
               <Stat icon={CalendarClock} label="Sessions" value={`${s.sessions}`} hint={`${s.visits} visit day${s.visits === 1 ? "" : "s"}`} />
               <Stat icon={Timer} label="Hours played" value={`${s.hours_played}`} hint={s.favourite_console ? `Mostly ${s.favourite_console}` : undefined} />
               <Stat icon={IndianRupee} label="Net revenue" value={rupees(s.net_revenue)} hint={s.total_discount ? `${rupees(s.total_discount)} discount` : undefined} />
-              <Stat icon={Gamepad2} label="Avg / session" value={rupees(s.average_per_session)} hint={`Since ${dateLabel(s.first_visit)}`} />
+              <Stat icon={Gamepad2} label="Avg / session" value={rupees(s.average_per_session)} hint={s.first_visit ? `Since ${dateLabel(s.first_visit)}` : undefined} />
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
@@ -190,6 +192,7 @@ export function GamerProfileSheet({ vendorId, gamerId, booking, onOpenChange }: 
                     </tr>
                   </thead>
                   <tbody>
+                    {!profile.history.length && <tr><td colSpan={6} className="text-center text-muted-foreground">Hasn&apos;t played here yet{profile.added_on ? `. Added ${dateLabel(profile.added_on)}` : ""}.</td></tr>}
                     {profile.history.map(entry => (
                       <tr key={entry.transaction_id ?? `friend-${entry.booking_id}`} className={linkedBookingId && String(entry.booking_id) === linkedBookingId ? "bg-primary/10" : undefined}>
                         <td className="whitespace-nowrap">{dateLabel(entry.date)}</td>

@@ -267,7 +267,7 @@ export function KnowYourGamers() {
                 </div>
               </div>
               <p className="mt-2 text-xs text-muted-foreground">
-                Last Visit: {gamer.lastVisit ? format(new Date(gamer.lastVisit), "dd MMM yyyy") : "-"}
+                Last Visit: {gamer.lastVisit ? format(new Date(gamer.lastVisit), "dd MMM yyyy") : "Not yet"}
               </p>
               {can("account.manage") && <Button size="sm" variant="outline" className="mt-3" onClick={() => { setPromotionGamer(gamer); setCampaignOpen(true) }}><Megaphone className="mr-2 h-4 w-4" />Send offer</Button>}
             </MobileCompactCard>
@@ -329,7 +329,7 @@ export function KnowYourGamers() {
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-foreground">₹{gamer.discountAvailed.toLocaleString()}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-foreground">₹{gamer.netRevenue.toLocaleString()}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-foreground">
-                    {gamer.lastVisit && format(new Date(gamer.lastVisit), "dd MMM yyyy")}
+                    {gamer.lastVisit ? format(new Date(gamer.lastVisit), "dd MMM yyyy") : <span className="text-muted-foreground">Not yet</span>}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm">
                     <Badge variant={tierBadgeVariant(gamer.membershipTier)}>{gamer.membershipTier}</Badge>
