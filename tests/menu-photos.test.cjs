@@ -14,13 +14,13 @@ test('short names are not searched and spaces are tidied',()=>{
 });
 
 test('only usable photos are kept, and an older backend gives none',()=>{
-  const rows=[photo('openfoodfacts'),photo('other'),{...photo('pexels'),url:'javascript:alert(1)'},null];
+  const rows=[photo('openfoodfacts'),photo('other'),{...photo('pixabay'),url:'javascript:alert(1)'},null];
   assert.deepEqual(plain(m.parseMenuPhotos({photos:rows})),[photo('openfoodfacts')]);
   assert.deepEqual(plain(m.parseMenuPhotos({error:'Not found'})),[]);
   assert.deepEqual(plain(m.parseMenuPhotos(null)),[]);
 });
 
 test('each photo site is credited once',()=>{
-  const labels=m.photoSourceLinks([photo('pexels'),photo('pexels',2),photo('openfoodfacts',3)]).map(s=>s.label);
-  assert.deepEqual(plain(labels),['Pexels','Open Food Facts (CC BY-SA)']);
+  const labels=m.photoSourceLinks([photo('pixabay'),photo('pixabay',2),photo('openfoodfacts',3)]).map(s=>s.label);
+  assert.deepEqual(plain(labels),['Pixabay','Open Food Facts (CC BY-SA)']);
 });

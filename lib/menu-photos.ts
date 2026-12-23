@@ -5,12 +5,12 @@ export interface MenuPhoto {
   thumb_url: string
   title: string
   credit: string
-  source: "openfoodfacts" | "pexels"
+  source: "openfoodfacts" | "pixabay"
 }
 
 const SOURCES: Record<MenuPhoto["source"], { label: string; href: string }> = {
   openfoodfacts: { label: "Open Food Facts (CC BY-SA)", href: "https://world.openfoodfacts.org" },
-  pexels: { label: "Pexels", href: "https://www.pexels.com" },
+  pixabay: { label: "Pixabay", href: "https://pixabay.com" },
 }
 
 /** The name to search for, or "" while it is too short to give useful photos. */
