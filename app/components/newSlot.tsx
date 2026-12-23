@@ -25,7 +25,7 @@ import { controllerCharge, controllerLineLabel, controllerPricingEntry, normaliz
 import { CUSTOM_STEP_MINUTES, DURATION_CHIPS, chipDurationLabel, deskBill, durationLabel, flexStartDate, formatRupees, isRollingStart, sessionWindowLabel, slotsForDuration, startChoices } from "@/lib/desk-bill"
 import { creditAuthHeaders } from "@/lib/credit-auth"
 import { bookingFamily, loadFamilyDirectory, type FamilyDirectory, type FamilyTag } from "@/lib/staff-family"
-import { StaffFamilyPicker } from "./staff-family-picker"
+import { StaffFamilyPicker, type FamilyPickerHandle } from "./staff-family-picker"
 import { useAccess } from "@/app/context/AccessContext"
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card"
@@ -652,6 +652,14 @@ export function SlotBookingForm({
     setName(tag?.name || ""); setPhone(""); setEmail("")
     setErrors(({ name: _name, ...rest }) => rest)
   }
+  const familyPicker = useRef<FamilyPickerHandle>(null)
+  // Confirm saved a family member who was only typed in: book once this render has them.
+  const [confirmFor, setConfirmFor] = useState<number | null>(null)
+  useEffect(() => {
+    if (confirmFor === null) return
+    setConfirmFor(null)
+    if (isOpen && familyMode && family?.memberId === confirmFor) document.querySelector<HTMLFormElement>("#slot-booking-form")?.requestSubmit()
+  }, [confirmFor, family, familyMode, isOpen])
   const [passUid, setPassUid] = useState('')
   const [validatedPass, setValidatedPass] = useState<UserPassOption | null>(null)
   const [passError, setPassError] = useState('')
@@ -2351,7 +2359,19 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     e.preventDefault()
     if (submittingRef.current || submissionUncertain) return
     setSubmitError("")
-    
+
+    if (familyMode && !family && familyPicker.current) {
+      submittingRef.current = true
+      const typed = await familyPicker.current.saveTyped().finally(() => { submittingRef.current = false })
+      if (typed === "stopped") return
+      if (typed !== "none") {
+        // Credit needs a look first: the payer's account is only loaded now.
+        if (paymentType === 'Monthly Credit') setSubmitError(`${typed.name} is saved under ${typed.staffName}. Check ${typed.staffName}'s credit account, then press Confirm again.`)
+        else setConfirmFor(typed.memberId)
+        return
+      }
+    }
+
     if (!validateForm()) {
       return
     }
@@ -2596,7 +2616,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
     || (flexMode && (!flexActive || flexLoading))
     || (!!deskCard && !stationAuto && !(flexMode ? flexConsoleIds : deskConsoleIds))
     || deskRatesLoading || !!deskRateError || (variantPricingRequired && !effectiveDeskChoice) || (!!deskCard && deskPrice === null)
-    || (paymentType === 'Monthly Credit' && (!creditAccount?.is_active || availableCreditAmount < totalAmount))
+    || (paymentType === 'Monthly Credit' && !(familyMode && !family) && (!creditAccount?.is_active || availableCreditAmount < totalAmount))
     || splitPending
     || (memberApplies && memberQuoteLoading)
     || (!!buyingPlan && (!planQuote || memberQuoteLoading || membershipLoading || foundMemberLoading || planSale.checking))
@@ -2996,7 +3016,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                 </div>
               )}>
               {familyMode && familyDirectory && settingsVendorId ? (
-                <StaffFamilyPicker vendorId={settingsVendorId} directory={familyDirectory} value={family} canRemove={can("staff.manage")}
+                <StaffFamilyPicker handle={familyPicker} vendorId={settingsVendorId} directory={familyDirectory} value={family} canRemove={can("staff.manage")}
                   disabled={isSubmitting || submissionUncertain} error={errors.name} onPick={pickFamily}
                   onStaffChange={staff => setFamilyDirectory(prev => prev && { ...prev, staff })} />
               ) : (<>
