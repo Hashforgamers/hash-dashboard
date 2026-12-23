@@ -12,6 +12,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {useAccess} from '@/app/context/AccessContext';
 import {useSocket} from '@/app/context/SocketContext';
+import {useViewOnly} from '@/lib/view-only';
 import {cafeCall} from '@/lib/cafe-api';
 import {confirmDialog} from '@/app/components/confirm-dialog';
 import {Button} from '@/components/ui/button';
@@ -47,6 +48,7 @@ export function nextIsSoon(decision:EndDecision){
 
 export default function SessionEndDecisions(){
   const {selectedCafeId,activeStaff,can}=useAccess();const {socket}=useSocket();
+  const viewOnly=useViewOnly(); // the staff member on shift decides
   const [items,setItems]=useState<Session[]>([]);const [strikes,setStrikes]=useState<Strikes|null>(null);
   const [busy,setBusy]=useState<string|null>(null);const [errors,setErrors]=useState<Record<string,string>>({});
   const [hidden,setHidden]=useState<Record<string,boolean>>({});const lock=useRef(false);
@@ -92,7 +94,7 @@ export default function SessionEndDecisions(){
 
   if(!enabled)return null;
   const visible=items.filter(s=>!hidden[`${s.runtime_id}:${s.end_decision?.status}:${s.end_decision?.ends_at}`]);
-  if(!visible.length)return null;
+  if(viewOnly||!visible.length)return null;
   const manage=can('booking.manage');
   return <div className="fixed bottom-4 right-4 z-[9000] flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-3" aria-live="assertive" aria-label="Sessions ending">
     {visible.map(s=>{

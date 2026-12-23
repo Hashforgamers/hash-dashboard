@@ -1,8 +1,10 @@
 "use client"
 
 import axios, { AxiosError } from "axios"
+import { refuseInViewOnly } from "@/lib/view-only-axios"
 import { gatewayFetch, isGatewayUrl } from "@/lib/api-gateway"
 import { ensureFreshLoginToken, getPreferredAuthToken, refreshLoginToken, renewRequestAuthorization, shouldAttachAuth } from "@/lib/auth-session"
+import { viewOnlyRefusal } from "@/lib/view-only"
 import { demoInstagramAnswer, demoJsonResponse, isLocalDemoToken, recordDemoWrite, shouldInterceptWrite } from "@/lib/demo"
 
 const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504])
@@ -80,6 +82,9 @@ export function installNetworkRuntime() {
     const retries = method === "GET" || method === "HEAD" ? getRetries : 0
     const skipAuthRefresh = (new Headers(init?.headers || undefined)).get("X-Skip-Auth-Refresh") === "1"
 
+    // View only (owner watching a staff member's shift): writes are refused here, never sent.
+    const refusal = viewOnlyRefusal(method, rawUrl, init?.body)
+    if (refusal) return new Response(JSON.stringify(refusal), { status: 403, headers: { "Content-Type": "application/json" } })
     // Public demo: Instagram/Meta reads as "not connected" and is never sent.
     const instagram = demoInstagramAnswer(rawUrl)
     if (instagram) return demoJsonResponse(instagram.body, instagram.status)
@@ -158,6 +163,7 @@ export function installNetworkRuntime() {
     const url = String(config.url || "")
     const method = String(config.method || "get").toUpperCase()
     const fullUrl = /^https?:/i.test(url) ? url : `${config.baseURL || ""}${url}`
+    refuseInViewOnly(config)
     const instagram = demoInstagramAnswer(fullUrl)
     if (instagram) {
       config.adapter = async (cfg) => ({

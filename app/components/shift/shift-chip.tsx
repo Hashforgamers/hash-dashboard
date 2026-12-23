@@ -7,10 +7,10 @@ import {duration, minutesSince} from './shift-ui';
 
 /** Footer ribbon status: who holds the drawer, for how long; one tap to end or start. */
 export function ShiftChip() {
-  const {enabled, onShift, openShift, openEnd, openStart} = useShift();
+  const {enabled, viewOnly, onShift, openShift, openEnd, openStart} = useShift();
   const [, tick] = useState(0);
   useEffect(() => { const t = window.setInterval(() => tick(v => v + 1), 30000); return () => window.clearInterval(t); }, []);
-  if (!enabled) return null;
+  if (!enabled || viewOnly) return null; // the view only strip under the top bar says it all
   const base = 'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors';
   if (onShift && openShift) {
     const expected = openShift.totals?.expected_cash;

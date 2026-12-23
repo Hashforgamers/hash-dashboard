@@ -1,6 +1,6 @@
 'use client';
 import {useEffect, useRef, useState} from 'react';
-import {ArrowLeftRight, Banknote, KeyRound, LogIn, Loader2} from 'lucide-react';
+import {ArrowLeft, ArrowLeftRight, Banknote, Eye, HandHelping, KeyRound, LogIn, Loader2} from 'lucide-react';
 import {Dialog, DialogContent} from '@/components/ui/dialog';
 import {Button} from '@/components/ui/button';
 import {Textarea} from '@/components/ui/textarea';
@@ -12,8 +12,9 @@ import {CashInput, DifferenceBadge, Row, ShiftAvatar, ShiftHeader, duration, err
  * Shown when the active staff member has no open shift.
  *  - Drawer free: count the cash and start (prefilled from the last handover count).
  *  - Someone else's shift still open: count their drawer to close it and take over in one step.
+ *    An owner or manager first chooses: just view, help on that shift, or take over.
  */
-export function ShiftGate({current, staffName, canSkip, onSkip}: {current: CurrentShift; staffName: string; canSkip: boolean; onSkip: () => void}) {
+export function ShiftGate({current, staffName, canSkip, onSkip, onView}: {current: CurrentShift; staffName: string; canSkip: boolean; onSkip: () => void; onView: () => void}) {
   const {start} = useShift();
   const other = current.shift && !current.mine ? current.shift : null;
   const handover = current.last_closed;
@@ -22,8 +23,10 @@ export function ShiftGate({current, staffName, canSkip, onSkip}: {current: Curre
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [takingOver, setTakingOver] = useState(false);
+  const choosing = !!other && canSkip && !takingOver;
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { const t = setTimeout(() => input.current?.select(), 60); return () => clearTimeout(t); }, [other?.id]);
+  useEffect(() => { const t = setTimeout(() => input.current?.select(), 60); return () => clearTimeout(t); }, [other?.id, choosing]);
 
   const amount = toPaise(cash);
   const reference = other ? other.totals?.expected_cash ?? null : (handover ? handover.left_in_drawer ?? handover.counted_cash ?? null : null);
@@ -43,7 +46,31 @@ export function ShiftGate({current, staffName, canSkip, onSkip}: {current: Curre
   }
 
   const first = staffName.split(' ')[0];
-  return <Dialog open onOpenChange={open => { if (!open && canSkip) onSkip(); }}>
+  if (choosing) {
+    const theirs = other.actor_name.split(' ')[0];
+    const choices = [
+      {icon: <Eye />, title: 'Just view', text: `See everything live. ${theirs}'s shift keeps running and nothing can be changed by mistake.`, run: onView},
+      {icon: <HandHelping />, title: `Help on ${theirs}'s shift`, text: `Make bookings and changes. Cash you take is counted in ${theirs}'s drawer.`, run: onSkip},
+      {icon: <ArrowLeftRight />, title: 'Take over', text: `Count the drawer, close ${theirs}'s shift and start yours.`, run: () => setTakingOver(true)},
+    ];
+    return <Dialog open onOpenChange={open => { if (!open) onView(); }}>
+      <DialogContent className="max-w-[440px] gap-4" onPointerDownOutside={e => e.preventDefault()} onInteractOutside={e => e.preventDefault()}>
+        <ShiftHeader icon={<ShiftAvatar name={other.actor_name} />} title={`${other.actor_name} is on shift`}
+          description={`Since ${istTime(other.opened_at)} · ${duration(minutesSince(other.opened_at))}. How do you want to open the dashboard?`} />
+        <div className="space-y-2">
+          {choices.map((choice, index) => <button key={choice.title} type="button" autoFocus={index === 0} onClick={choice.run}
+            className={`flex w-full items-start gap-3 rounded-lg border p-3 text-left outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/40 [&_svg]:h-4 [&_svg]:w-4 ${index === 0 ? 'border-primary/40 bg-primary/10 hover:bg-primary/20' : 'bg-muted/30 hover:bg-muted/60'}`}>
+            <span className={`mt-0.5 shrink-0 ${index === 0 ? 'text-primary' : 'text-muted-foreground'}`}>{choice.icon}</span>
+            <span className="min-w-0"><span className="block text-sm font-semibold">{choice.title}</span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">{choice.text}</span></span>
+          </button>)}
+        </div>
+        <Button variant="ghost" size="sm" className="h-8 justify-self-start text-xs text-muted-foreground" onClick={requestSwitchUser}><KeyRound className="mr-1.5 h-3.5 w-3.5" />Not {first}? Switch user</Button>
+      </DialogContent>
+    </Dialog>;
+  }
+
+  return <Dialog open onOpenChange={open => { if (!open && canSkip) { if (other) setTakingOver(false); else onSkip(); } }}>
     <DialogContent
       className={`max-w-[440px] gap-4 ${canSkip ? '' : '[&>button:last-child]:!hidden'}`}
       onEscapeKeyDown={e => { if (!canSkip) e.preventDefault(); }}
@@ -101,7 +128,12 @@ export function ShiftGate({current, staffName, canSkip, onSkip}: {current: Curre
         </Button>
         <div className="flex items-center justify-between gap-2">
           <Button variant="ghost" size="sm" className="h-8 text-xs text-muted-foreground" onClick={requestSwitchUser}><KeyRound className="mr-1.5 h-3.5 w-3.5" />Not {first}? Switch user</Button>
-          {canSkip && <Button variant="ghost" size="sm" className="h-8 text-xs text-muted-foreground" onClick={onSkip}>Not handling cash</Button>}
+          {canSkip && (other
+            ? <Button variant="ghost" size="sm" className="h-8 text-xs text-muted-foreground" onClick={() => setTakingOver(false)}><ArrowLeft className="mr-1.5 h-3.5 w-3.5" />Other options</Button>
+            : <span className="flex">
+              <Button variant="ghost" size="sm" className="h-8 px-2 text-xs text-muted-foreground" onClick={onView}><Eye className="mr-1.5 h-3.5 w-3.5" />Just view</Button>
+              <Button variant="ghost" size="sm" className="h-8 px-2 text-xs text-muted-foreground" onClick={onSkip}>Not handling cash</Button>
+            </span>)}
         </div>
       </div>
     </DialogContent>

@@ -6,6 +6,7 @@ import { useAccess } from "@/app/context/AccessContext"
 import { useSocket } from "@/app/context/SocketContext"
 import { useTimeFormat } from "@/app/hooks/useTimeFormat"
 import { formatClock } from "@/lib/time-format"
+import { useViewOnly } from "@/lib/view-only"
 import { cafeCall } from "@/lib/cafe-api"
 import { actionKey, decisionKey, needsDecision, type RuntimeItem } from "@/lib/kiosk-settings"
 
@@ -20,6 +21,7 @@ const PUSH_CHOICES = [5, 10]
 export function SessionEndAlerts() {
   const { selectedCafeId, activeStaff, can } = useAccess()
   const { socket } = useSocket()
+  const viewOnly = useViewOnly() // the staff member on shift decides
   const { format } = useTimeFormat()
   const [items, setItems] = useState<RuntimeItem[]>([])
   const [hidden, setHidden] = useState<Record<string, true>>({})
@@ -82,7 +84,7 @@ export function SessionEndAlerts() {
   }
 
   const visible = items.filter(item => !hidden[decisionKey(item)])
-  if (!activeStaff || !visible.length) return null
+  if (viewOnly || !activeStaff || !visible.length) return null
   const canAct = can("booking.manage")
   const clock = (value?: string | null) => (value ? formatClock(new Date(value), format, { fallback: "" }) : "")
 
