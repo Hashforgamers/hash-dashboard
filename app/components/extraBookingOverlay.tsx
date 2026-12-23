@@ -1,7 +1,9 @@
 import { buttonVariants } from "@/components/ui/button-variants";
 import { cafeCall, rupees } from "@/lib/cafe-api";
 import { creditAuthHeaders } from "@/lib/credit-auth";
-import { bookingFamily } from "@/lib/staff-family";
+import { bookingFamily, loadFamilyDirectory, setBookingFamily, type FamilyDirectory, type FamilyTag } from "@/lib/staff-family";
+import { StaffFamilyPicker } from "./staff-family-picker";
+import { useAccess } from "@/app/context/AccessContext";
 import { AnimatePresence, motion } from "framer-motion";
 import { IndianRupee, CreditCard, Smartphone, X, CheckCircle, Loader2, Wallet, QrCode, Info } from "lucide-react";
 import { billFormatter, chargeUnmetered, collectLabel, kioskDueWithUnmetered, longOvertimeState, sessionStrip } from "@/lib/end-session-bill";
@@ -191,6 +193,12 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const [endKey, setEndKey] = useState("now");
   const [releaseQuote, setReleaseQuote] = useState<ReleaseQuote | null>(null);
   const [returnMode, setReturnMode] = useState("");
+  const { can } = useAccess();
+  // Staff family can be chosen here too, for a session that was started as a normal gamer.
+  const [familyDirectory, setFamilyDirectory] = useState<FamilyDirectory | null>(null);
+  const [familyMode, setFamilyMode] = useState(false);
+  const [family, setFamily] = useState<FamilyTag | null>(null);
+  const [savedFamily, setSavedFamily] = useState<FamilyTag | null>(null);
   const [discountKey, setDiscountKey] = useState<"none" | "10" | "20" | "custom">("none");
 
   // Focus management for accessibility
@@ -206,6 +214,19 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     const parsed = Number(rawId);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
   };
+
+  const familyBookingId = resolveBookingId(selectedSlot);
+  useEffect(() => {
+    if (!showOverlay || !vendorId || !familyBookingId) return;
+    let cancelled = false;
+    // Without this list the option stays hidden; the rest of the checkout still works.
+    Promise.all([loadFamilyDirectory(vendorId), bookingFamily(vendorId, familyBookingId)]).then(([directory, tag]) => {
+      if (cancelled) return;
+      setFamilyDirectory(directory);
+      setSavedFamily(tag); setFamily(tag); setFamilyMode(!!tag);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [showOverlay, vendorId, familyBookingId]);
 
   const normalizeBookingType = (type?: string) => String(type || "").toLowerCase().trim();
   const isExtraType = (type?: string) => {
@@ -463,12 +484,12 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     const loadCreditState = async () => {
       setCreditAccountLoading(true);
       setCreditAccountError("");
+      setCreditAccount(null);
+      setSelectedUserProfile(null);
       try {
-        const bookingId = resolveBookingId(selectedSlot);
-        const [usersRes, accountsRes, family] = await Promise.all([
+        const [usersRes, accountsRes] = await Promise.all([
           fetch(`${BOOKING_URL}/api/vendor/${vendorId}/users`, { headers }),
           fetch(`${BOOKING_URL}/api/vendor/${vendorId}/monthly-credit/accounts`, { headers }),
-          bookingId ? bookingFamily(vendorId, Number(bookingId)) : null,
         ]);
         const usersData = await usersRes.json();
         const accountsData = await accountsRes.json();
@@ -509,7 +530,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [showOverlay, selectedSlot, vendorId, paymentMode]);
+  }, [showOverlay, selectedSlot, vendorId, paymentMode, family]);
 
   // Create extra booking function
   const createExtraBooking = async (payload: any) => {
@@ -678,6 +699,10 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       setSettlementError(kioskBlocker);
       return;
     }
+    if (familyMode && !family) {
+      setSettlementError("Choose who pays and which family member played, or switch back to Gamer.");
+      return;
+    }
     setSettlementError("");
     setLoading(true);
     const extraTime = frozenExtraSeconds;
@@ -705,6 +730,11 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     };
 
     try {
+      // First, so a credit charge below goes to the employee who pays.
+      if ((family?.memberId ?? null) !== (savedFamily?.memberId ?? null)) {
+        await setBookingFamily(vendorId, groupBookingIds, family?.memberId ?? null);
+        setSavedFamily(family);
+      }
       if (releaseQuote && !releaseQuote.recorded && (returnAmount > 0 || pendingReduction > 0)) {
         await recordEarlyRelease(bookingId);
       }
@@ -1096,6 +1126,28 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                       </div>
                     )}
                   </div>
+
+                  {familyDirectory?.available && vendorId && !upiQr && (
+                    <div className="mt-3 border-t border-border pt-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-sm text-muted-foreground">Player</span>
+                        <div className="flex gap-1.5" role="radiogroup" aria-label="Who played">
+                          {[false, true].map((mode) => (
+                            <button key={String(mode)} type="button" role="radio" aria-checked={familyMode === mode} disabled={loading}
+                              onClick={() => { if (familyMode !== mode) { setFamilyMode(mode); setFamily(mode ? savedFamily : null); setSettlementError(""); } }}
+                              className={chip(familyMode === mode)}>{mode ? "Staff family" : "Gamer"}</button>
+                          ))}
+                        </div>
+                      </div>
+                      {familyMode && (
+                        <div className="mt-2">
+                          <StaffFamilyPicker vendorId={vendorId} directory={familyDirectory} value={family} canRemove={can("staff.manage")} disabled={loading}
+                            onPick={(tag) => { setFamily(tag); setSettlementError(""); }}
+                            onStaffChange={(staff) => setFamilyDirectory((prev) => prev && { ...prev, staff })} />
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {!upiQr && payableAmount > 0 && (
                     <div className="mt-3 grid gap-1 rounded-lg border border-border bg-muted/20 p-1" style={{ gridTemplateColumns: `repeat(${methods.length}, minmax(0, 1fr))` }} role="radiogroup" aria-label="Payment method">

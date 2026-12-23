@@ -45,3 +45,13 @@ test('the Excel report says who pays for whom, and money formulas still point at
   book.eachSheet(ws=>ws.eachRow(r=>r.eachCell(c=>{if(String(c.formula||'').includes(`$${letter}`)||String(c.formula||'').includes(`!${letter}`))used=true})))
   assert.ok(used)
 })
+
+test('ending a session tags every booking on the bill, or clears it, and shows the server\'s reason when refused',async()=>{
+  const calls=[]
+  const withReply=(ok,body)=>loadLib('staff-family',{...stubs,fetch:async(url,init)=>{calls.push([url,init.method,JSON.parse(init.body)]);return{ok,json:async()=>body}}})
+  await withReply(true,{success:true,family:null}).setBookingFamily(1,[5,6],9)
+  await withReply(true,{success:true,family:null}).setBookingFamily(1,[5],null)
+  assert.deepEqual(calls,[['https://booking/api/vendor/1/staff-family/bookings','PUT',{booking_ids:[5,6],member_id:9}],
+    ['https://booking/api/vendor/1/staff-family/bookings','PUT',{booking_ids:[5],member_id:null}]])
+  await assert.rejects(withReply(false,{success:false,message:'Already on Gamer credit'}).setBookingFamily(1,[5],9),/Already on Gamer credit/)
+})

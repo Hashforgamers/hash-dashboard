@@ -38,6 +38,11 @@ export async function bookingFamily(vendorId: number, bookingId: number): Promis
   } : null
 }
 
+/** End session: record whose family played on every booking of the bill, or clear it with null. */
+export const setBookingFamily = (vendorId: number, bookingIds: number[], memberId: number | null) =>
+  call<{ family: any }>(`/vendor/${vendorId}/staff-family/bookings`,
+    { method: "PUT", body: JSON.stringify({ booking_ids: bookingIds, member_id: memberId }) })
+
 export const familyTag = (staff: FamilyStaff, member: FamilyMember): FamilyTag => ({
   memberId: member.id, userId: member.user_id, name: member.name, relation: member.relation,
   staffId: staff.id, staffName: staff.name, creditUserId: staff.credit_user_id,

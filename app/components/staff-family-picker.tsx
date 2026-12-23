@@ -8,7 +8,7 @@ import { addFamilyMember, familyTag, removeFamilyMember, type FamilyDirectory, t
 
 const field = "h-10 w-full rounded-lg border border-border bg-background px-3 text-sm focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring/40"
 
-/** New session: pick the owner or staff member who pays, then which of their family is playing. */
+/** New session and End session: pick the owner or staff member who pays, then which of their family is playing. */
 export function StaffFamilyPicker({ vendorId, directory, value, canRemove, disabled, error, onStaffChange, onPick }: {
   vendorId: number
   directory: FamilyDirectory
