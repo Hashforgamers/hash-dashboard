@@ -25,11 +25,12 @@ function setup(seed={}){
  const resolve=name=>name in modules?modules[name]:require(name);
  const modules={'react':fakeReact,'@/components/ui/app-link':{__esModule:true,default:'a'},'lucide-react':new Proxy({},{get:()=>icon}),
   '@/lib/api':{apiCall,subscriptionApi:{getPackages:async()=>({packages:[plan]}),getSubscription:async()=>({status:'none'})}},
-  '@/hooks/useSubscription':{useSubscription:()=>({vendorId:1,refreshStatus:async()=>{}})},
+  '@/hooks/useSubscription':{useSubscription:()=>({vendorId:1,refreshStatus:async()=>{},status:seed.status})},
   '@/lib/razorpay':{createRazorpayOptions:(...args)=>({kind:'order',args}),createSubscriptionOptions:(...args)=>({kind:'subscription',args}),openRazorpay:async options=>calls.push({gateway:options})},
   '@/src/config/env':{DASHBOARD_URL:'http://test'},'@/components/ui/button':{Button:'button'},'@/components/ui/badge':{Badge:'span'},
   '@/app/components/confirm-dialog':{confirmDialog:async()=>true},'@/components/ui/section-skeleton':{SectionSkeleton:'div'},sonner:{toast:{success:()=>{},info:()=>{}}}};
  modules['@/lib/plans']=load('lib/plans.ts',resolve);
+ modules['@/lib/plan-notice']=load('lib/plan-notice.ts',resolve);
  modules['@/app/components/plan-picker']=load('app/components/plan-picker.tsx',resolve);
  const manager=load('app/components/subscription-manager.tsx',resolve);
  const tree=manager.SubscriptionManager({});
@@ -211,4 +212,17 @@ test('a plan that is no longer sold stays off the cards but can be renewed as it
 test('review warns about features the new plan does not include',()=>{
  const t=setup({preview:{...quote,action:'upgrade',dropped_features:['insights','tournaments']}});
  assert.match(text(t,'Review and confirm'),/does not include features you have now: Owner analytics and growth coach, Tournaments/);
+});
+
+const notice={package_code:'pro',package_name:'Pro',can_keep:false,kept:false,recurring_paise:20000,billing_cycle:'monthly',autopay:false,renews_at:'2026-12-31T00:00:00Z'};
+test('a withdrawn plan says when it stops and cannot be renewed',()=>{
+ const t=setup({current:activePlan,status:{plan_notice:notice}});
+ assert.ok(t.nodes.some(n=>t.text(n)==='Pro has been discontinued'));
+ assert.equal(t.button('Turn on autopay'),undefined);
+ assert.ok(setup({current:activePlan,status:{plan_notice:{...notice,can_keep:true}}}).button('Turn on autopay'));
+});
+
+test('a payment date moved by Hash asks for approval',()=>{
+ const t=setup({current:activePlan,purchases:[{...quote,state:'mandate_pending',period_start:'2027-01-20',reschedule:{approve_by:'2027-01-10'}}]});
+ assert.ok(t.nodes.some(n=>t.text(n)==='Approve your new payment date: 20 Jan 2027'));assert.ok(t.button('Approve'));
 });
