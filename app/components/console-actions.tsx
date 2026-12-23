@@ -12,6 +12,7 @@ import {
 import { cn } from "@/lib/utils";
 import { formatRupees } from "@/lib/desk-bill";
 import { creditAuthHeaders } from "@/lib/credit-auth";
+import { unlinkErrorText, unlinkResult } from "@/lib/kiosk-unlink";
 import { DASHBOARD_URL } from "@/src/config/env";
 import { Button } from "@/components/ui/button";
 import { badgeVariants } from "@/components/ui/badge";
@@ -126,13 +127,17 @@ export function useConsoleActions({ vendorId, onChanged, onDeleted }: {
     if (!vendorId || !consoleItem?.id) return;
     try {
       setUnlinkingId(consoleItem.id);
-      await axios.post(`${DASHBOARD_URL}/api/vendors/${vendorId}/pcs/unlink`, { console_id: consoleItem.id });
+      // The backend needs a login here, and the global interceptor adds none for its host: send it, like Release does.
+      const { data } = await axios.post(`${DASHBOARD_URL}/api/vendors/${vendorId}/pcs/unlink`,
+        { console_id: consoleItem.id }, { headers: creditAuthHeaders() });
+      const result = unlinkResult(data);
+      if (!result.ok) { toast.error(result.message); return; }
       await onChanged();
       window.dispatchEvent(new Event("refresh-dashboard"));
-      toast.success("Kiosk unlinked");
-    } catch (error) {
+      toast.success(result.message);
+    } catch (error: any) {
       console.error("Failed to unlink kiosk:", error);
-      toast.error("Couldn't unlink the kiosk. Please try again.");
+      toast.error(unlinkErrorText(error?.response?.status));
     } finally {
       setUnlinkingId(null);
     }
