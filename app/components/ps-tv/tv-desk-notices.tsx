@@ -11,7 +11,7 @@ export default function TvDeskNotices() {
   const router = useRouter()
   const { selectedCafeId, activeStaff, can } = useAccess()
   const { socket } = useSocket()
-  const floor = !!activeStaff && can("gaming.manage"), orders = floor && can("booking.manage")
+  const floor = !!activeStaff && can("tv.manage"), orders = floor && can("booking.manage")
 
   useEffect(() => {
     if (!socket || !selectedCafeId) return

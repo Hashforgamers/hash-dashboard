@@ -38,7 +38,7 @@ export default function GamesManagementPage() {
   // installed on the gaming PCs (was PC Kiosk > Games). "Installed on PCs" is the primary view and opens by default
   // for staff who manage PCs; ?view=library opens the Library (?view=pcs still works for old links).
   const { can, activeStaff, selectedCafeId } = useAccess()
-  const showPcs = !activeStaff || can("gaming.manage")
+  const showPcs = !activeStaff || can("pc.kiosk")
   const pcVendorId = selectedCafeId ? Number(selectedCafeId) : null
   const [picked, setPicked] = useState<"library" | "pcs">("pcs")
   useEffect(() => {

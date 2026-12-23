@@ -34,7 +34,9 @@ const SERVICE_PERMISSION_MAP: Array<{
   section: "Operations" | "Analytics" | "Admin";
 }> = [
   { label: "Front Desk", permission: "dashboard.view", section: "Operations" },
-  { label: "Manage Gaming Console", permission: "gaming.manage", section: "Operations" },
+  { label: "Gaming Stations", permission: "gaming.manage", section: "Operations" },
+  { label: "PC Kiosk", permission: "pc.kiosk", section: "Operations" },
+  { label: "PS TV", permission: "tv.manage", section: "Operations" },
   { label: "PC Remote Control & Files", permission: "pc.control", section: "Operations" },
   { label: "Manage Booking", permission: "booking.manage", section: "Operations" },
   { label: "Extra Services", permission: "extras.manage", section: "Operations" },
@@ -642,7 +644,7 @@ export default function EmployeeAccessPage() {
               <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
                 Owner toggles are locked by design. Manager and Staff permissions are editable per cafe and
                 apply to everyone with that role, including people already signed in (within a minute). PC Remote Control
-                also needs Manage Gaming Console; unlocking the whole PC stays with managers and the owner.
+                also needs PC Kiosk; unlocking the whole PC stays with managers and the owner.
               </div>
             </div>
           </TabsContent>

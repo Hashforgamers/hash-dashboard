@@ -25,6 +25,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import CafeAuditPanel from "./cafe-audit-panel";
 import ConsoleLockPanel from "./console-lock-panel";
+import { useAccess } from "@/app/context/AccessContext";
 import { normalizeConsoleSlug, resolveConsoleIcon } from "./console-catalog";
 
 /** One console row from /api/getConsoles, in the shape the list cards and the edit form use. */
@@ -261,6 +262,7 @@ export function ConsoleActionRow({ console: c, label, actions, onEdit, tvAvailab
   moreClassName?: string;
 }) {
   const { deletingId, releasingId, unlinkingId } = actions;
+  const { can } = useAccess();
   const before = () => onBeforeAction?.();
   return (
     <div className={className}>
@@ -291,7 +293,7 @@ export function ConsoleActionRow({ console: c, label, actions, onEdit, tvAvailab
           <DropdownMenuItem onSelect={() => { before(); actions.openHistory({ id: c.id, name: label }); }}>
             <History className="mr-2 h-4 w-4" />Session history
           </DropdownMenuItem>
-          {c.type !== "pc" && tvAvailable && (
+          {c.type !== "pc" && tvAvailable && can("tv.manage") && (
             <DropdownMenuItem onSelect={() => { before(); actions.openTv({ id: c.id, name: label }, onTvChanged); }}>
               <Tv className="mr-2 h-4 w-4" />Console Lock TV
             </DropdownMenuItem>
