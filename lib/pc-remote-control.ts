@@ -8,6 +8,9 @@
  * answers "ready" -> we send the offer -> the PC answers -> ICE candidates both ways (socket events
  * pc.remote_control.signal to us, HTTP to the server from us). A keepalive every 30 s keeps the session open;
  * if this tab disappears the server ends it after 2 min and the PC stops sharing.
+ *
+ * The PC repeats "ready" and its answer when the server is slow to reply, so both can arrive more than once.
+ * One connection takes one answer; the browser throws on a second ("Called in wrong state: stable").
  */
 import { cafeCall } from "./cafe-api"
 import { FILE_CHUNK, type FileTransfer, type InputMessage, type RemoteMode, type StartedSession } from "./pc-manage"
@@ -41,6 +44,8 @@ export class RemoteDesktop {
   private input: RTCDataChannel | null = null
   private files: RTCDataChannel | null = null
   private offered = false
+  private answered = false // this connection already took the PC's answer
+  private lastAnswer: string | null = null
   private pendingCandidates: RTCIceCandidateInit[] = []
   private keepalive: ReturnType<typeof setInterval> | null = null
   private readyTimer: ReturnType<typeof setTimeout> | null = null
@@ -113,6 +118,26 @@ export class RemoteDesktop {
     await this.signal({ type: "offer", sdp: offer.sdp })
   }
 
+  /** "ready" after we already offered. */
+  private async offerAgain() {
+    if (this.answered) {
+      // The PC restarted its side in the middle of a connection: start afresh.
+      this.pc?.close()
+      this.offered = false; this.answered = false; this.pendingCandidates = []
+      this.build()
+      return this.offer()
+    }
+    // It may have missed the early offer: send the same one, now with the routes found so far. A new connection
+    // here would get the answer to the old offer first. No localDescription yet: that offer is still on its way.
+    const sdp = this.pc?.localDescription?.sdp
+    if (sdp) await this.signal({ type: "offer", sdp })
+  }
+
+  private async addCandidate(candidate: RTCIceCandidateInit) {
+    // One bad or outdated route must not end the session; the others can still connect.
+    try { await this.pc?.addIceCandidate(candidate) } catch (e) { console.warn("Remote PC route not used:", e) }
+  }
+
   private signal(body: Record<string, unknown>) {
     if (!this.session) return Promise.resolve(null)
     return cafeCall(this.path(`/${this.session.session_id}/signal`), body)
@@ -122,15 +147,16 @@ export class RemoteDesktop {
     if (!this.session || data?.session_id !== this.session.session_id) return
     try {
       if (data.type === "ready") {
-        // A second "ready" means the PC restarted its side: offer again.
-        if (this.offered && this.pc) { this.pc.close(); this.offered = false; this.pendingCandidates = []; this.build() }
-        await this.offer()
+        await (this.offered ? this.offerAgain() : this.offer())
       } else if (data.type === "answer" && this.pc) {
+        if (this.answered || data.sdp === this.lastAnswer) return
+        this.answered = true // before the await: the repeat can arrive meanwhile
+        this.lastAnswer = data.sdp
         await this.pc.setRemoteDescription({ type: "answer", sdp: data.sdp })
-        for (const c of this.pendingCandidates.splice(0)) await this.pc.addIceCandidate(c)
+        for (const c of this.pendingCandidates.splice(0)) await this.addCandidate(c)
       } else if (data.type === "candidate" && this.pc) {
         if (!data.candidate) return
-        if (this.pc.remoteDescription) await this.pc.addIceCandidate(data.candidate)
+        if (this.pc.remoteDescription) await this.addCandidate(data.candidate)
         else this.pendingCandidates.push(data.candidate)
       } else if (data.type === "info") {
         this.events.onInfo?.(data.info || {})
