@@ -8,8 +8,9 @@ import {useAccess} from '@/app/context/AccessContext';
 import {useSocket} from '@/app/context/SocketContext';
 import {BOOKING_URL, DASHBOARD_URL} from '@/src/config/env';
 import {creditAuthHeaders} from '@/lib/credit-auth';
-import {CartLine, MenuItem, cartSubtotal, inr, parseDiscount, quantityOf, saleSummary, setQuantity, validPhone} from '@/lib/meal-sale';
+import {CartLine, MenuItem, cartSubtotal, inr, parseDiscount, quantityOf, salePhone, saleSummary, setQuantity} from '@/lib/meal-sale';
 import {memberCode, percentOf, useMembership} from '@/lib/memberships';
+import {DeskCustomer, MIN_SEARCH, searchDeskCustomers} from '@/lib/desk-customers';
 import {DEMO_MODE} from '@/lib/demo';
 import {addReturn, demoReturns, newReturnKey, saleRefund, saleReturnables, saveDemoReturn} from '@/lib/meal-return';
 import MealReturnDialog, {type ReturnChoice} from './meal-return-dialog';
@@ -38,6 +39,11 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  // The saved gamer this bill is for, once staff pick one from the search.
+  const [picked, setPicked] = useState<DeskCustomer | null>(null);
+  const [query, setQuery] = useState('');
+  const [matches, setMatches] = useState<DeskCustomer[]>([]);
+  const [searchState, setSearchState] = useState<'idle' | 'searching' | 'done' | 'failed'>('idle');
   const [discountText, setDiscountText] = useState('');
   const [method, setMethod] = useState<Method>('cash');
   const [requestKey, setRequestKey] = useState(newKey);
@@ -120,15 +126,42 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
   const subtotal = cartSubtotal(cart);
   const discount = parseDiscount(discountText, subtotal);
   const typedCode = memberCode(phone);
-  const phoneOk = validPhone(phone) && !typedCode;
-  // A cafe member (found by phone) gets their plan's food % after any staff discount.
-  const {membership} = useMembership(vendorId, {phone: phoneOk || typedCode ? phone : ''});
-  // A Member ID typed in the phone box becomes that member's phone and name.
+  const phoneToSave = typedCode ? undefined : salePhone(phone);
+  // A cafe member gets their plan's food % after any staff discount.
+  const {membership, loading: memberLoading} = useMembership(vendorId, picked ? {userId: picked.id} : {phone: phoneToSave || typedCode || ''});
+  // A Member ID typed in the phone box becomes that member's name and phone.
   const codeMember = typedCode && membership?.member_code === typedCode ? membership : null;
   useEffect(() => {
-    if (!codeMember?.customer_phone) return;
-    setPhone(codeMember.customer_phone); setName(codeMember.customer_name || '');
+    if (!codeMember) return;
+    pick({id: codeMember.user_id, name: codeMember.customer_name || 'Member', phone: codeMember.customer_phone || null});
   }, [codeMember]);
+
+  const searchText = query.trim();
+  useEffect(() => {
+    setMatches([]);
+    if (!vendorId || searchText.length < MIN_SEARCH || memberCode(searchText)) { setSearchState('idle'); return; }
+    setSearchState('searching');
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      searchDeskCustomers(vendorId, searchText, controller.signal)
+        .then(rows => { if (!controller.signal.aborted) { setMatches(rows); setSearchState('done'); } })
+        .catch(() => { if (!controller.signal.aborted) setSearchState('failed'); });
+    }, 250);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [vendorId, searchText]);
+
+  const pick = (customer: DeskCustomer) => {
+    setPicked(customer); setName(customer.name); setPhone(customer.phone || ''); setQuery('');
+  };
+  // Typing after a pick means someone else, so the picked gamer's other detail goes too.
+  const typeName = (value: string) => {
+    if (picked) { setPicked(null); setPhone(''); }
+    setName(value); setQuery(value);
+  };
+  const typePhone = (value: string) => {
+    if (picked) { setPicked(null); setName(''); }
+    setPhone(value); setQuery(value);
+  };
   const [useMember, setUseMember] = useState(true);
   const memberPercent = membership && useMember ? membership.plan.food_discount_percent : 0;
   const memberDiscount = discount == null ? 0 : Math.min(subtotal - discount, percentOf(subtotal - discount, memberPercent));
@@ -142,7 +175,7 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
   };
 
   const reset = () => {
-    setCart([]); setName(''); setPhone(''); setDiscountText('');
+    setCart([]); setName(''); setPhone(''); setPicked(null); setQuery(''); setDiscountText('');
     setRequestKey(newKey());
   };
 
@@ -156,7 +189,8 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
           items: cart.map(line => ({menu_item_id: line.item.id, quantity: line.quantity})),
           mode_of_payment: method, discount: discount ?? 0, expected_total: total,
           apply_membership: memberPercent > 0 || undefined,
-          customer_name: name.trim() || undefined, customer_phone: phone.trim() || undefined,
+          customer_name: name.trim() || undefined, customer_phone: phoneToSave,
+          customer_id: picked?.id,
           idempotency_key: requestKey,
         }),
       });
@@ -274,11 +308,23 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
         <h2 id="meal-sale-bill" className="flex items-center gap-2 text-base font-semibold"><ShoppingBag className="h-4 w-4"/>Bill</h2>
         {cart.length === 0 ? <p className="text-sm text-muted-foreground">Add items from the menu.</p>
           : <ul className="space-y-1 text-sm">{cart.map(line => <li key={line.item.id} className="flex justify-between gap-2"><span>{line.quantity}× {line.item.name}</span><span className="tabular-nums">{inr(Number(line.item.price) * line.quantity)}</span></li>)}</ul>}
-        <div className="grid grid-cols-2 gap-2">
-          <label className="text-xs font-medium">Customer (optional)<Input value={name} maxLength={120} onChange={e => setName(e.target.value)} placeholder="Walk-in customer" className="mt-1 h-9"/></label>
-          <label className="text-xs font-medium">Phone or Member ID (optional)<Input value={phone} maxLength={16} onChange={e => setPhone(e.target.value)} className="mt-1 h-9" aria-invalid={!phoneOk}/></label>
+        <div className="space-y-2" role="group" aria-labelledby="meal-sale-customer">
+          <p id="meal-sale-customer" className="text-xs text-muted-foreground">Customer is optional. Search a gamer, or leave both empty for a walk-in.</p>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-xs font-medium">Name<Input value={name} maxLength={120} autoComplete="off" onChange={e => typeName(e.target.value)} placeholder="Walk-in customer" className="mt-1 h-9"/></label>
+            <label className="text-xs font-medium">Phone or Member ID<Input value={phone} maxLength={16} autoComplete="off" onChange={e => typePhone(e.target.value)} className="mt-1 h-9"/></label>
+          </div>
+          {searchState === 'searching' && <p role="status" className="text-xs text-muted-foreground">Searching…</p>}
+          {matches.length > 0 && <ul aria-label="Matching customers" className="max-h-44 overflow-auto rounded-md border text-sm">
+            {matches.map(row => <li key={row.id}><button type="button" className="flex w-full justify-between gap-2 px-3 py-2 text-left hover:bg-muted/40" onClick={() => pick(row)}>
+              <span className="min-w-0 truncate font-medium">{row.name}</span><span className="shrink-0 text-xs text-muted-foreground">{row.phone || 'No phone'}</span>
+            </button></li>)}
+          </ul>}
+          {searchState === 'done' && !matches.length && <p role="status" className="text-xs text-muted-foreground">No saved gamer matches “{searchText}”. You can still record the sale.</p>}
+          {searchState === 'failed' && <p role="status" className="text-xs text-amber-500">Customer search isn’t working right now. You can still record the sale.</p>}
+          {typedCode && !codeMember && <p role="status" className="text-xs text-muted-foreground">{memberLoading ? 'Looking for this Member ID…' : 'No active member with this ID. You can still record the sale.'}</p>}
+          {phone.trim() && !phoneToSave && !typedCode && <p className="text-xs text-muted-foreground">This isn’t a full phone number, so it won’t be saved with the sale.</p>}
         </div>
-        {!phoneOk && <p role="alert" className="text-xs text-amber-500">{codeMember ? 'This member has no phone saved. Add it under Passes & Memberships → Members.' : typedCode ? 'Looking for an active member with this ID…' : 'Enter a 10-digit phone number or a Member ID, or leave it empty.'}</p>}
         {membership && <label className="flex items-center justify-between gap-2 rounded border border-emerald-500/40 px-2 py-1.5 text-xs">
           <span><b>{membership.plan.name} member</b>{membership.customer_name ? ` · ${membership.customer_name}` : ''} · {membership.plan.food_discount_percent}% off food{membership.birthday_month ? ' · Birthday month' : ''}</span>
           <input type="checkbox" checked={useMember} onChange={e => { setUseMember(e.target.checked); setRequestKey(newKey()); }} aria-label="Apply member discount"/>
@@ -297,8 +343,8 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
         </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {message && <p role="status" className="text-sm text-emerald-500">{message}</p>}
-        <Button className="w-full" disabled={busy || !cart.length || total == null || !phoneOk} onClick={() => void record()}>
-          {busy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin"/>Recording…</> : `Record sale${total != null && cart.length ? ` · ${inr(total)}` : ''}`}
+        <Button className="w-full" disabled={busy || !cart.length || total == null || Boolean(typedCode && memberLoading)} onClick={() => void record()}>
+          {busy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin"/>Recording…</> : cart.length ? `Record sale${total != null ? ` · ${inr(total)}` : ''}` : 'Add an item to record a sale'}
         </Button>
 
         <div className="border-t pt-3">
