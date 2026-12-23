@@ -24,6 +24,8 @@ import { SessionTimingLink } from "./session-timing-link"
 import { controllerCharge, controllerLineLabel, controllerPricingEntry, normalizeChargeMode, type ChargeMode } from "@/lib/controller-charge"
 import { CUSTOM_STEP_MINUTES, DURATION_CHIPS, chipDurationLabel, deskBill, durationLabel, flexStartDate, formatRupees, isRollingStart, sessionWindowLabel, slotsForDuration, startChoices } from "@/lib/desk-bill"
 import { creditAuthHeaders } from "@/lib/credit-auth"
+import { bookingFamily, loadFamilyDirectory, type FamilyDirectory, type FamilyTag } from "@/lib/staff-family"
+import { StaffFamilyPicker } from "./staff-family-picker"
 import { useAccess } from "@/app/context/AccessContext"
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card"
@@ -637,6 +639,15 @@ export function SlotBookingForm({
       setEmail(initialCustomer.email)
     }
   }, [isOpen, initialCustomer])
+  // Family of the owner or staff: they play, that employee pays.
+  const [familyDirectory, setFamilyDirectory] = useState<FamilyDirectory | null>(null)
+  const [familyMode, setFamilyMode] = useState(false)
+  const [family, setFamily] = useState<FamilyTag | null>(null)
+  const pickFamily = (tag: FamilyTag | null) => {
+    setFamily(tag)
+    setName(tag?.name || ""); setPhone(""); setEmail("")
+    setErrors(({ name: _name, ...rest }) => rest)
+  }
   const [passUid, setPassUid] = useState('')
   const [validatedPass, setValidatedPass] = useState<UserPassOption | null>(null)
   const [passError, setPassError] = useState('')
@@ -936,6 +947,7 @@ export function SlotBookingForm({
   useEffect(() => {
     if (isOpen) return
     setName(""); setEmail(""); setPhone("")
+    setFamilyMode(false); setFamily(null)
     setPhoneSuggestions([]); setNameSuggestions([]); setEmailSuggestions([]); setFocusedInput(""); setSuggestionError("")
     setIsSquadMode(false); setSquadPlayerCount(2); setSquadMembers([]); setSquadMemberSuggestions({}); setFocusedSquadMemberId(null)
     setSelectedMeals([]); setWaiveOffAmount(0); setExtraControllerQty(0)
@@ -1328,6 +1340,8 @@ useEffect(() => {
   }
 
   const matchedPrimaryUser = useMemo(() => {
+    if (family) return { id: family.userId, name: family.name, email: "", phone: "" } as UserSuggestion
+    if (familyMode) return null
     const normalizedEmail = email.trim().toLowerCase()
     const normalizedPhone = phone.trim()
     const normalizedName = name.trim().toLowerCase()
@@ -1337,7 +1351,24 @@ useEffect(() => {
       const byName = normalizedName && user.name?.trim().toLowerCase() === normalizedName
       return Boolean(byEmail || byPhone || (byName && (normalizedEmail || normalizedPhone)))
     }) || null
-  }, [userList, email, phone, name])
+  }, [userList, email, phone, name, family, familyMode])
+  // Gamer credit is the payer's: the employee's own account for a family session.
+  const creditUserId = family ? family.creditUserId : matchedPrimaryUser?.id
+  const creditCustomer = family
+    ? { userId: family.creditUserId, name: family.staffName, email: "", phone: "" }
+    : { userId: matchedPrimaryUser?.id ?? null, name, email, phone }
+
+  useEffect(() => {
+    if (!isOpen || !settingsVendorId) return
+    let cancelled = false
+    setFamilyDirectory(null)
+    // Without this list the option stays hidden; everything else in the form still works.
+    if (preset?.mode !== "extend") loadFamilyDirectory(settingsVendorId).then(data => { if (!cancelled) setFamilyDirectory(data) }).catch(() => {})
+    else if (preset.extendsBookingId) void bookingFamily(settingsVendorId, Number(preset.extendsBookingId)).then(tag => {
+      if (!cancelled && tag) { setFamilyMode(true); pickFamily(tag) }
+    })
+    return () => { cancelled = true }
+  }, [isOpen, settingsVendorId, preset?.mode, preset?.extendsBookingId])
 
   const availableCreditAmount = useMemo(() => {
     if (!creditAccount) return 0
@@ -1356,7 +1387,7 @@ useEffect(() => {
 
   useEffect(() => {
     if (!isOpen || paymentType !== 'Monthly Credit') return
-    if (!matchedPrimaryUser?.id) { setCreditAccount(null); return }
+    if (!creditUserId) { setCreditAccount(null); return }
 
     const vendorId = getVendorIdFromToken()
     if (!vendorId) return
@@ -1366,15 +1397,13 @@ useEffect(() => {
       setCreditAccountLoading(true)
       setCreditAccountError('')
       try {
-        const data = await api.get<any>(`${BOOKING_URL}/api/vendor/${vendorId}/monthly-credit/eligibility/${matchedPrimaryUser.id}`, {
+        const data = await api.get<any>(`${BOOKING_URL}/api/vendor/${vendorId}/monthly-credit/eligibility/${creditUserId}`, {
           headers: creditAuthHeaders(),
           timeoutMs: 10_000,
           retries: 1,
         })
         const accounts = Array.isArray(data?.accounts) ? data.accounts : []
-        const matchedAccount = matchedPrimaryUser?.id
-          ? accounts.find((row: any) => Number(row.user_id) === Number(matchedPrimaryUser.id))
-          : null
+        const matchedAccount = accounts.find((row: any) => Number(row.user_id) === Number(creditUserId))
         if (!cancelled) {
           setCreditAccount(matchedAccount || null)
         }
@@ -1392,7 +1421,7 @@ useEffect(() => {
     return () => {
       cancelled = true
     }
-  }, [isOpen, paymentType, matchedPrimaryUser?.id])
+  }, [isOpen, paymentType, creditUserId])
 
   const handleMealSelectorConfirm = (meals: SelectedMeal[]) => {
     setSelectedMeals(meals)
@@ -1906,7 +1935,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
   const [useMember, setUseMember] = useState(true)
   // Not a member yet: staff can sell a plan here, and it already counts for this session.
   const planSale = useBookingMembershipSale({
-    vendorId: settingsVendorId, enabled: isOpen && !isExtend && can("booking.manage"),
+    vendorId: settingsVendorId, enabled: isOpen && !isExtend && !familyMode && can("booking.manage"),
     userId: matchedPrimaryUser?.id ? Number(matchedPrimaryUser.id) : null, name, phone, membership, paymentType,
   })
   const buyingPlan = planSale.plan
@@ -2019,7 +2048,9 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-white">Credit Account Status</p>
                 <p className="text-xs text-muted-foreground">
-                  {matchedPrimaryUser?.id
+                  {family
+                    ? `${family.staffName}'s account. ${family.name} (${family.relation}) is playing.`
+                    : matchedPrimaryUser?.id
                     ? `Matched customer: ${matchedPrimaryUser.name}`
                     : 'No known customer matched yet. Create credit on the fly if needed.'}
                 </p>
@@ -2055,7 +2086,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
               </div>
             ) : (
               <div className="mt-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-                {creditAccountError || 'No credit account configured for this customer.'}
+                {creditAccountError || `No credit account configured for ${family ? family.staffName : "this customer"}.`}
               </div>
             )}
           </div>
@@ -2218,9 +2249,10 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
   const validateForm = () => {
     const newErrors: Record<string, string> = {}
 
-    if (!name.trim()) newErrors.name = 'Name is required'
-    const phoneRequired = bookingFieldConfig.phone.required
-    const emailRequired = bookingFieldConfig.email.required
+    if (familyMode && !family) newErrors.name = 'Choose who pays and which family member is playing'
+    else if (!name.trim()) newErrors.name = 'Name is required'
+    const phoneRequired = bookingFieldConfig.phone.required && !familyMode
+    const emailRequired = bookingFieldConfig.email.required && !familyMode
     const hasPhone = Boolean(phone.trim())
     const hasEmail = Boolean(email.trim())
 
@@ -2286,7 +2318,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
       if (creditAccountLoading) {
         newErrors.payment = 'Monthly credit account status is still loading'
       } else if (!creditAccount?.is_active) {
-        newErrors.payment = 'Monthly credit account is not configured for this customer'
+        newErrors.payment = `Monthly credit account is not configured for ${family ? family.staffName : 'this customer'}`
       } else if (availableCreditAmount < totalAmount) {
         newErrors.payment = `Available credit is ₹${availableCreditAmount.toFixed(2)}, booking needs ₹${totalAmount.toFixed(2)}`
       }
@@ -2341,6 +2373,8 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         email: bookingFieldConfig.email.visible ? email : '',
         phone: bookingFieldConfig.phone.visible ? (normalizePhone(phone) || phone.trim()) : '',
         userId: soldPlan?.userId ?? matchedPrimaryUser?.id ?? null,
+        // An extension inherits this from the booking it extends.
+        staffFamilyMemberId: family && !isExtend ? family.memberId : undefined,
         bookedDate: normalizeBookedDate(selectedSlots[0]?.date || ''),
         slotId: selectedSlots.map(slot => slot.slot_id),
         // UPI QR bookings start as pay-after-session; the QR payment then marks them paid.
@@ -2577,14 +2611,14 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
       ? `Next booking on ${code}${busyFrom ? ` at ${busyFrom}` : ""}${maxMinutes ? `: max +${durationLabel(maxMinutes)}` : ": no time left to extend"}.`
       : !flexMode && timeStatus ? timeStatus : ""
     const extendChoices = [15, 30, 45, 60, 90, 120]
-    const needsPlayer = !name.trim() || (bookingFieldConfig.phone.visible && bookingFieldConfig.phone.required && !phone.trim())
+    const needsPlayer = !family && (!name.trim() || (bookingFieldConfig.phone.visible && bookingFieldConfig.phone.required && !phone.trim()))
     return createPortal(
       <div style={{ zIndex: overlayZIndex }} className="fixed inset-0 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm" onKeyDown={confirmOnEnter}>
         <div role="dialog" aria-modal="true" aria-label="Extend session" data-booking-form style={{ maxWidth: 480 }} className="slot-booking-modal flex max-h-[92vh] w-full flex-col overflow-hidden rounded-xl border shadow-xl">
           <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
             <div className="min-w-0">
               <h2 className="text-lg font-semibold text-foreground">Extend session</h2>
-              <p className="mt-0.5 truncate text-sm text-muted-foreground">{code} · {name || "Guest"}</p>
+              <p className="mt-0.5 truncate text-sm text-muted-foreground">{code} · {name || "Guest"}{family ? ` · ${family.staffName}'s ${family.relation.toLowerCase()}, ${family.staffName} pays` : ""}</p>
             </div>
             <button type="button" onClick={onClose} aria-label="Close" className="slot-booking-modal-close rounded-lg p-2"><X className="h-5 w-5" /></button>
           </div>
@@ -2656,7 +2690,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
           </div>
         </div>
         <CreditAccountModal open={showCreditAccountModal} vendorId={getVendorIdFromToken()}
-          customer={{ userId: matchedPrimaryUser?.id ?? null, name, email, phone }}
+          customer={creditCustomer}
           onClose={() => setShowCreditAccountModal(false)}
           onCreated={({ account }) => { setCreditAccount(account); setShowCreditAccountModal(false) }} />
       </div>,
@@ -2930,7 +2964,20 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                 {rateFixNote?.ok && !stationOffCard && <p role="status" className="mt-2 text-xs text-emerald-400">{rateFixNote.text}</p>}
               </FormSection>
 
-              <FormSection label="Player">
+              <FormSection label="Player" aside={familyDirectory?.available && (
+                <div className={segGroup} role="radiogroup" aria-label="Who is playing">
+                  {[false, true].map(mode => (
+                    <button key={String(mode)} type="button" role="radio" aria-checked={familyMode === mode} disabled={isSubmitting || submissionUncertain}
+                      onClick={() => { if (familyMode !== mode) { setFamilyMode(mode); pickFamily(null); setErrors({}) } }}
+                      className={segItem(familyMode === mode)}>{mode ? "Staff family" : "Gamer"}</button>
+                  ))}
+                </div>
+              )}>
+              {familyMode && familyDirectory && settingsVendorId ? (
+                <StaffFamilyPicker vendorId={settingsVendorId} directory={familyDirectory} value={family} canRemove={can("staff.manage")}
+                  disabled={isSubmitting || submissionUncertain} error={errors.name} onPick={pickFamily}
+                  onStaffChange={staff => setFamilyDirectory(prev => prev && { ...prev, staff })} />
+              ) : (<>
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div className="relative">
                         <input
@@ -3108,6 +3155,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                   }}>Retry</button>
                 </p>
               )}
+              </>)}
               </FormSection>
 
               <FormSection label="Players">
@@ -3299,19 +3347,15 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
           <CreditAccountModal
             open={showCreditAccountModal}
             vendorId={getVendorIdFromToken()}
-            customer={{
-              userId: matchedPrimaryUser?.id ?? null,
-              name,
-              email,
-              phone,
-            }}
+            customer={creditCustomer}
             onClose={() => setShowCreditAccountModal(false)}
             onCreated={({ account, user }) => {
               setCreditAccount(account)
+              setShowCreditAccountModal(false)
+              if (family) return // the account is the employee's; the player stays the family member
               setName(user.name)
               setEmail(user.email || '')
               setPhone(user.phone || '')
-              setShowCreditAccountModal(false)
               setUserList((prev) => {
                 const nextUser = { id: user.userId || undefined, name: user.name, email: user.email || '', phone: user.phone || '' }
                 const filtered = prev.filter((row) => !(row.id && nextUser.id && Number(row.id) === Number(nextUser.id)))

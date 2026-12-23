@@ -1,6 +1,7 @@
 import { buttonVariants } from "@/components/ui/button-variants";
 import { cafeCall, rupees } from "@/lib/cafe-api";
 import { creditAuthHeaders } from "@/lib/credit-auth";
+import { bookingFamily } from "@/lib/staff-family";
 import { AnimatePresence, motion } from "framer-motion";
 import { IndianRupee, CreditCard, Smartphone, X, CheckCircle, Loader2, Wallet, QrCode, Info } from "lucide-react";
 import { billFormatter, chargeUnmetered, collectLabel, kioskDueWithUnmetered, longOvertimeState, sessionStrip } from "@/lib/end-session-bill";
@@ -463,9 +464,11 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       setCreditAccountLoading(true);
       setCreditAccountError("");
       try {
-        const [usersRes, accountsRes] = await Promise.all([
+        const bookingId = resolveBookingId(selectedSlot);
+        const [usersRes, accountsRes, family] = await Promise.all([
           fetch(`${BOOKING_URL}/api/vendor/${vendorId}/users`, { headers }),
           fetch(`${BOOKING_URL}/api/vendor/${vendorId}/monthly-credit/accounts`, { headers }),
+          bookingId ? bookingFamily(vendorId, Number(bookingId)) : null,
         ]);
         const usersData = await usersRes.json();
         const accountsData = await accountsRes.json();
@@ -476,7 +479,10 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
           throw new Error(accountsData?.message || accountsData?.error || "Unable to load credit account");
         }
         const users = Array.isArray(usersData) ? usersData : [];
-        const matchedUser =
+        // A staff family session goes on the employee's credit, not the family member's.
+        const matchedUser = family?.creditUserId ? {
+          ...users.find((row: any) => Number(row.id) === family.creditUserId), id: family.creditUserId, name: family.staffName,
+        } :
           users.find((row: any) => Number(row.id) === Number(selectedSlot.userId)) ||
           users.find((row: any) => String(row.name || "").trim().toLowerCase() === String(selectedSlot.username || "").trim().toLowerCase()) ||
           null;
@@ -1106,8 +1112,8 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                   {paymentMode === "credit" && payableAmount > 0 && (
                     <div className="mt-2 rounded-md border border-border bg-card px-3 py-2 text-xs">
                       {creditAccountLoading ? <InlineSkeleton className="w-40" label="Loading credit account" />
-                        : creditAccount?.is_active ? <span className="text-muted-foreground">Credit available {fmt(availableCreditAmount)}{availableCreditAmount < bookingPayable ? " · not enough" : ""}</span>
-                        : <span className="flex items-center justify-between gap-2 text-red-300">{creditAccountError || "No credit account for this gamer."}<button type="button" onClick={() => setShowCreditAccountModal(true)} className={buttonVariants({ variant: "soft-info", size: "sm" })}>Create</button></span>}
+                        : creditAccount?.is_active ? <span className="text-muted-foreground">Credit available{selectedUserProfile?.name ? ` for ${selectedUserProfile.name}` : ""} {fmt(availableCreditAmount)}{availableCreditAmount < bookingPayable ? " · not enough" : ""}</span>
+                        : <span className="flex items-center justify-between gap-2 text-red-300">{creditAccountError || `No credit account for ${selectedUserProfile?.name || "this gamer"}.`}<button type="button" onClick={() => setShowCreditAccountModal(true)} className={buttonVariants({ variant: "soft-info", size: "sm" })}>Create</button></span>}
                     </div>
                   )}
 

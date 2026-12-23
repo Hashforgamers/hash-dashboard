@@ -3,6 +3,8 @@ import HistoryImport from "./history-import";
 import { GamerName } from "./gamer-profile-host";
 import CafeAuditPanel from "./cafe-audit-panel";
 import ShiftReport from "./shift/shift-report";
+import StaffFamilyReport from "./staff-family-report";
+import type { StaffFamilyCharge } from "@/lib/staff-family";
 import { cafeCall, type Shift } from "@/lib/cafe-api";
 import {Button} from "@/components/ui/button";
 import { httpJson } from "@/lib/http-client";
@@ -69,6 +71,7 @@ interface Transaction {
   staffName?: string;
   shiftStaff?: string | null;
   shiftId?: string | null;
+  staffFamily?: StaffFamilyCharge | null;
   baseAmount?: number;
   mealsAmount?: number;
   controllerAmount?: number;
@@ -122,6 +125,7 @@ type ColumnKey =
   | "sourceChannel"
   | "staffName"
   | "shiftStaff"
+  | "staffFamily"
   | "breakup"
   | "gst"
   | "totalWithTax";
@@ -131,6 +135,7 @@ const transactionColumns: Array<{ key: ColumnKey; label: string }> = [
   { key: "slotDate", label: "Booking Date" },
   { key: "slotTime", label: "Transaction Time" },
   { key: "userName", label: "User Name" },
+  { key: "staffFamily", label: "Staff Family" },
   { key: "amount", label: "Amount" },
   { key: "appFeeAmount", label: "App Fee" },
   { key: "netAmount", label: "Net Amount" },
@@ -194,7 +199,7 @@ export function TransactionTable() {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
   };
 
-  const [reportView,setReportView]=useState<'bookings'|'settlement'|'ledger'|'shifts'>('bookings');
+  const [reportView,setReportView]=useState<'bookings'|'settlement'|'ledger'|'shifts'|'family'>('bookings');
   const api = useApiClient();
   const [downloading, setDownloading] = useState(false);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -240,6 +245,7 @@ export function TransactionTable() {
     sourceChannel: true,
     staffName: true,
     shiftStaff: true,
+    staffFamily: true,
     breakup: true,
     gst: true,
     totalWithTax: true,
@@ -292,6 +298,7 @@ export function TransactionTable() {
         t.paymentUseCase || "",
         t.sourceChannel || "",
         t.staffName || "",
+        t.staffFamily ? `${t.staffFamily.staffName} ${t.staffFamily.memberName}` : "",
       ].map((field) => String(field).toLowerCase()
       );
       const isSearchMatch = searchFields.some((field) =>
@@ -700,6 +707,12 @@ export function TransactionTable() {
         return <TableCell className="px-4 py-3 text-muted-foreground">{transaction.staffName || "-"}</TableCell>;
       case "shiftStaff":
         return <TableCell className="px-4 py-3 text-muted-foreground">{transaction.shiftStaff ? `${transaction.shiftStaff}'s shift` : "No shift"}</TableCell>;
+      case "staffFamily":
+        return (
+          <TableCell className="whitespace-nowrap px-4 py-3 text-muted-foreground">
+            {transaction.staffFamily ? <><span className="text-foreground">{transaction.staffFamily.staffName}</span> pays ({transaction.staffFamily.relation.toLowerCase()})</> : "-"}
+          </TableCell>
+        );
       case "breakup":
         return (
           <TableCell className="px-4 py-3 text-xs text-muted-foreground">
@@ -741,8 +754,9 @@ export function TransactionTable() {
     return <SectionSkeleton variant="table" rows={8} label="Loading transactions…" />;
   }
 
-  const reportTabs=<nav className="flex gap-2 border-b pb-2" aria-label="Transaction report views"><Button variant={reportView==='bookings'?'secondary':'ghost'} onClick={()=>setReportView('bookings')}>Booking transactions</Button><Button variant={reportView==='settlement'?'secondary':'ghost'} onClick={()=>setReportView('settlement')}>Settlement</Button><Button variant={reportView==='ledger'?'secondary':'ghost'} onClick={()=>setReportView('ledger')}>Money & wallet ledger</Button><Button variant={reportView==='shifts'?'secondary':'ghost'} onClick={()=>setReportView('shifts')}>Shifts & cash drawer</Button>{vendorId && <HistoryImport key={vendorId} vendor={vendorId} />}</nav>;
+  const reportTabs=<nav className="flex flex-wrap gap-2 border-b pb-2" aria-label="Transaction report views"><Button variant={reportView==='bookings'?'secondary':'ghost'} onClick={()=>setReportView('bookings')}>Booking transactions</Button><Button variant={reportView==='settlement'?'secondary':'ghost'} onClick={()=>setReportView('settlement')}>Settlement</Button><Button variant={reportView==='ledger'?'secondary':'ghost'} onClick={()=>setReportView('ledger')}>Money & wallet ledger</Button><Button variant={reportView==='shifts'?'secondary':'ghost'} onClick={()=>setReportView('shifts')}>Shifts & cash drawer</Button><Button variant={reportView==='family'?'secondary':'ghost'} onClick={()=>setReportView('family')}>Staff family</Button>{vendorId && <HistoryImport key={vendorId} vendor={vendorId} />}</nav>;
   if(reportView==='settlement')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}<div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">Date-wise settlement for {appliedFromDate} to {appliedToDate}. Change the dates on Booking transactions.</p><Button variant="outline" onClick={()=>downloadFilteredData()} disabled={downloading}><Download className="h-4 w-4 mr-2" />{downloading?"Preparing...":"Download report"}</Button></div><SettlementSummaryPanel vendorId={vendorId} from={appliedFromDate} to={appliedToDate}/></div>;
+  if(reportView==='family')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}<p className="text-sm text-muted-foreground">Family of the owner and staff, {appliedFromDate} to {appliedToDate}. Change the dates on Booking transactions.</p>{loadError&&<div role="alert" className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300"><span>{loadError}</span><Button size="sm" variant="outline" onClick={()=>setReloadKey(k=>k+1)}>Retry</Button></div>}{(!loadError||transactions.length>0)&&<StaffFamilyReport rows={transactions}/>}</div>;
   if(reportView==='shifts')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}{vendorId&&<ShiftReport key={vendorId} vendorId={vendorId}/>}</div>;
   if(reportView==='ledger')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}{vendorId&&<CafeAuditPanel key={vendorId} vendorId={vendorId}/>}</div>;
   return (
@@ -1028,6 +1042,7 @@ export function TransactionTable() {
                   <p className="text-xs text-muted-foreground">
                     Booking #{transaction.bookingId ?? "-"} · {transaction.slotDate} {transaction.slotTime}
                   </p>
+                  {transaction.staffFamily && <p className="text-xs text-foreground">{transaction.staffFamily.staffName} pays ({transaction.staffFamily.relation.toLowerCase()})</p>}
                 </div>
                 <Badge variant="outline" className={`text-xs ${getSettlementBadgeClass(transaction.settlementStatus)}`}>
                   {transaction.settlementStatus || "-"}
