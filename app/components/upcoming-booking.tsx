@@ -5,6 +5,8 @@ import { StatusPill } from "./live-session-due";
 
 import { creditAuthHeaders } from "@/lib/credit-auth"
 import { SessionConsoleDialog, type SessionConsole } from "./session-console-dialog";
+import { PcAccessChoice, giveWholePc, useWholePc } from "./whole-pc";
+import type { PcAccess } from "@/lib/whole-pc";
 import UpcomingSlotManager from "./upcoming-slot-manager";
 import { BookingQuickView } from "./booking-quick-view";
 import { Card } from "@/components/ui/card";
@@ -302,6 +304,8 @@ export function UpcomingBookings({
 
   // State for modal and console selection
   const [startCard, setStartCard] = useState(false);
+  const [pcAccess, setPcAccess] = useState<PcAccess>("kiosk");
+  const wholePc = useWholePc(startCard);
   const [selectedSystem, setSelectedSystem] = useState("");
   const [availableConsoles, setAvailableConsoles] = useState<SessionConsole[]>([]);
   const [selectedConsoleIds, setSelectedConsoleIds] = useState<number[]>([]);
@@ -666,6 +670,7 @@ export function UpcomingBookings({
     setIsPcSquadStart(pcSquad);
     setRequiredConsoleCount(neededConsoles);
     setSelectedConsoleIds([]);
+    setPcAccess("kiosk");
     setStartCard(true);
     // Stations held at booking (linked rate or custom start) are preselected; a booking made
     // with "Auto-assign" only narrows the list to its rate card's consoles, if any.
@@ -763,6 +768,7 @@ export function UpcomingBookings({
         }
 
         setStartCard(false);
+        if (pcAccess === "whole" && vendorId) void giveWholePc(vendorId, effectiveSelected, bookingIds.map(Number));
         setRefreshSlots((prev) => !prev);
         
         setUpcomingBookings(prev => 
@@ -960,7 +966,7 @@ export function UpcomingBookings({
           loading={isLoading}
           submitting={isSubmitting}
           error={consoleError}
-          note={startCard ? <LateCheckInNote vendorId={Number(vendorId) || null} booking={mergedBookings.find((b: any) => (b.merged_booking_ids || [b.bookingId]).map(String).includes(String(selectedBookingId)))} /> : undefined}
+          note={startCard ? <><PcAccessChoice overview={wholePc.overview} stationIds={availableConsoles.map(c => c.consoleId)} selectedIds={selectedConsoleIds} value={pcAccess} onChange={setPcAccess} disabled={isSubmitting} /><LateCheckInNote vendorId={Number(vendorId) || null} booking={mergedBookings.find((b: any) => (b.merged_booking_ids || [b.bookingId]).map(String).includes(String(selectedBookingId)))} /></> : undefined}
           onSelect={handleConsoleSelection}
           onRetry={() => { if (selectedGameId) fetchAvailableConsoles(selectedGameId, String(vendorId)); }}
           onStart={() => void handleSubmit()}

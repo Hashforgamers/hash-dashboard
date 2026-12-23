@@ -16,6 +16,7 @@ import { BOOKING_URL, DASHBOARD_URL } from "@/src/config/env";
 import { mergeConsecutiveBookings } from "@/app/utils/slot-utils";
 import QrLiveSessions from "./qr-live-sessions";
 import { PcConfirmation, usePcConfirmations } from './pc-confirmation';
+import { WholePcSwitch, useWholePc } from './whole-pc';
 import { SectionSkeleton } from '@/components/ui/section-skeleton';
 import ExtraBookingOverlay from "./extraBookingOverlay";
 import MealDetailsModal from "./mealsDetailmodal";
@@ -646,6 +647,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
   const [error, setError] = useState<string>("");
   const [activeTab, setActiveTab] = useState<'live' | 'history'>('live');
   const pcConfirmations = usePcConfirmations(activeTab === 'live');
+  const wholePc = useWholePc(activeTab === 'live');
   const [historyDate, setHistoryDate] = useState<string>("");
   const [historyRows, setHistoryRows] = useState<any[]>(Array.isArray(initialHistoryBookings) ? initialHistoryBookings : []);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -1253,6 +1255,8 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
                           />
                         </div>
 
+                        <WholePcSwitch consoleId={Number(booking.consoleId)} overview={wholePc.overview} onChanged={() => { void wholePc.refresh(); }} className="mt-3" />
+
                         <div className="mt-3 grid grid-cols-2 gap-1.5 sm:gap-2">
                           {hasMeals ? (
                             <button
@@ -1719,6 +1723,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
                                   </div>
                                 )}
                                 <PcConfirmation status={pcConfirmations.get(bookingIdToCheck)} />
+                                {!isPcSquad && <WholePcSwitch consoleId={Number(booking.consoleId)} overview={wholePc.overview} onChanged={() => { void wholePc.refresh(); }} />}
                               </div>
                             </td>
 
