@@ -9,6 +9,7 @@ export type ActionInfo = { key: string; label: string; group: string; min_role: 
 export type ActionCatalog = {
   groups: { key: string; label: string }[]; actions: ActionInfo[]; stores: string[]; launchers: string[]
   cleanup_targets: string[]; default_cleanup: string[]; role: Role
+  can_control?: boolean // Team Access > PC Remote Control & Files; missing on older servers
 }
 
 export type Command = {
@@ -145,6 +146,10 @@ export function statusTone(status: CommandStatus): "ok" | "warn" | "bad" | "busy
 
 const ROLE_RANK: Record<string, number> = { staff: 1, manager: 2, owner: 3 }
 export const roleAtLeast = (role: string | null | undefined, minimum: Role) => (ROLE_RANK[role || ""] || 0) >= ROLE_RANK[minimum]
+
+/** May this person take control of PCs and send files to them? */
+export const canControlPcs = (catalog?: Pick<ActionCatalog, "role" | "can_control"> | null) =>
+  catalog?.can_control ?? roleAtLeast(catalog?.role, "manager")
 
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes == null || !Number.isFinite(bytes)) return "–"

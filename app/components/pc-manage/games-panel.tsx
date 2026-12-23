@@ -9,7 +9,7 @@ import { useAccess } from "@/app/context/AccessContext"
 import { cafeCall } from "@/lib/cafe-api"
 import { cn } from "@/lib/utils"
 import {
-  STORE_LABELS, ago, defaultInstallTargets, formatBytes, gameFilter, launcherState, pcsNeedingUpdate, remoteSupport, roleAtLeast,
+  STORE_LABELS, ago, defaultInstallTargets, formatBytes, gameFilter, launcherState, pcsNeedingUpdate, remoteSupport, canControlPcs, roleAtLeast,
   type Game, type GamesResponse, type LauncherReport, type LauncherState, type Pc,
 } from "@/lib/pc-manage"
 import { usePcFleet } from "./pcs-panel"
@@ -150,7 +150,7 @@ export function GamesPanel({ vendorId }: { vendorId: number }) {
 
       {install && <InstallDialog vendorId={vendorId} game={install === "new" ? null : install} pcs={fleet.data?.items || []}
         onClose={() => setInstall(null)} onSent={load} onSignIn={pc => { setInstall(null); setConnect({ pc, mode: "control" }) }} />}
-      {connect && <RemoteConnectDialog vendorId={vendorId} request={connect} onClose={() => setConnect(null)}
+      {connect && <RemoteConnectDialog vendorId={vendorId} request={connect} canControl={canControlPcs(fleet.data?.catalog)} onClose={() => setConnect(null)}
         onStart={opts => { setRemote({ pc: connect.pc, opts }); setConnect(null) }} />}
       {remote && <RemoteDesktopView pc={remote.pc} opts={remote.opts} onClose={() => { setRemote(null); fleet.load() }} />}
     </div>

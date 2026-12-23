@@ -23,6 +23,7 @@ type TokenClaims = {
   scope?: string
   vendor_id?: number
   sub?: { id?: number; type?: string }
+  staff?: { role?: string; permissions?: string[] }
 }
 
 function getLoginToken() {
@@ -88,10 +89,10 @@ function isLoginAuthEndpoint(url: string) {
 }
 
 // Refresh calls bypass auth interceptors to avoid recursive refresh/deadlocks.
-async function requestRenewal(url: string, token: string) {
+async function requestRenewal(url: string, token: string, method = "POST") {
   const send = window.__hashOriginalFetch || window.fetch.bind(window)
   const response = await send(url, {
-    method: "POST",
+    method,
     signal: AbortSignal.timeout(12_000),
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json",
       "X-Client-Source": "dashboard", "X-Skip-Auth-Refresh": "1" },
@@ -133,10 +134,10 @@ export async function refreshLoginToken(_reason = "manual"): Promise<string | nu
   return refreshPromise
 }
 
-export async function ensureFreshAccessToken(): Promise<string | null> {
+export async function ensureFreshAccessToken(force = false): Promise<string | null> {
   if (typeof window === "undefined") return null
   const existing = localStorage.getItem(RBAC_TOKEN_KEY)
-  if (!existing || !shouldRefreshSoon(existing) || isLocalDemoToken(existing)) return existing
+  if (!existing || (!force && !shouldRefreshSoon(existing)) || isLocalDemoToken(existing)) return existing
   if (accessRefreshPromise) return accessRefreshPromise
   if (!navigator.onLine || Date.now() < (retryAfter.get(RBAC_TOKEN_KEY) || 0)) return existing
   let claims: TokenClaims
@@ -167,6 +168,26 @@ export async function ensureFreshAccessToken(): Promise<string | null> {
     } finally { accessRefreshPromise = null }
   })()
   return accessRefreshPromise
+}
+
+/** Role and permissions live in the staff token, so a change in Team Access only counts once the token is
+ * renewed. Ask the server what this person may do now and renew when it differs (or when they were disabled:
+ * the renewal is what signs them out). */
+export async function syncStaffAccess(): Promise<void> {
+  const token = localStorage.getItem(RBAC_TOKEN_KEY)
+  if (!token || isLocalDemoToken(token) || shouldRefreshSoon(token) || !navigator.onLine) return
+  try {
+    const claims = jwtDecode<TokenClaims>(token)
+    if (claims.scope !== "vendor_access" || !claims.vendor_id) return
+    const { response, payload } = await requestRenewal(
+      `${DASHBOARD_URL}/api/vendor/${claims.vendor_id}/access/session`, token, "GET")
+    if (localStorage.getItem(RBAC_TOKEN_KEY) !== token) return
+    const list = (permissions?: string[]) => [...(permissions || [])].sort().join()
+    const now = payload?.staff
+    const changed = response.ok && Array.isArray(now?.permissions)
+      && (now.role !== claims.staff?.role || list(now.permissions) !== list(claims.staff?.permissions))
+    if (changed || response.status === 401 || response.status === 403) await ensureFreshAccessToken(true)
+  } catch { /* Offline or an older server: the next check tries again. */ }
 }
 
 // Components may retain an older token in state. Replace it only when its
@@ -209,6 +230,7 @@ export function startBackgroundTokenRefresh() {
   const check = () => {
     void ensureFreshLoginToken(REFRESH_LEAD_SECONDS)
     void ensureFreshAccessToken()
+    if (!document.hidden) void syncStaffAccess()
   }
   const wake = () => {
     if (document.hidden) return

@@ -14,7 +14,7 @@ function fixture(fetch) {
   const window = {...target,fetch,dispatchEvent:e=>events.push(e.type),setInterval:fn=>{intervals.set(1,fn);return 1},clearInterval:id=>intervals.delete(id)};
   const document = {...target,hidden:false,cookie:''};
   const module = {exports:{}};
-  vm.runInNewContext(source,{exports:module.exports,module,require:name=>name==='jwt-decode'?{jwtDecode:t=>JSON.parse(Buffer.from(t,'base64').toString())}:{LOGIN_URL:'https://login.test',DASHBOARD_URL:'https://dashboard.test'},
+  vm.runInNewContext(source,{exports:module.exports,module,require:name=>name==='jwt-decode'?{jwtDecode:t=>JSON.parse(Buffer.from(t,'base64').toString())}:{LOGIN_URL:'https://login.test',DASHBOARD_URL:'https://dashboard.test',isLocalDemoToken:()=>false},
     window,document,localStorage,navigator:{onLine:true},AbortSignal,CustomEvent:class {constructor(type){this.type=type}},Date,URL,Map});
   return {api:module.exports,data,events,listeners,intervals};
 }
@@ -69,4 +69,26 @@ test('long-lived components use the current vendor login without crossing cafes'
   assert.equal(await f.api.renewRequestAuthorization(`Bearer ${token(-1,{sub:{id:1,type:'vendor'}})}`),`Bearer ${current}`);
   const other=token(-1,{sub:{id:2,type:'vendor'}});
   assert.equal(await f.api.renewRequestAuthorization(`Bearer ${other}`),`Bearer ${other}`);
+});
+test('changed access renews the staff token; unchanged access and old servers do not',async()=>{
+  const claims={scope:'vendor_access',jti:'s',vendor_id:7,staff:{id:'1',role:'staff',permissions:['a','b']}};
+  const run=async(status,staff)=>{
+    const calls=[];const next=token(3600,{...claims,staff:{...claims.staff,...staff}});
+    const f=fixture(async(url,init)=>{calls.push(init.method);return init.method==='GET'?response(status,{staff}):response(200,{token:next})});
+    const old=token(3600,claims);f.data.set('rbac_access_token_v1',old);
+    await f.api.syncStaffAccess();
+    return {calls,events:f.events,renewed:f.data.get('rbac_access_token_v1')===next};
+  };
+  assert.deepEqual((await run(200,{role:'staff',permissions:['b','a']})).calls,['GET']);
+  assert.deepEqual((await run(404,undefined)).calls,['GET']);
+  for(const staff of [{role:'staff',permissions:['a']},{role:'manager',permissions:['a','b']}]){
+    const got=await run(200,staff);assert.deepEqual(got.calls,['GET','POST']);assert.ok(got.renewed);assert.ok(got.events.includes('access:renewed'));
+  }
+});
+test('a disabled staff member is signed out at the next access check',async()=>{
+  const f=fixture(async()=>response(403,{}));
+  f.data.set('rbac_access_token_v1',token(3600,{scope:'vendor_access',vendor_id:7,jti:'s',staff:{role:'staff',permissions:[]}}));
+  f.data.set('jwtToken',token(3600));
+  await f.api.syncStaffAccess();
+  assert.equal(f.data.size,0);assert.ok(f.events.includes('auth:expired'));
 });
