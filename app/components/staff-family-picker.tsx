@@ -1,5 +1,5 @@
 "use client"
-import { useState } from "react"
+import { useImperativeHandle, useState, type Ref } from "react"
 import { Loader2, Trash2 } from "lucide-react"
 import { confirmDialog } from "@/app/components/confirm-dialog"
 import { Button } from "@/components/ui/button"
@@ -8,8 +8,12 @@ import { addFamilyMember, familyTag, removeFamilyMember, type FamilyDirectory, t
 
 const field = "h-10 w-full rounded-lg border border-border bg-background px-3 text-sm focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring/40"
 
+/** Confirm and End session call this, so a person typed in without pressing Save still counts.
+ *  "none": nothing is typed. "stopped": it could not be saved, and the picker says why. */
+export type FamilyPickerHandle = { saveTyped: () => Promise<FamilyTag | "none" | "stopped"> }
+
 /** New session and End session: pick the owner or staff member who pays, then which of their family is playing. */
-export function StaffFamilyPicker({ vendorId, directory, value, canRemove, defaultName = "", disabled, error, onStaffChange, onPick }: {
+export function StaffFamilyPicker({ vendorId, directory, value, canRemove, defaultName = "", disabled, error, onStaffChange, onPick, handle }: {
   vendorId: number
   directory: FamilyDirectory
   value: FamilyTag | null
@@ -20,6 +24,7 @@ export function StaffFamilyPicker({ vendorId, directory, value, canRemove, defau
   error?: string
   onStaffChange: (staff: FamilyStaff[]) => void
   onPick: (tag: FamilyTag | null) => void
+  handle?: Ref<FamilyPickerHandle>
 }) {
   const [staffId, setStaffId] = useState(value?.staffId ?? 0)
   const [adding, setAdding] = useState(false)
@@ -30,21 +35,28 @@ export function StaffFamilyPicker({ vendorId, directory, value, canRemove, defau
   const staff = directory.staff.find(row => row.id === staffId)
   const showAdd = !!staff && (adding || !staff.family.length)
 
-  const add = async () => {
-    if (!staff || busy) return
-    if (!name.trim() || !relation) { setProblem("Enter their name and how they are related."); return }
+  const add = async (): Promise<FamilyTag | "stopped"> => {
+    if (!staff || busy) return "stopped"
+    if (!name.trim() || !relation) { setProblem("Enter their name and how they are related."); return "stopped" }
     setBusy(true); setProblem("")
     try {
       const result = await addFamilyMember(vendorId, staff.id, name.trim(), relation)
       onStaffChange(result.staff)
       const saved = result.staff.find(row => row.id === staff.id)
       const member = saved?.family.find(row => row.id === result.member_id)
-      if (saved && member) onPick(familyTag(saved, member))
+      const tag = saved && member ? familyTag(saved, member) : null
+      if (tag) onPick(tag)
       setAdding(false); setName(""); setRelation("")
+      return tag ?? "stopped"
     } catch (e) {
       setProblem(e instanceof Error ? e.message : "Could not save. Please retry.")
+      return "stopped"
     } finally { setBusy(false) }
   }
+
+  useImperativeHandle(handle, () => ({
+    saveTyped: async () => busy || (showAdd && (name.trim() || relation)) ? add() : "none",
+  }))
 
   const remove = async () => {
     if (!value || busy || !(await confirmDialog(`Remove ${value.name} from ${value.staffName}'s family? Past transactions keep their record.`))) return
