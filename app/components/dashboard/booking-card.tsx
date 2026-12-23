@@ -2,8 +2,9 @@
 // Booking actions + details, shared by the Overview rail and the Schedule map.
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
-import { Ban, Copy, Eye, LogIn, Mail, Phone, UserX, UtensilsCrossed, X } from "lucide-react"
+import { Ban, Copy, Eye, LogIn, Mail, Phone, UserPlus, UserX, UtensilsCrossed, X } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { BOOKING_URL } from "@/src/config/env"
 import { creditAuthHeaders } from "@/lib/credit-auth"
@@ -13,6 +14,8 @@ import { istDayOf, paymentLabel, upcomingActions, type WindowBooking } from "@/l
 import { durationLabel, formatRupees } from "@/lib/desk-bill"
 import UpcomingSlotManager from "../upcoming-slot-manager"
 import { ActionButton, CancelBookingDialog, NoShowDialog, useCheckIn } from "./booking-actions"
+import { AddPlayersDialog, PlayerList } from "./session-players"
+import { playersOfRow, type SessionPlayer } from "@/lib/session-players"
 import { InlineSkeleton } from "@/components/ui/section-skeleton"
 
 export type BookingRef = { booking: WindowBooking; code: string; name: string }
@@ -103,6 +106,7 @@ type Details = {
   customer?: { name?: string; phone?: string; email?: string }
   payment?: { method_label?: string; label?: string; total?: number; due?: number; status?: string }
   rate_card?: string | null; meals?: { name: string; quantity: number; total: number }[]; status?: string; squad_players?: number
+  players?: SessionPlayer[]
 }
 
 /**
@@ -119,6 +123,8 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
   const [data, setData] = useState<Details | null>(null)
   const [state, setState] = useState<"loading" | "ready" | "fallback">("loading")
   const [editing, setEditing] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [reload, setReload] = useState(0)
   useEffect(() => {
     if (!vendorId || !booking.bookingId) { setState("fallback"); return }
     const abort = new AbortController()
@@ -127,17 +133,22 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
       .then(json => { if (!abort.signal.aborted) { if (json?.success) { setData(json.booking); setState("ready") } else setState("fallback") } })
       .catch(() => { if (!abort.signal.aborted) setState("fallback") })
     return () => abort.abort()
-  }, [vendorId, booking.bookingId])
+  }, [vendorId, booking.bookingId, reload])
 
   const raw = booking.raw || {}
+  // Until the booking service answers (or on an older one) the live row's own list shows.
+  const rowPlayers = playersOfRow(raw, { name: data?.customer?.name || booking.name, phone: data?.customer?.phone || booking.phone })
+  const players = data?.players && data.players.length >= rowPlayers.length ? data.players : rowPlayers
   const now = Date.now()
   const rules = upcomingActions(booking, now, ms => showClock(istClockOf(ms)))
   const minutes = Math.round((booking.end - booking.start) / 60000)
   const meals = data?.meals?.length ? data.meals.map(m => `${m.quantity}× ${m.name}`).join(", ") : raw.hasMeals ? "Meals added" : null
   const payStatus = data?.payment?.label || (raw ? paymentLabel(raw) : null)
   const created = data?.created_at ? new Date(data.created_at) : null
+  const phone = data?.players?.[0]?.phone || data?.customer?.phone || booking.phone
+  const mainName = data?.players?.[0]?.name || (booking.name && booking.name !== "Guest" && !booking.name.startsWith("••••") ? booking.name : data?.customer?.name || booking.name)
   const rows: [string, React.ReactNode][] = ([
-    ["Phone", (data?.customer?.phone || booking.phone) ? <span className="inline-flex items-center gap-2"><a className="inline-flex items-center gap-1 text-primary hover:underline" href={`tel:${data?.customer?.phone || booking.phone}`}><Phone className="h-3 w-3" />{data?.customer?.phone || booking.phone}</a><button type="button" aria-label="Copy phone" className="text-muted-foreground hover:text-foreground" onClick={() => copyText(String(data?.customer?.phone || booking.phone), "Phone number copied")}><Copy className="h-3 w-3" /></button></span> : null],
+    ["Phone", phone ? <span className="inline-flex items-center gap-2"><a className="inline-flex items-center gap-1 text-primary hover:underline" href={`tel:${phone}`}><Phone className="h-3 w-3" />{phone}</a><button type="button" aria-label="Copy phone" className="text-muted-foreground hover:text-foreground" onClick={() => copyText(phone, "Phone number copied")}><Copy className="h-3 w-3" /></button></span> : null],
     ["Email", (data?.customer?.email || raw.customer_email) ? <a className="inline-flex min-w-0 items-center gap-1 break-all text-primary hover:underline" href={`mailto:${data?.customer?.email || raw.customer_email}`}><Mail className="h-3 w-3 shrink-0" />{data?.customer?.email || raw.customer_email}</a> : null],
     ["Booked via", data?.source_label || null],
     ["Booked by", data?.created_by?.name ? `${data.created_by.name}${data.created_by.role ? ` (${data.created_by.role})` : ""}` : null],
@@ -145,7 +156,6 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
     ["Station", code ? `${code}${name && name !== code ? ` · ${name}` : ""}` : "No station yet (assigned at check-in)"],
     ["When", `${new Date(`${istDayOf(booking.start)}T12:00:00+05:30`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" })} · ${showClock(istClockOf(booking.start))} – ${showClock(istClockOf(booking.end))} · ${durationLabel(minutes)}`],
     ["Rate", data?.rate_card || null],
-    ["Players", Number(data?.squad_players || raw.squadPlayerCount || 1) > 1 ? `Squad of ${data?.squad_players || raw.squadPlayerCount}` : null],
     ["Amount", data?.payment?.total ? formatRupees(data.payment.total) : raw.slot_price ? `${formatRupees(Number(raw.slot_price))} / slot` : null],
     ["Payment", [data?.payment?.method_label, payStatus].filter(Boolean).join(" · ") || null],
     ["Extras", meals],
@@ -156,7 +166,7 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
     <Dialog open onOpenChange={next => { if (!next) onClose() }}>
       <DialogContent className="max-h-[90vh] w-[95vw] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="text-xl">{booking.name && booking.name !== "Guest" && !booking.name.startsWith("••••") ? booking.name : data?.customer?.name || booking.name}</DialogTitle>
+          <DialogTitle className="text-xl">{mainName}</DialogTitle>
           <DialogDescription className="flex flex-wrap items-center gap-2">
             {booking.bookingId && (
               <button type="button" onClick={() => copyText(String(booking.bookingId), `Booking #${booking.bookingId} copied`)} className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-xs tabular-nums text-foreground hover:bg-muted" title="Copy booking number">
@@ -175,6 +185,18 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
             </div>
           ))}
         </dl>
+        {(players.length > 1 || live || !!data?.players) && (
+          <section aria-label="Players" className="space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-sm font-medium text-foreground">{players.length === 1 ? "1 player" : `${players.length} players`}</h3>
+              {live && booking.bookingId && <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)}><UserPlus />Add players</Button>}
+            </div>
+            <PlayerList players={players} vendorId={vendorId} bookingId={booking.bookingId} canEdit={state === "ready" && !!data?.players}
+              onSaved={next => { setData(d => d && { ...d, players: next }); onAfter() }} />
+          </section>
+        )}
+        {adding && booking.bookingId && <AddPlayersDialog vendorId={vendorId} bookingId={booking.bookingId} station={code || "Session"}
+          onClose={() => setAdding(false)} onDone={() => { setReload(n => n + 1); onAfter() }} />}
         {state === "fallback" && <p className="text-xs text-muted-foreground">How it was booked and payment method show here once the booking service is updated.</p>}
         {live && onMeals && (
           <button type="button" onClick={onMeals} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border text-sm font-medium text-foreground hover:bg-muted">

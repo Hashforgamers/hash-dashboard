@@ -275,6 +275,7 @@ export type BookingPreset = {
   customer?: { name: string; phone: string; email: string }
   extendsBookingId?: number
   date?: string // yyyy-mm-dd (IST); Schedule map books future days
+  players?: number // extend: everyone playing now
   mode?: "extend" // compact Extend session sheet: station, player and start are fixed
 }
 
@@ -1846,6 +1847,12 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     }
   }, [squadSupported, isSquadMode])
 
+  // Extending a group: the extra time is priced for everyone playing (PCs extend one station at a time).
+  const extendPlayers = preset?.mode === "extend" && squadConsoleGroup !== "pc" ? Math.min(preset.players || 1, squadSupported ? squadMaxPlayers : 1) : 1
+  useEffect(() => {
+    if (isOpen && extendPlayers > 1 && (!isSquadMode || squadPlayerCount !== extendPlayers)) { setIsSquadMode(true); setSquadPlayerCount(extendPlayers) }
+  }, [isOpen, extendPlayers, isSquadMode, squadPlayerCount])
+
   useEffect(() => {
     if (!isSquadMode && squadPlayerCount !== 2) {
       setSquadPlayerCount(2)
@@ -1888,12 +1895,12 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
 
   useEffect(() => {
     if (!supportsExtraController) return
-    const nextFare = controllerCharge({ base: controllerPricingConfig.base_price, tiers: controllerPricingConfig.tiers, quantity: extraControllerQty,
+    const nextFare = isExtend && flexQuote?.extension_controller_fare != null ? flexQuote.extension_controller_fare : controllerCharge({ base: controllerPricingConfig.base_price, tiers: controllerPricingConfig.tiers, quantity: extraControllerQty,
       mode: controllerChargeMode, minutes: sessionMinutes || null })
     if (nextFare !== extraControllerFare) {
       setExtraControllerFare(nextFare)
     }
-  }, [controllerPricingConfig, extraControllerQty, extraControllerFare, supportsExtraController, controllerChargeMode, sessionMinutes])
+  }, [controllerPricingConfig, extraControllerQty, extraControllerFare, supportsExtraController, controllerChargeMode, sessionMinutes, isExtend, flexQuote])
 
   const mealsTotal = selectedMeals.reduce((sum, meal) => sum + meal.total, 0)
   const consoleUnitTotal = selectedSlots.reduce((sum, slot) => sum + getEffectivePrice(slot), 0)
@@ -2287,7 +2294,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         newErrors.squad = `Maximum ${cardPlayerCap} players on this rate`
       }
       // Extra-player details are optional. Only a mistyped mobile number blocks;
-      // a row with just a name or just a number is simply not saved.
+      // a name alone is saved, a number without a name is not.
       const badMemberPhone = squadMembers.find((m) => m.phone.trim() && phoneError(m.phone))
       if (badMemberPhone) {
         newErrors.squad_members = `${badMemberPhone.name.trim() || 'Player'}: ${phoneError(badMemberPhone.phone)}`
@@ -2420,7 +2427,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
           pricingMode: squadPlatformRule.pricing_mode,
           members: isSquadMode
             ? squadMembers
-                .filter((m) => m.name.trim() && m.phone.trim())
+                .filter((m) => m.name.trim()) // a mobile number is optional; the name alone is kept
                 .map((m) => ({ name: m.name.trim(), phone: normalizePhone(m.phone) || m.phone.trim() }))
             : [],
         }
@@ -2618,7 +2625,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
           <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
             <div className="min-w-0">
               <h2 className="text-lg font-semibold text-foreground">Extend session</h2>
-              <p className="mt-0.5 truncate text-sm text-muted-foreground">{code} · {name || "Guest"}{family ? ` · ${family.staffName}'s ${family.relation.toLowerCase()}, ${family.staffName} pays` : ""}</p>
+              <p className="mt-0.5 truncate text-sm text-muted-foreground">{code} · {name || "Guest"}{family ? ` · ${family.staffName}'s ${family.relation.toLowerCase()}, ${family.staffName} pays` : ""}{isSquadMode ? ` · ${squadPlayerCount} players` : ""}</p>
             </div>
             <button type="button" onClick={onClose} aria-label="Close" className="slot-booking-modal-close rounded-lg p-2"><X className="h-5 w-5" /></button>
           </div>
@@ -5949,7 +5956,7 @@ useEffect(() => {
     }
     handleConsoleChange(consoleItem.type)
     setBookingPreset(detail?.stationId ? {
-      stationId: detail.stationId, startClock: detail.startClock, durationMin: detail.durationMin,
+      stationId: detail.stationId, players: detail.players, startClock: detail.startClock, durationMin: detail.durationMin,
       customer: detail.customer ? { name: detail.customer.name, phone: detail.customer.phone, email: detail.customer.email || "" } : undefined,
       extendsBookingId: detail.extendsBookingId, date: detail.date, mode: detail.mode,
     } : null)

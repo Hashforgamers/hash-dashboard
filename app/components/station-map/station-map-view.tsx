@@ -4,7 +4,7 @@ import { createPortal } from "react-dom"
 import { toast } from "sonner"
 import {
   AlertTriangle, ArrowRightLeft, Check, Clock, Eye, LayoutGrid, LogIn, Maximize2, Minus, Move, Phone, Play, Plus, Power, RotateCcw, Tag, Trash2, X,
-  UtensilsCrossed,
+  UtensilsCrossed, UserPlus, Pencil,
 } from "lucide-react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Button } from "@/components/ui/button"
@@ -22,6 +22,8 @@ import { formatRupees } from "@/lib/desk-bill"
 import { istDate } from "@/lib/flex-booking"
 import { bookingWindowOf, dropValidity, extensionStart, type WindowBooking } from "@/lib/schedule-map"
 import { BookingDetailsDialog } from "../dashboard/booking-card"
+import { AddPlayersDialog } from "../dashboard/session-players"
+import { playersOfRow } from "@/lib/session-players"
 import { useCheckIn } from "../dashboard/booking-actions"
 import { needsMove, walkInWindow } from "@/lib/station-move"
 import MealDetailsModal from "../mealsDetailmodal"
@@ -115,6 +117,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   const [endSlot, setEndSlot] = useState<any | null>(null)
   const [endKiosk, setEndKiosk] = useState<KioskEndTarget | null>(null)
   const [details, setDetails] = useState<Station | null>(null)
+  const [addingPlayers, setAddingPlayers] = useState<{ bookingId: number; code: string } | null>(null)
   const [meals, setMeals] = useState<{ bookingId: string; name: string; station?: string } | null>(null)
   // The tile under the pointer while placing a booking (drag or tap).
   const [dropHover, setDropHover] = useState<number | null>(null)
@@ -355,6 +358,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
       date: istDate(new Date(next.start)), startClock: istClockOf(next.start), durationMin: minutes + next.overtimeMinutes,
       customer: s.player ? { name: s.player, phone: s.phone } : undefined,
       extendsBookingId: next.extendsBookingId ?? undefined,
+      players: playersOfRow(s.liveSlot).length,
     })
     if (!handled) toast.info("Booking form is still loading. Try again in a moment.")
   }
@@ -579,6 +583,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
                         <PopoverContent side="right" align="start" sideOffset={8} collisionPadding={12} className="max-h-[var(--radix-popover-content-available-height)] w-[320px] overflow-y-auto bg-popover p-0">
                           <StationPopover station={s} now={now} showClock={showClock} canBook={canBook}
                             onStart={() => startSession(s)} onCheckIn={() => checkInBooking(s)} onExtend={m => extend(s, m)} onEnd={() => endSession(s)}
+                            onAddPlayers={() => { setOpenId(null); if (s.bookingId) setAddingPlayers({ bookingId: s.bookingId, code: s.code }) }}
                             onDetails={() => { setOpenId(null); setDetails(s) }} onClose={() => setOpenId(null)}
                             onMeals={() => { setOpenId(null); if (s.bookingId) setMeals({ bookingId: String(s.bookingId), name: s.player || "Guest", station: s.code }) }}
                             manage={manageable && consoleById.get(s.id) ? (
@@ -625,6 +630,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
       {endKiosk && <KioskSessionEndDialog vendorId={vendorId} target={endKiosk} onClose={() => setEndKiosk(null)} onDone={refreshAll} />}
       {manageable && consoleActions.dialogs}
       {meals && <MealDetailsModal isOpen onClose={() => setMeals(null)} bookingId={meals.bookingId} customerName={meals.name} stationLabel={meals.station} initialMode="add" vendorId={vendorId ? String(vendorId) : undefined} />}
+      {addingPlayers && <AddPlayersDialog vendorId={vendorId} bookingId={addingPlayers.bookingId} station={addingPlayers.code} onClose={() => setAddingPlayers(null)} onDone={refreshAll} />}
       {details && (
         <BookingDetailsDialog live vendorId={vendorId} onMeals={() => { const d = details; setDetails(null); if (d.bookingId) setMeals({ bookingId: String(d.bookingId), name: d.player || "Guest", station: d.code }) }} code={details.code} name={details.fullName}
           booking={(details.liveSlot && bookingWindowOf(details.liveSlot)) || {
@@ -637,7 +643,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   )
 }
 
-function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckIn, onExtend, onEnd, onDetails, onClose, onMeals, manage }: {
+function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckIn, onExtend, onEnd, onAddPlayers, onDetails, onClose, onMeals, manage }: {
   /** Console details and Edit / Release / More, as in the List view. */
   manage?: React.ReactNode
   onMeals: () => void
@@ -649,6 +655,7 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
   onStart: () => void
   onExtend: (minutes: number) => void
   onEnd: () => void
+  onAddPlayers: () => void
   onDetails: () => void
   onClose: () => void
 }) {
@@ -658,6 +665,7 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
   const tail = phoneTail(s.phone)
   const clock = (ms: number) => showClock(istClockOf(ms))
   const label = "t-label"
+  const players = live && s.liveSlot ? playersOfRow(s.liveSlot, { name: s.player, phone: s.phone }) : []
   return (
     <div className="text-sm">
       <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
@@ -698,6 +706,32 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
             <div><dt className={label}>Rate</dt><dd className="mt-0.5 text-foreground">{s.slotPrice != null ? `${formatRupees(s.slotPrice)} / slot` : s.typeName}</dd></div>
             <div><dt className={label}>Amount</dt><dd className={cn("mt-0.5 tabular-nums", s.amountDue > 0 || overtime ? "text-amber-300" : "text-emerald-300")}>{s.amountDue > 0 ? `${formatRupees(s.amountDue)} due` : overtime ? "Paid + extra time due" : "Paid"}</dd></div>
           </dl>
+          {players.length > 0 && (
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <p className={label}>{players.length === 1 ? "1 player" : `${players.length} players`}</p>
+                {canBook && s.bookingId && (<span className="flex items-center">
+                  <button type="button" onClick={onDetails} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
+                    <Pencil className="h-3 w-3" />Edit names
+                  </button>
+                  <button type="button" onClick={onAddPlayers} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-primary hover:bg-primary/10">
+                    <UserPlus className="h-3.5 w-3.5" />Add players
+                  </button>
+                </span>)}
+              </div>
+              {players.length > 1 && (
+                <ul className="mt-1 space-y-1 text-xs">
+                  {players.map(p => (
+                    <li key={p.position} className="flex items-center justify-between gap-2">
+                      {p.name ? <span className="truncate text-foreground">{p.name}</span>
+                        : <button type="button" onClick={onDetails} className="text-amber-300 underline-offset-2 hover:underline">Player {p.position}: name not added</button>}
+                      {phoneTail(p.phone || "") && <span className="shrink-0 tabular-nums text-muted-foreground">•••• {phoneTail(p.phone || "")}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <button type="button" onClick={onMeals} disabled={!s.bookingId}
             className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-card text-sm font-medium text-foreground transition-colors hover:border-primary/60 hover:bg-primary/10 disabled:opacity-45">
             <UtensilsCrossed className="h-3.5 w-3.5" />Add meal / snacks
