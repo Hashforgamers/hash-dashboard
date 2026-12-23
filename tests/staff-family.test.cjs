@@ -45,3 +45,11 @@ test('the Excel report says who pays for whom, and money formulas still point at
   book.eachSheet(ws=>ws.eachRow(r=>r.eachCell(c=>{if(String(c.formula||'').includes(`$${letter}`)||String(c.formula||'').includes(`!${letter}`))used=true})))
   assert.ok(used)
 })
+
+test('End session sends every booking on the bill, and null puts it back on the gamer',async()=>{
+  const sent=[]
+  const api=loadLib('staff-family',{...stubs,fetch:async(url,init)=>{sent.push([url,init.method,JSON.parse(init.body)]);return {ok:true,json:async()=>({success:true})}}})
+  await api.setBookingFamily(1,7,[7,8],3);await api.setBookingFamily(1,7,[7],null)
+  assert.deepEqual(sent,[['https://booking/api/vendor/1/bookings/7/staff-family','PUT',{member_id:3,booking_ids:[7,8]}],
+    ['https://booking/api/vendor/1/bookings/7/staff-family','PUT',{member_id:null,booking_ids:[7]}]])
+})

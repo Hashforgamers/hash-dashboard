@@ -1,7 +1,8 @@
 import { buttonVariants } from "@/components/ui/button-variants";
 import { cafeCall, rupees } from "@/lib/cafe-api";
 import { creditAuthHeaders } from "@/lib/credit-auth";
-import { bookingFamily } from "@/lib/staff-family";
+import { bookingFamily, loadFamilyDirectory, setBookingFamily, type FamilyDirectory, type FamilyTag } from "@/lib/staff-family";
+import { StaffFamilyPicker } from "./staff-family-picker";
 import { AnimatePresence, motion } from "framer-motion";
 import { IndianRupee, CreditCard, Smartphone, X, CheckCircle, Loader2, Wallet, QrCode, Info } from "lucide-react";
 import { billFormatter, chargeUnmetered, collectLabel, kioskDueWithUnmetered, longOvertimeState, sessionStrip } from "@/lib/end-session-bill";
@@ -160,6 +161,11 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const [creditAccountError, setCreditAccountError] = useState("");
   const [selectedUserProfile, setSelectedUserProfile] = useState<VendorUserSummary | null>(null);
   const [showCreditAccountModal, setShowCreditAccountModal] = useState(false);
+  // Family of the owner or staff: they played, that employee pays. Saved when the session is ended.
+  const [familyDirectory, setFamilyDirectory] = useState<FamilyDirectory | null>(null);
+  const [savedFamily, setSavedFamily] = useState<FamilyTag | null>(null);
+  const [familyMode, setFamilyMode] = useState(false);
+  const [family, setFamily] = useState<FamilyTag | null>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const [upiQr, setUpiQr] = useState<UpiQrState | null>(null);
   const qrReleaseStarted = useRef(false);
@@ -208,6 +214,20 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   };
 
   const normalizeBookingType = (type?: string) => String(type || "").toLowerCase().trim();
+
+  useEffect(() => {
+    const bookingId = resolveBookingId(selectedSlot);
+    if (!showOverlay || !vendorId || !bookingId) return;
+    let alive = true;
+    // Without this list the option stays hidden; the checkout works as before.
+    loadFamilyDirectory(vendorId).then((data) => { if (alive) setFamilyDirectory(data); }).catch(() => {});
+    void bookingFamily(vendorId, bookingId).then((tag) => {
+      if (alive && tag) { setSavedFamily(tag); setFamily(tag); setFamilyMode(true); }
+    });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showOverlay, selectedSlot, vendorId]);
+
   const isExtraType = (type?: string) => {
     const normalized = normalizeBookingType(type);
     return normalized === "extra" || normalized === "additional_meals";
@@ -464,11 +484,9 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       setCreditAccountLoading(true);
       setCreditAccountError("");
       try {
-        const bookingId = resolveBookingId(selectedSlot);
-        const [usersRes, accountsRes, family] = await Promise.all([
+        const [usersRes, accountsRes] = await Promise.all([
           fetch(`${BOOKING_URL}/api/vendor/${vendorId}/users`, { headers }),
           fetch(`${BOOKING_URL}/api/vendor/${vendorId}/monthly-credit/accounts`, { headers }),
-          bookingId ? bookingFamily(vendorId, Number(bookingId)) : null,
         ]);
         const usersData = await usersRes.json();
         const accountsData = await accountsRes.json();
@@ -509,7 +527,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [showOverlay, selectedSlot, vendorId, paymentMode]);
+  }, [showOverlay, selectedSlot, vendorId, paymentMode, family?.creditUserId, family?.staffName]);
 
   // Create extra booking function
   const createExtraBooking = async (payload: any) => {
@@ -678,6 +696,10 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       setSettlementError(kioskBlocker);
       return;
     }
+    if (familyMode && !family) {
+      setSettlementError("Choose who pays and which family member played, or switch back to Gamer.");
+      return;
+    }
     setSettlementError("");
     setLoading(true);
     const extraTime = frozenExtraSeconds;
@@ -705,6 +727,11 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     };
 
     try {
+      // First, so a credit charge goes to the right person.
+      if (family?.memberId !== savedFamily?.memberId) {
+        await setBookingFamily(vendorId, bookingId, groupBookingIds, family?.memberId ?? null);
+        setSavedFamily(family);
+      }
       if (releaseQuote && !releaseQuote.recorded && (returnAmount > 0 || pendingReduction > 0)) {
         await recordEarlyRelease(bookingId);
       }
@@ -843,8 +870,9 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const kioskDuePaise = meteredByKiosk ? kioskDueWithUnmetered(Number(runtimeBill?.billing.amount_due_paise || 0), offlinePlay, countOffline) : 0;
   const kioskDue = kioskDuePaise / 100;
   // PC time joins the booking bill when a discount is given (so it can cover the
-  // PC time too) or when credit / UPI QR collects it. Otherwise it is paid directly.
-  const kioskOnBill = kioskDuePaise > 0 && (parsedWaiveOff > 0 || KIOSK_METHODS[paymentMode] === "booking_bill");
+  // PC time too), when credit / UPI QR collects it, or for staff family, so the whole bill
+  // is recorded under the employee. Otherwise it is paid directly.
+  const kioskOnBill = kioskDuePaise > 0 && (parsedWaiveOff > 0 || familyMode || KIOSK_METHODS[paymentMode] === "booking_bill");
   const bookingPayable = Math.max(dueBeforeWaive + (kioskOnBill ? kioskDue : 0) - parsedWaiveOff, 0);
   const payableAmount = bookingPayable + (kioskOnBill ? 0 : kioskDue);
   // Confirm needs a known PC figure, and a desk method the session engine records.
@@ -1076,6 +1104,27 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                   {quoteError && <p role="alert" className="mt-1 text-xs text-amber-300">{quoteError}</p>}
                   {meteredByKiosk && (runtimeBill?.billing.requires_reconciliation || (!runtimeBill && runtimeError)) && (
                     <p role="alert" className="mt-1 text-xs text-amber-300">{runtimeBill?.billing.pricing_error || runtimeError || "PC extra time could not be priced yet."} <button type="button" className="underline" onClick={() => setSummaryVersion((v) => v + 1)}>Retry</button></p>
+                  )}
+
+                  {familyDirectory?.available && vendorId && (
+                    <div className="mt-3">
+                      <div className="mb-2 flex items-center justify-between gap-3">
+                        <span className="text-xs font-medium text-muted-foreground">Bill to</span>
+                        <div className="flex gap-1.5" role="radiogroup" aria-label="Bill to">
+                          {[false, true].map((mode) => (
+                            <button key={String(mode)} type="button" role="radio" aria-checked={familyMode === mode} disabled={loading || !!upiQr}
+                              onClick={() => { if (familyMode !== mode) { setFamilyMode(mode); setFamily(mode ? savedFamily : null); setSettlementError(""); } }}
+                              className={chip(familyMode === mode)}>{mode ? "Staff family" : "Gamer"}</button>
+                          ))}
+                        </div>
+                      </div>
+                      {familyMode && (
+                        <StaffFamilyPicker vendorId={vendorId} directory={familyDirectory} value={family} canRemove={false}
+                          defaultName={/guest|walk/i.test(selectedSlot.username || "") ? "" : selectedSlot.username || ""}
+                          disabled={loading || !!upiQr} onPick={(tag) => { setFamily(tag); setSettlementError(""); }}
+                          onStaffChange={(staff) => setFamilyDirectory((prev) => prev && { ...prev, staff })} />
+                      )}
+                    </div>
                   )}
 
                   <div className="mt-3 space-y-1.5 border-t border-border pt-3">
