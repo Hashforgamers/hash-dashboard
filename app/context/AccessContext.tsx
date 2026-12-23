@@ -96,19 +96,20 @@ function normalizeMatrix(input?: Partial<RolePermissionMatrix>): RolePermissionM
   };
 }
 
-function decodeStaffFromToken(token: string, cafeId: string, matrix: RolePermissionMatrix): ActiveStaff | null {
+/** `matrix` only when it came from the server; staff can't read it, and the built-in defaults must not
+ * bring back access the owner turned off. */
+function decodeStaffFromToken(token: string, cafeId: string, matrix: RolePermissionMatrix | null): ActiveStaff | null {
   try {
     const claims = jwtDecode<DecodedToken>(token);
     if (claims.staff?.role) {
       const role = claims.staff.role;
       const tokenPerms = Array.isArray(claims.staff.permissions) ? claims.staff.permissions : [];
-      const mergedPerms = Array.from(new Set([...tokenPerms, ...(matrix[role] || [])])) as Permission[];
       return {
         id: claims.staff.id || `staff-${cafeId}`,
         cafeId,
         name: claims.staff.name || "Staff",
         role,
-        permissions: mergedPerms,
+        permissions: (matrix?.[role] || tokenPerms) as Permission[],
       };
     }
   } catch {
@@ -233,6 +234,7 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
     }
 
     let matrix = DEFAULT_ROLE_PERMISSIONS;
+    let matrixFromServer = false;
     let tokenForProtectedCalls = await ensureRbacToken(cafeId);
 
     try {
@@ -244,6 +246,7 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
           manager: roleRes.matrix.manager as Permission[],
           staff: roleRes.matrix.staff as Permission[],
         });
+        matrixFromServer = true;
         setRolePermissions(matrix);
       } else {
         setRolePermissions(DEFAULT_ROLE_PERMISSIONS);
@@ -253,8 +256,9 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
       setRolePermissions(DEFAULT_ROLE_PERMISSIONS);
     }
 
-    const activeToken = tokenForProtectedCalls || (isDummyLoginToken(loginToken) ? null : loginToken);
-    const staffFromToken = activeToken ? decodeStaffFromToken(activeToken, cafeId, matrix) : null;
+    // Read the token again: it may have been renewed with new access while we waited.
+    const activeToken = (tokenForProtectedCalls && (getRbacToken() || tokenForProtectedCalls)) || (isDummyLoginToken(loginToken) ? null : loginToken);
+    const staffFromToken = activeToken ? decodeStaffFromToken(activeToken, cafeId, matrixFromServer ? matrix : null) : null;
     if (staffFromToken) {
       setActiveStaff(staffFromToken);
     } else {
@@ -520,7 +524,9 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
       throw new Error("RBAC session missing. Re-unlock cafe with PIN.");
     }
 
-    const next = normalizeMatrix(rolePermissions);
+    // A save replaces the whole matrix, so start from what is stored now, not from what this page loaded.
+    const stored = await accessApi.getRolePermissions(selectedCafeId, token);
+    const next = normalizeMatrix(stored.matrix as Partial<RolePermissionMatrix>);
     const set = new Set(next[role]);
     if (enabled) set.add(permission);
     else set.delete(permission);

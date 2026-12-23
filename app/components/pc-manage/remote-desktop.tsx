@@ -18,14 +18,17 @@ import { RemoteDesktop, type MonitorInfo, type RemoteState, type StartOptions } 
 
 export type RemoteRequest = { pc: Pc; mode: RemoteMode }
 
+const NO_CONTROL = "Your role can't do this yet. The owner can turn on PC Remote Control & Files in Team Access."
+
 /** Pick how to connect: live control, watch only or send files; optionally unlock the whole PC (no kiosk lock, QR or PIN). */
-export function RemoteConnectDialog({ vendorId, request, onClose, onStart }: {
-  vendorId: number; request: RemoteRequest; onClose: () => void; onStart: (opts: StartOptions) => void
+export function RemoteConnectDialog({ vendorId, request, canControl, onClose, onStart }: {
+  vendorId: number; request: RemoteRequest; canControl: boolean; onClose: () => void; onStart: (opts: StartOptions) => void
 }) {
   const { activeStaff } = useAccess()
   const { pc } = request
   const can = remoteSupport(pc)
   const manager = roleAtLeast(activeStaff?.role, "manager")
+  const canUnlock = can.unlock && manager
   const [mode, setMode] = useState<RemoteMode>(request.mode)
   const [unlock, setUnlock] = useState(false)
   const [keep, setKeep] = useState(false)
@@ -34,11 +37,11 @@ export function RemoteConnectDialog({ vendorId, request, onClose, onStart }: {
   const other = (pc.remote_sessions || []).find(s => s.mode !== "view" && s.requested_by_id !== String(activeStaff?.id ?? ""))
   const [takeover, setTakeover] = useState(false)
   const modes: { id: RemoteMode; label: string; hint: string; ok: boolean; why?: string }[] = [
-    { id: "control", label: "Remote control", hint: "See the full screen live and use the PC with your mouse and keyboard.", ok: can.control && manager,
-      why: !manager ? "Managers and the owner only" : !can.control ? "Needs the latest kiosk app on this PC" : undefined },
+    { id: "control", label: "Remote control", hint: "See the full screen live and use the PC with your mouse and keyboard.", ok: can.control && canControl,
+      why: !canControl ? NO_CONTROL : !can.control ? "Needs the latest kiosk app on this PC" : undefined },
     { id: "view", label: "Watch screen", hint: "Live screen only. The gamer keeps full control.", ok: can.view },
-    { id: "files", label: "Send files", hint: "Copy files from this computer to the PC, without taking control.", ok: can.files && manager,
-      why: !manager ? "Managers and the owner only" : !can.files ? "Needs the latest kiosk app on this PC" : undefined },
+    { id: "files", label: "Send files", hint: "Copy files from this computer to the PC, without taking control.", ok: can.files && canControl,
+      why: !canControl ? NO_CONTROL : !can.files ? "Needs the latest kiosk app on this PC" : undefined },
   ]
   const chosen = modes.find(m => m.id === mode)!
   const needsForce = mode === "control" && busy
@@ -60,10 +63,10 @@ export function RemoteConnectDialog({ vendorId, request, onClose, onStart }: {
         </div>
         {mode === "control" && (
           <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
-            <label className={cn("flex items-start gap-2 text-sm", !can.unlock && "opacity-50")}>
-              <input type="checkbox" className="mt-1" disabled={!can.unlock} checked={unlock} onChange={e => { setUnlock(e.target.checked); if (!e.target.checked) setKeep(false) }} />
+            <label className={cn("flex items-start gap-2 text-sm", !canUnlock && "opacity-50")}>
+              <input type="checkbox" className="mt-1" disabled={!canUnlock} checked={unlock} onChange={e => { setUnlock(e.target.checked); if (!e.target.checked) setKeep(false) }} />
               <span><span className="font-medium"><Unlock className="mr-1 inline h-3.5 w-3.5" />Unlock whole PC (full access)</span>
-                <span className="block text-xs text-muted-foreground">The kiosk steps aside: no lock screen, session QR or PIN. You get the full Windows desktop to install, configure or fix anything. {can.unlock ? "" : "Needs the latest kiosk app."}</span></span>
+                <span className="block text-xs text-muted-foreground">The kiosk steps aside: no lock screen, session QR or PIN. You get the full Windows desktop to install, configure or fix anything. {canUnlock ? "" : !manager ? "Managers and the owner only." : "Needs the latest kiosk app."}</span></span>
             </label>
             {unlock && (
               <label className="ml-6 flex items-center gap-2 text-xs">

@@ -18,7 +18,8 @@ export type Permission =
   | "account.manage"
   | "staff.manage"
   | "subscription.manage"
-  | "cafe.switch";
+  | "cafe.switch"
+  | "pc.control";
 
 export type StaffRole = "owner" | "manager" | "staff";
 
@@ -44,6 +45,7 @@ export const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
     "staff.manage",
     "subscription.manage",
     "cafe.switch",
+    "pc.control",
   ],
   manager: [
     "wallet.topup",
@@ -62,6 +64,7 @@ export const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
     "tournaments.manage",
     "reviews.manage",
     "cafe.switch",
+    "pc.control",
   ],
   staff: [
     "wallet.topup",
