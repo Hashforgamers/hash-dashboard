@@ -11,13 +11,14 @@ import {Button} from "@/components/ui/button";
 import {Badge} from "@/components/ui/badge";
 import {PlanPicker, type PlanAction} from "@/app/components/plan-picker";
 import {CYCLES, featureLabel, isLegacy, isShared, money as rupees, planPrice, unitWord, type Cycle, type Plan} from "@/lib/plans";
+import {noticeText} from "@/lib/plan-notice";
 import {confirmDialog} from "@/app/components/confirm-dialog";
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 type Tone = "success" | "warning" | "danger" | "neutral" | "info";
 type Terms = {package_name: string; package_code: string; pc_limit: number; extra_pcs: number; billing_cycle: Cycle; entitlements: string[]; recurring_paise?: number; shared_stations?: boolean};
 type Autopay = {status: string; live: boolean; kind?: string; billing_cycle: Cycle; amount_paise: number; upfront_paise?: number; package_name?: string; pc_limit?: number; payment_method?: string | null; next_charge_at?: string | null; paid_through?: string | null; message?: string | null; short_url?: string | null; cancelled_at?: string | null};
-type Purchase = {id: string; state: string; action?: string; terms: Terms; amount_paise: number; period_start: string; period_end: string; dropped_features?: string[]; cycle_changed?: boolean; description: string; tax_note: string; key_id?: string; order_id?: string; razorpay_subscription_id?: string; prefill?: {name?: string; email?: string; contact?: string}; autopay?: Autopay | null; invoice_number?: string; activation_error?: string; created_at?: string; paid_at?: string};
+type Purchase = {id: string; state: string; action?: string; terms: Terms; amount_paise: number; period_start: string; period_end: string; dropped_features?: string[]; cycle_changed?: boolean; description: string; tax_note: string; reschedule?: {approve_by: string}; key_id?: string; order_id?: string; razorpay_subscription_id?: string; prefill?: {name?: string; email?: string; contact?: string}; autopay?: Autopay | null; invoice_number?: string; activation_error?: string; created_at?: string; paid_at?: string};
 type Current = {status?: string; pc_limit?: number; period_end?: string; paid_through?: string; active_links?: number; commercial_terms?: Terms; package?: {code?: string; name?: string}; autopay?: Autopay | null; legacy_plan?: Plan | null};
 type Tab = "plans" | "licences" | "billing";
 
@@ -54,7 +55,7 @@ function actionLabel(row: Purchase) {
 }
 
 export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
-  const {vendorId, refreshStatus} = useSubscription();
+  const {vendorId, refreshStatus, status: planStatus} = useSubscription();
   const [plans, setPlans] = useState<Plan[]>([]);
   const [current, setCurrent] = useState<Current | null>(null);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
@@ -290,6 +291,8 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
   const legacyExtra = terms?.extra_pcs || 0;
   const onSale = plans.filter((plan) => !isLegacy(plan));
   const legacyPlan = plans.find(isLegacy);
+  const planNotice = planStatus?.plan_notice;
+  const withdrawn = planNotice && !planNotice.can_keep ? noticeText(planNotice) : null;
   const sharedNow = terms ? Boolean(terms.shared_stations) : onSale.some(isShared);
   const unit = unitWord(sharedNow);
   const addLabel = `Add ${unit}`;
@@ -352,7 +355,7 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {!autopayOn && recurring >= 100 && currentCode && (
+            {!autopayOn && !withdrawn && recurring >= 100 && currentCode && (
               <Button disabled={locked} onClick={() => review({code: currentCode}, {cycle: terms!.billing_cycle, extraPcs: terms!.extra_pcs || 0})}>
                 <Repeat className="mr-2 h-4 w-4" />Turn on autopay
               </Button>
@@ -389,11 +392,11 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
       {pending && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-400/40 bg-amber-500/10 p-4">
           <div>
-            <p className="font-medium text-amber-100">{pending.state === "mandate_pending" ? "Finish setting up autopay" : "Finish your payment"}</p>
-            <p className="text-amber-100/80">{pending.terms.package_name} · {money(pending.amount_paise)}. Resume the same checkout, or cancel it to choose something else.</p>
+            <p className="font-medium text-amber-100">{pending.reschedule ? `Approve your new payment date: ${date(pending.period_start)}` : pending.state === "mandate_pending" ? "Finish setting up autopay" : "Finish your payment"}</p>
+            <p className="text-amber-100/80">{pending.terms.package_name} · {money(pending.amount_paise)}. {pending.reschedule ? `Hash moved your next automatic payment. Approve it by ${date(pending.reschedule.approve_by)}, or cancel to keep the current date.` : "Resume the same checkout, or cancel it to choose something else."}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={busy} onClick={() => resume(pending)}>Resume</Button>
+            <Button size="sm" disabled={busy} onClick={() => resume(pending)}>{pending.reschedule ? "Approve" : "Resume"}</Button>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => checkStatus(pending)}>Check status</Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => cancelPurchase(pending)}>Cancel</Button>
           </div>
@@ -410,6 +413,13 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
             className={`flex-1 rounded-md px-3 py-2 text-sm font-medium transition-colors ${view === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>{label}</button>
         ))}
       </nav>}
+
+      {!preview && withdrawn && (
+        <div role="status" className="flex gap-3 rounded-lg border border-amber-400/40 bg-amber-500/10 p-4 text-amber-100">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div><p className="font-medium">{withdrawn.title}</p><p className="text-amber-100/80">{withdrawn.body} {withdrawn.after}</p></div>
+        </div>
+      )}
 
       {view === "plans" && legacyPlan && (
         <section aria-label="Your earlier plan" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/60 p-4">

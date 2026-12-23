@@ -78,6 +78,10 @@ export const subscriptionApi = {
   getSubscription: (vendorId: number) =>
     apiCall(`/api/vendors/${vendorId}/subscription/`),
 
+  // Stay on a plan that is no longer sold
+  keepPlan: (vendorId: number) =>
+    apiCall(`/api/vendors/${vendorId}/subscription/plan-choice`, {method: "POST", body: JSON.stringify({choice: "keep"})}),
+
   // Get all packages
   // Flask route is registered on /api/packages/ (with trailing slash).
   // Hitting /api/packages can return 308 HTML redirect in some envs.

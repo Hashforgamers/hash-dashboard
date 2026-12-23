@@ -4,8 +4,11 @@ import { DEMO_MODE } from "@/lib/demo"
 import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react"
 import { usePathname } from "next/navigation"
 import { subscriptionApi } from "@/lib/api"
+import type { PlanNotice } from "@/lib/plan-notice"
 
 interface SubscriptionStatus {
+  /** Set when the cafe's plan is no longer sold. Older servers do not send it. */
+  plan_notice?: PlanNotice | null
   entitlements?: string[]
   /** Features this server can lock. Older servers do not send it. */
   gated_features?: string[]
@@ -87,6 +90,7 @@ function normalizeSubscriptionStatus(raw: any): SubscriptionStatus {
     gated_features: Array.isArray(raw?.gated_features) ? raw.gated_features : undefined,
     active_subscription: raw?.active_subscription || null,
     latest_subscription: raw?.latest_subscription || null,
+    plan_notice: raw?.plan_notice || null,
   }
 }
 
