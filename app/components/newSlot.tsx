@@ -1688,7 +1688,16 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
   // One "Players" stepper replaces the old Individual / Squad toggle:
   // 1 player books exactly like Individual did, 2+ books exactly like Squad did.
   const playerCount = isSquadMode ? squadPlayerCount : 1
-  const maxPlayers = squadSupported ? Math.max(1, squadMaxPlayers) : 1
+  // A rate card can hold fewer players than the console allows (EPlayy: Level 1 and 2 rooms take 4,
+  // Level 3 takes 6), so the stepper stops at the picked card's largest group.
+  const playerCapCard = deskCard ?? deviceCards.find(card => card.profile === deskChoice)
+  const cardPlayerCap = (() => {
+    const caps = (playerCapCard?.definition.rules || []).map(rule => Number(rule.max_players)).filter(n => Number.isFinite(n) && n >= 1)
+    const cap = caps.length ? Math.max(...caps) : Infinity
+    return cap >= 1000 ? Infinity : cap
+  })()
+  const maxPlayers = squadSupported ? Math.max(1, Math.min(squadMaxPlayers, cardPlayerCap)) : 1
+  const capByCard = Number.isFinite(cardPlayerCap) && cardPlayerCap < squadMaxPlayers
   const [showPlayerDetails, setShowPlayerDetails] = useState(false)
   const setPlayers = (next: number) => {
     const n = Math.max(1, Math.min(maxPlayers, Math.round(next)))
@@ -1699,6 +1708,11 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
     setIsSquadMode(true)
     setSquadPlayerCount(n)
   }
+  // Switching to a smaller room drops the head count to what that room holds.
+  useEffect(() => {
+    if (isSquadMode && squadPolicyState === "ready" && squadPlayerCount > maxPlayers) setPlayers(maxPlayers)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [maxPlayers])
 
   const updateSquadMemberRow = (memberId: string, field: "name" | "phone", value: string) => {
     setSquadMembers((prev) =>
@@ -2222,6 +2236,8 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         newErrors.squad = 'Only 1 player can be booked on this console type'
       } else if (squadPlayerCount > squadMaxPlayers) {
         newErrors.squad = `Maximum ${squadMaxPlayers} players allowed for this console type`
+      } else if (squadPlayerCount > cardPlayerCap) {
+        newErrors.squad = `Maximum ${cardPlayerCap} players on this rate`
       }
       // Extra-player details are optional. Only a mistyped mobile number blocks;
       // a row with just a name or just a number is simply not saved.
@@ -3059,7 +3075,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                       {playerCount} {playerCount === 1 ? "player" : "players"}
                     </span>
                     <button type="button" aria-label="One player more" className="grid h-full w-10 place-items-center text-muted-foreground hover:bg-white/[0.06] hover:text-foreground disabled:opacity-40" disabled={isSubmitting || playerCount >= maxPlayers}
-                      title={squadPolicyState === "loading" ? "Loading" : maxPlayers <= 1 ? "1 player only on this console" : `Up to ${maxPlayers} players`}
+                      title={squadPolicyState === "loading" ? "Loading" : maxPlayers <= 1 ? "1 player only on this console" : `Up to ${maxPlayers} players${capByCard ? " on this rate" : ""}`}
                       onClick={() => setPlayers(playerCount + 1)}>+</button>
                   </span>
                   {playerCount > 1 && (
