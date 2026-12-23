@@ -1907,7 +1907,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
   // Not a member yet: staff can sell a plan here, and it already counts for this session.
   const planSale = useBookingMembershipSale({
     vendorId: settingsVendorId, enabled: isOpen && !isExtend && can("booking.manage"),
-    userId: matchedPrimaryUser?.id ? Number(matchedPrimaryUser.id) : null, name, phone, isMember: !!membership, paymentType,
+    userId: matchedPrimaryUser?.id ? Number(matchedPrimaryUser.id) : null, name, phone, membership, paymentType,
   })
   const buyingPlan = planSale.plan
   const memberApplies = (!!buyingPlan || (!!membership && useMember)) && paymentType !== 'Pass' && !isExtend
@@ -1917,13 +1917,13 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
   const { discount: memberQuote, sale: planQuote, loading: memberQuoteLoading, error: memberQuoteError } = useMemberQuote(
     isOpen ? settingsVendorId : null,
     { userId: membership?.user_id ?? (buyingPlan && matchedPrimaryUser?.id ? Number(matchedPrimaryUser.id) : null),
-      ...(buyingPlan ? { planId: buyingPlan.id, dob: planSale.dob && !planSale.problem ? planSale.dob : undefined } : {}),
+      ...(buyingPlan ? { planId: buyingPlan.id, dob: planSale.dob && !planSale.problem ? planSale.dob : undefined, upgradeFrom: planSale.upgrade?.membership_id } : {}),
       gameId: flexMode && flexQuote ? Number(flexQuote.game_id) : Number(activePickerConsole) || 0,
       spans: memberSpans, gamingNet, mealsTotal },
     memberApplies || !!buyingPlan,
   )
   const memberDiscount = memberApplies && memberQuote ? memberQuote.total : 0
-  const memberPlanName = membership?.plan.name ?? buyingPlan?.name
+  const memberPlanName = buyingPlan?.name ?? membership?.plan.name
   const memberLabel = memberPlanName && memberQuote ? [
     `${memberPlanName} member`,
     memberQuote.free_minutes ? `${freeTime(memberQuote.free_minutes)} free` : "",
@@ -2439,7 +2439,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
 
 if (result?.success === true || result?.success === 'true' || result?.booking || result?.id) {
   if (soldPlan) {
-    toast.success(soldPlan.demo ? `Demo: ${soldPlan.planName} membership, nothing is saved` : `${soldPlan.name} is now a ${soldPlan.planName} member`, {
+    toast.success(soldPlan.demo ? `Demo: ${soldPlan.planName} membership, nothing is saved` : `${soldPlan.name} is now on the ${soldPlan.planName} plan`, {
       description: [soldPlan.code ? `Member ID ${soldPlan.code}` : "", `${formatRupees(soldPlan.collect)} by ${SALE_MODES.find(m => m[0] === soldPlan?.mode)?.[1]}`].filter(Boolean).join(" · "),
       duration: 30_000,
     })
@@ -2523,7 +2523,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
     addOnCount: selectedMeals.reduce((n, meal) => n + meal.quantity, 0),
     memberDiscount,
     memberLabel,
-    membershipSale: buyingPlan && planQuote ? { label: `${buyingPlan.name} membership · ${buyingPlan.duration_days} days`, amount: planCollect } : null,
+    membershipSale: buyingPlan && planQuote ? { label: `${planSale.upgrade ? `Upgrade to ${buyingPlan.name}` : `${buyingPlan.name} membership`} · ${buyingPlan.duration_days} days`, amount: planCollect } : null,
   })
   const windowStart = flexQuote && flexMode ? flexQuote.window.start : selectedSlots[0]?.start_time
   const windowEnd = flexQuote && flexMode ? flexQuote.window.end : selectedSlots[selectedSlots.length - 1]?.end_time
@@ -3187,8 +3187,8 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                 {errors.squad_members && <p className="mt-2 text-xs text-red-500">{errors.squad_members}</p>}
               </FormSection>
 
-              {!membership && planSale.plans.length > 0 && !planSale.sold && (
-                <FormSection label="Add a membership">
+              {planSale.plans.length > 0 && !planSale.sold && (
+                <FormSection label={membership ? "Upgrade membership" : "Add a membership"}>
                   <BookingMembershipPanel sale={planSale} quote={planQuote} quoteError={buyingPlan ? memberQuoteError : ""} saving={memberDiscount}
                     disabled={isSubmitting || submissionUncertain} phone={phone} onPhone={bookingFieldConfig.phone.visible ? undefined : setPhone}
                     showProblem={!!errors.membership || !!planSale.dob} />
@@ -3253,7 +3253,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                 {planSale.sold.planName} membership sold to {planSale.sold.name}{planSale.sold.code ? ` · ${planSale.sold.code}` : ""}. Collect {formatRupees(planSale.sold.collect)} for it; the total here is the session only.
               </p>
             )}
-            {membership && !isExtend && (
+            {membership && !buyingPlan && !isExtend && (
               <label className="flex items-center justify-between gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/5 px-3 py-2 text-xs">
                 <span className="min-w-0">
                   <span className="font-semibold text-emerald-300">{membership.plan.name} member</span>

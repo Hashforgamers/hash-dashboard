@@ -81,3 +81,9 @@ test('Selling inside a booking asks only for what is not on file',()=>{
  assert.match(selling.saleProblem({...ok,email:'x@'},now),/email/)
  assert.equal(selling.saleProblem({phone:'',dob:'',email:'',known:{has_phone:true,has_dob:true}},now),null)
 })
+
+test('An upgrade says what comes off and why',()=>{
+ const u={from_plan:'Basic',days_left:20,credit:133,plan_price:499}
+ assert.equal(selling.upgradeText(u),'₹499 − ₹133 for 20 unused Basic days')
+ assert.equal(selling.upgradeText({...u,days_left:1,credit:7}),'₹499 − ₹7 for 1 unused Basic day')
+})

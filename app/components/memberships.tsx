@@ -2,7 +2,7 @@
 // Cafe memberships (e.g. Basic / Pro / Elite): setting up plans, and the member list.
 // Selling happens at the Front Desk (desk-pass-sale.tsx).
 import { useCallback, useEffect, useState } from "react"
-import { Cake, Loader2, Mail, Pencil, Plus, Star } from "lucide-react"
+import { ArrowUpCircle, Cake, Loader2, Mail, Pencil, Plus, Star } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -11,6 +11,7 @@ import { emailError } from "@/lib/validation"
 import {
   Member, MembershipPlan, MembershipSettings, PlanDraft, birthdayText, blankPlan, dobError, membershipCall, planSummary,
 } from "@/lib/memberships"
+import { UpgradeDialog } from "./membership-upgrade"
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`
 const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
@@ -172,6 +173,7 @@ export function MembersSection({ vendorId }: { vendorId: number | null }) {
   const [query, setQuery] = useState("")
   const [editing, setEditing] = useState<Member | null>(null)
   const [sending, setSending] = useState<number | null>(null)
+  const [upgrading, setUpgrading] = useState<Member | null>(null)
 
   const load = useCallback(async () => {
     if (!vendorId) return
@@ -219,12 +221,15 @@ export function MembersSection({ vendorId }: { vendorId: number | null }) {
               : <Button size="sm" variant="outline" className="h-7 text-xs text-amber-400" onClick={() => setEditing(m)}>Add birth date</Button>}</td>
             <td className="px-4 py-2 text-right tabular-nums">{inr(m.price)}<div className="text-xs text-muted-foreground">{m.mode_of_payment.toUpperCase()}{m.staff_name ? ` · ${m.staff_name}` : ""}</div></td>
             <td className="whitespace-nowrap px-4 py-2 text-right">
+              {m.status === "active" && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => { setStatus(""); setUpgrading(m) }}><ArrowUpCircle className="mr-1 h-3.5 w-3.5" />Upgrade</Button>}
               {m.has_email && m.status !== "expired" && <Button size="sm" variant="ghost" className="h-7 px-2" disabled={sending === m.id} aria-label={`Email membership card to ${m.customer_name}`} title="Email membership card" onClick={() => void emailCard(m)}><Mail className="h-3.5 w-3.5" /></Button>}
               <Button size="sm" variant="ghost" className="h-7 px-2" aria-label={`Edit ${m.customer_name}'s details`} title="Edit details" onClick={() => setEditing(m)}><Pencil className="h-3.5 w-3.5" /></Button>
             </td>
           </tr>)}</tbody>
         </table></div>}
     </div>
+    {upgrading && <UpgradeDialog vendorId={vendorId} userId={upgrading.user_id} name={upgrading.customer_name || "Member"} onClose={() => setUpgrading(null)}
+      onDone={message => { setUpgrading(null); setStatus(message); void load() }} />}
     {editing && <MemberDetailsDialog vendorId={vendorId} member={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setStatus("Details saved."); void load() }} />}
   </section>
 }

@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { inr } from "@/lib/meal-sale"
 import {
-  MembershipPlan, PlanSaleQuote, SaleCustomer, membershipCall, newRequestKey, planSummary, saleProblem, salePaymentMode,
+  ActiveMembership, MembershipPlan, PlanSaleQuote, PlanUpgrade, SaleCustomer, membershipCall, newRequestKey, planSummary, saleProblem, salePaymentMode, upgradeText,
 } from "@/lib/memberships"
 import { createCustomer } from "./customer-picker"
 
@@ -26,11 +26,11 @@ export function useBookingMembershipSale(input: {
   userId: number | null
   name: string
   phone: string
-  /** The customer already has a plan on the session's day. */
-  isMember: boolean
+  /** The plan the customer already has on the session's day: they can only move to a bigger one. */
+  membership: ActiveMembership | null
   paymentType: string
 }) {
-  const { vendorId, enabled, userId, name, phone, isMember, paymentType } = input
+  const { vendorId, enabled, userId, name, phone, membership, paymentType } = input
   const [plans, setPlans] = useState<MembershipPlan[]>([])
   const [planId, setPlanId] = useState<number | null>(null)
   const [dob, setDob] = useState("")
@@ -53,7 +53,11 @@ export function useBookingMembershipSale(input: {
     return () => { active = false }
   }, [enabled, vendorId])
 
-  const plan = enabled && !isMember ? plans.find(p => p.id === planId) ?? null : null
+  const upgrades = membership?.upgrades ?? []
+  const upgradeTo = (id: number): PlanUpgrade | null => upgrades.find(u => u.plan_id === id) ?? null
+  const offered = !enabled ? [] : membership ? plans.filter(p => upgradeTo(p.id)) : plans
+  const plan = offered.find(p => p.id === planId) ?? null
+  const upgrade = plan ? upgradeTo(plan.id) : null
   const wanted = !!plan
 
   // Only ask for what the cafe doesn't know yet.
@@ -78,12 +82,12 @@ export function useBookingMembershipSale(input: {
   /** Records the sale. Throws with a message staff can act on; nothing is booked in that case. */
   const sell = async (quote: PlanSaleQuote): Promise<BookingMembershipSold> => {
     if (!plan || !vendorId) throw new Error("Choose a membership first.")
-    const slot = `${plan.id}:${phone.replace(/\D/g, "").slice(-10) || `u${userId}`}`
+    const slot = `${plan.id}:${upgrade?.membership_id ?? ""}:${phone.replace(/\D/g, "").slice(-10) || `u${userId}`}`
     const key = keys.current[slot] ??= newRequestKey()
     const customer = userId ? { id: userId, name: name.trim() } : await createCustomer(vendorId, name, phone)
     const data = await membershipCall<{ demo?: boolean; membership?: { starts_on: string; collect: number; member_code?: string | null } }>(
       vendorId, "/memberships/sell", "POST", {
-        user_id: customer.id, plan_id: plan.id, mode_of_payment: mode, idempotency_key: key, expected_total: quote.price,
+        user_id: customer.id, plan_id: plan.id, mode_of_payment: mode, idempotency_key: key, expected_total: quote.price, upgrade_from: upgrade?.membership_id,
         customer: { dob: dob || undefined, email: email.trim() || undefined, phone: known?.has_phone ? undefined : phone },
       })
     const result: BookingMembershipSold = {
@@ -98,7 +102,7 @@ export function useBookingMembershipSale(input: {
     return result
   }
 
-  return { plans, plan, choose: setPlanId, dob, setDob, email, setEmail, known, checking, checkError, problem, mode, splitMode, setSplitMode,
+  return { plans: offered, plan, upgrade, upgradeTo, choose: setPlanId, dob, setDob, email, setEmail, known, checking, checkError, problem, mode, splitMode, setSplitMode,
     needsOwnPayment: !salePaymentMode(paymentType), sold, sell }
 }
 
@@ -128,7 +132,7 @@ export function BookingMembershipPanel({ sale, quote, quoteError, saving, disabl
           plan?.id === p.id ? "border-primary/50 bg-primary/10" : "border-border hover:border-foreground/30")}>
         <span className="flex items-baseline justify-between gap-2 text-sm">
           <span className="flex min-w-0 items-center gap-1.5 font-medium"><Crown className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{p.name}</span></span>
-          <span className="font-semibold tabular-nums">{inr(p.price)}</span>
+          <span className="font-semibold tabular-nums">{inr(sale.upgradeTo(p.id)?.price ?? p.price)}</span>
         </span>
         <span className="mt-0.5 block text-[11px] text-muted-foreground">{planSummary(p)} · {p.duration_days} days</span>
       </button>)}
@@ -154,6 +158,7 @@ export function BookingMembershipPanel({ sale, quote, quoteError, saving, disabl
       </div>}
       {sale.checking && <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />Checking details…</p>}
       {(quoteError || sale.checkError) && <p role="alert" className="text-xs text-amber-400">{quoteError || sale.checkError}</p>}
+      {sale.upgrade && <p className="text-xs text-muted-foreground">{upgradeText(sale.upgrade)}. {plan.name} starts today.</p>}
       {quote && (quote.covers_session
         ? <p className="text-xs text-emerald-400">{saving > 0 ? `Saves ${inr(saving)} on this session. ` : ""}Valid till {day(quote.ends_on)}.</p>
         : <p className="text-xs text-amber-400">Valid {day(quote.starts_on)} to {day(quote.ends_on)}, so this session stays at the normal price.</p>)}
