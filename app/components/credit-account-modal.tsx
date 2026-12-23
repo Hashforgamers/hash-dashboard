@@ -73,12 +73,12 @@ export default function CreditAccountModal({ open, vendorId, customer, onClose, 
     return Boolean(
       vendorId &&
       form.name.trim() &&
-      (form.phone.trim() || form.email.trim()) &&
+      (customer.userId || form.phone.trim() || form.email.trim()) &&
       Number(form.credit_limit) >= 0 &&
       Number(form.billing_cycle_day) >= 1 &&
       Number(form.billing_cycle_day) <= MAX_BILLING_CYCLE_DAY
     )
-  }, [vendorId, form])
+  }, [vendorId, form, customer.userId])
 
   const handleConfirm = async () => {
     if (!vendorId || !canSubmit) return

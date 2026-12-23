@@ -31,6 +31,7 @@ export interface ReportTransaction {
   sourceChannel?: string;
   staffName?: string;
   shiftStaff?: string | null;
+  staffFamily?: { staffName: string; memberName: string; relation: string } | null;
   baseAmount?: number;
   mealsAmount?: number;
   controllerAmount?: number;
@@ -95,6 +96,7 @@ interface Row {
   type: string;
   staff: string;
   shift: string;
+  staffFamily: string;
   base: number;
   food: number;
   controller: number;
@@ -158,6 +160,7 @@ function toRow(t: ReportTransaction): Row {
     type: t.label || t.bookingType || "",
     staff: t.staffName || "",
     shift: t.shiftStaff ? `${t.shiftStaff}'s shift` : "",
+    staffFamily: t.staffFamily ? `${t.staffFamily.staffName} pays for ${t.staffFamily.memberName} (${t.staffFamily.relation})` : "",
     base: r2(Number(t.baseAmount || 0)),
     food: r2(Number(t.mealsAmount || 0)),
     controller: r2(Number(t.controllerAmount || 0)),
@@ -250,6 +253,7 @@ const TX_COLUMNS: Array<{ key: keyof Row | "net" | "gstTotal"; label: string; wi
   { key: "type", label: "Type", width: 16 },
   { key: "staff", label: "Staff", width: 14 },
   { key: "shift", label: "Shift", width: 16 },
+  { key: "staffFamily", label: "Staff family", width: 30 },
   { key: "base", label: "Gaming", width: 11, money: true },
   { key: "food", label: "Food & extras", width: 11, money: true },
   { key: "controller", label: "Controller", width: 11, money: true },
