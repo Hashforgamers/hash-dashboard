@@ -2,7 +2,7 @@ import { buttonVariants } from "@/components/ui/button-variants";
 import { cafeCall, rupees } from "@/lib/cafe-api";
 import { creditAuthHeaders } from "@/lib/credit-auth";
 import { bookingFamily, loadFamilyDirectory, setBookingFamily, type FamilyDirectory, type FamilyTag } from "@/lib/staff-family";
-import { StaffFamilyPicker } from "./staff-family-picker";
+import { StaffFamilyPicker, type FamilyPickerHandle } from "./staff-family-picker";
 import { AnimatePresence, motion } from "framer-motion";
 import { IndianRupee, CreditCard, Smartphone, X, CheckCircle, Loader2, Wallet, QrCode, Info } from "lucide-react";
 import { billFormatter, chargeUnmetered, collectLabel, kioskDueWithUnmetered, longOvertimeState, sessionStrip } from "@/lib/end-session-bill";
@@ -166,6 +166,10 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const [savedFamily, setSavedFamily] = useState<FamilyTag | null>(null);
   const [familyMode, setFamilyMode] = useState(false);
   const [family, setFamily] = useState<FamilyTag | null>(null);
+  const familyPicker = useRef<FamilyPickerHandle>(null);
+  const savingFamily = useRef(false);
+  // End session saved a family member who was only typed in: settle once this render has them.
+  const [settleFor, setSettleFor] = useState<number | null>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const [upiQr, setUpiQr] = useState<UpiQrState | null>(null);
   const qrReleaseStarted = useRef(false);
@@ -697,6 +701,17 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       return;
     }
     if (familyMode && !family) {
+      if (savingFamily.current) return;
+      savingFamily.current = true;
+      setSettlementError("");
+      const typed = await (familyPicker.current?.saveTyped() ?? Promise.resolve("none" as const)).finally(() => { savingFamily.current = false; });
+      if (typed === "stopped") return;
+      if (typed !== "none") {
+        // Credit needs a look first: the payer's account is only loaded now.
+        if (paymentMode === "credit") setSettlementError(`${typed.name} is saved under ${typed.staffName}. Check ${typed.staffName}'s credit, then press the button again.`);
+        else setSettleFor(typed.memberId);
+        return;
+      }
       setSettlementError("Choose who pays and which family member played, or switch back to Gamer.");
       return;
     }
@@ -801,6 +816,13 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       // ✅ Don't close overlay on error - let user try again
     }
   };
+
+  useEffect(() => {
+    if (settleFor === null) return;
+    setSettleFor(null);
+    if (familyMode && family?.memberId === settleFor) void handleSettle();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settleFor]);
 
   const isPendingStatus = (status?: string) =>
     ["pending", "unpaid", "due"].includes(String(status || "").toLowerCase());
@@ -1119,7 +1141,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                         </div>
                       </div>
                       {familyMode && (
-                        <StaffFamilyPicker vendorId={vendorId} directory={familyDirectory} value={family} canRemove={false}
+                        <StaffFamilyPicker handle={familyPicker} vendorId={vendorId} directory={familyDirectory} value={family} canRemove={false}
                           defaultName={/guest|walk/i.test(selectedSlot.username || "") ? "" : selectedSlot.username || ""}
                           disabled={loading || !!upiQr} onPick={(tag) => { setFamily(tag); setSettlementError(""); }}
                           onStaffChange={(staff) => setFamilyDirectory((prev) => prev && { ...prev, staff })} />
@@ -1158,7 +1180,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                     </div>
                   )}
 
-                  {paymentMode === "credit" && payableAmount > 0 && (
+                  {paymentMode === "credit" && payableAmount > 0 && !(familyMode && !family) && (
                     <div className="mt-2 rounded-md border border-border bg-card px-3 py-2 text-xs">
                       {creditAccountLoading ? <InlineSkeleton className="w-40" label="Loading credit account" />
                         : creditAccount?.is_active ? <span className="text-muted-foreground">Credit available{selectedUserProfile?.name ? ` for ${selectedUserProfile.name}` : ""} {fmt(availableCreditAmount)}{availableCreditAmount < bookingPayable ? " · not enough" : ""}</span>
@@ -1194,7 +1216,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                     onClick={handleSettle}
                     aria-label="End session"
                     className="dashboard-btn-primary flex-1 rounded-md px-4 py-2.5 text-sm font-semibold disabled:opacity-50"
-                    disabled={loading || summaryLoading || !!summaryError || !!waiveOffError || !vendorId || !!kioskBlocker || (paymentMode === "credit" && payableAmount > 0 && (!creditAccount?.is_active || availableCreditAmount < bookingPayable))}
+                    disabled={loading || summaryLoading || !!summaryError || !!waiveOffError || !vendorId || !!kioskBlocker || (paymentMode === "credit" && payableAmount > 0 && !(familyMode && !family) && (!creditAccount?.is_active || availableCreditAmount < bookingPayable))}
                   >
                     <span className="flex items-center justify-center gap-2">
                       {loading ? <><Loader2 className="h-4 w-4 animate-spin" />Ending…</> : <><CheckCircle className="h-4 w-4" />{primaryLabel}</>}
