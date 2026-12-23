@@ -8,12 +8,14 @@ import { addFamilyMember, familyTag, removeFamilyMember, type FamilyDirectory, t
 
 const field = "h-10 w-full rounded-lg border border-border bg-background px-3 text-sm focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring/40"
 
-/** New session: pick the owner or staff member who pays, then which of their family is playing. */
-export function StaffFamilyPicker({ vendorId, directory, value, canRemove, disabled, error, onStaffChange, onPick }: {
+/** New session and End session: pick the owner or staff member who pays, then which of their family is playing. */
+export function StaffFamilyPicker({ vendorId, directory, value, canRemove, defaultName = "", disabled, error, onStaffChange, onPick }: {
   vendorId: number
   directory: FamilyDirectory
   value: FamilyTag | null
   canRemove: boolean
+  /** Fills the name when adding someone, e.g. the gamer already playing. */
+  defaultName?: string
   disabled?: boolean
   error?: string
   onStaffChange: (staff: FamilyStaff[]) => void
@@ -21,7 +23,7 @@ export function StaffFamilyPicker({ vendorId, directory, value, canRemove, disab
 }) {
   const [staffId, setStaffId] = useState(value?.staffId ?? 0)
   const [adding, setAdding] = useState(false)
-  const [name, setName] = useState("")
+  const [name, setName] = useState(defaultName)
   const [relation, setRelation] = useState("")
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState("")

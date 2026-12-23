@@ -29,6 +29,11 @@ export const addFamilyMember = (vendorId: number, staffId: number, name: string,
 export const removeFamilyMember = (vendorId: number, memberId: number) =>
   call<{ staff: FamilyStaff[] }>(`/vendor/${vendorId}/staff-family/${memberId}`, { method: "DELETE" })
 
+/** End session: bill these bookings to an employee's family, or back to the gamer (null). */
+export const setBookingFamily = (vendorId: number, bookingId: number, bookingIds: number[], memberId: number | null) =>
+  call<unknown>(`/vendor/${vendorId}/bookings/${bookingId}/staff-family`,
+    { method: "PUT", body: JSON.stringify({ member_id: memberId, booking_ids: bookingIds }) })
+
 /** The tag of an existing booking. Null when it is not a staff family booking, or it can't be read. */
 export async function bookingFamily(vendorId: number, bookingId: number): Promise<FamilyTag | null> {
   const { family } = await call<{ family: any }>(`/vendor/${vendorId}/bookings/${bookingId}/staff-family`).catch(() => ({ family: null }))
