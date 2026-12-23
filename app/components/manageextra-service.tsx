@@ -2,7 +2,7 @@
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useActionFeedback } from "../hooks/use-action-feedback";
-import React, { useEffect, useState } from "react"
+import React, { useEffect, useRef, useState } from "react"
 import {
   Dialog,
   DialogContent,
@@ -41,6 +41,8 @@ import { readEnumParam, updateSearchParams } from "@/lib/deeplink"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 import { HashLoader } from "@/components/ui/hash-loader"
 import { FieldError } from "@/components/ui/field-error"
+import { MenuPhotoPicker } from "./menu-photo-picker"
+import type { MenuPhoto } from "@/lib/menu-photos"
 import { amountError, intError, lengthError, nameError } from "@/lib/validation"
 
 /* ------------------------------------------------------------------ */
@@ -79,6 +81,8 @@ interface MenuItemForm {
   stock_unit: string
   low_stock_threshold: string
   imageFile?: File | null
+  /** A suggested photo picked instead of a file. */
+  photo?: MenuPhoto | null
   is_active: boolean
 }
 
@@ -247,6 +251,7 @@ export default function ManageExtraServices() {
     stock_unit: "units",
     low_stock_threshold: "0",
     imageFile: undefined,
+    photo: null,
     is_active: true,
   })
   const [activeCategoryId, setActiveCategoryId] = useState<number | null>(null)
@@ -254,6 +259,7 @@ export default function ManageExtraServices() {
   /** The item being edited; null while the menu dialog is creating a new item. */
   const [editingItem, setEditingItem] = useState<ExtraServiceMenu | null>(null)
   const [removeImage, setRemoveImage] = useState(false)
+  const imageInputRef = useRef<HTMLInputElement>(null)
   const [showInventoryDlg, setShowInventoryDlg] = useState(false)
   const [inventoryLoading, setInventoryLoading] = useState(false)
   const [inventoryCategoryId, setInventoryCategoryId] = useState<number | null>(null)
@@ -287,6 +293,7 @@ export default function ManageExtraServices() {
       stock_unit: "units",
       low_stock_threshold: "0",
       imageFile: undefined,
+      photo: null,
       is_active: true,
     })
     setShowMenuDlg(true)
@@ -304,6 +311,7 @@ export default function ManageExtraServices() {
       stock_unit: item.stock_unit || "units",
       low_stock_threshold: String(item.low_stock_threshold ?? 0),
       imageFile: undefined,
+      photo: null,
       is_active: item.is_active,
     })
     setShowMenuDlg(true)
@@ -393,11 +401,13 @@ export default function ManageExtraServices() {
       form.append("stock_unit", menuForm.stock_unit.trim() || "units")
       form.append("low_stock_threshold", menuForm.low_stock_threshold.trim() || "0")
       if (menuForm.imageFile) form.append("image", menuForm.imageFile)
+      else if (menuForm.photo) form.append("photo_url", menuForm.photo.url)
       const res = await fetch(
         `${API_BASE}/vendor/${vendorId}/extra-services/category/${activeCategoryId}/menu`,
         { method: "POST", body: form }
       )
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`)
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
       setShowMenuDlg(false)
       setMenuForm({
         name: "",
@@ -407,9 +417,11 @@ export default function ManageExtraServices() {
         stock_unit: "units",
         low_stock_threshold: "0",
         imageFile: undefined,
+        photo: null,
         is_active: true,
       })
       await fetchCategories(true)
+      if (data.image_error) reportError(data.image_error)
     } catch (err) {
       reportError(err instanceof Error ? err.message : 'Failed to create menu item')
     } finally {
@@ -446,6 +458,7 @@ export default function ManageExtraServices() {
       // Send stock only when it was changed here, so sales made while the dialog was open are not overwritten.
       if (stockText !== "" && stockText !== originalStock) form.append("stock_quantity", stockText)
       if (menuForm.imageFile) form.append("image", menuForm.imageFile)
+      else if (menuForm.photo) form.append("photo_url", menuForm.photo.url)
       else if (removeImage) form.append("remove_image", "true")
       const res = await fetch(
         `${API_BASE}/vendor/${vendorId}/extra-services/category/${activeCategoryId}/menu/${editingItem.id}`,
@@ -509,8 +522,16 @@ export default function ManageExtraServices() {
 
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    setMenuForm(prev => ({ ...prev, imageFile: file }))
+    setMenuForm(prev => ({ ...prev, imageFile: file, photo: file ? null : prev.photo }))
     if (file) setRemoveImage(false)
+  }
+
+  const handlePhotoSelect = (photo: MenuPhoto | null) => {
+    setMenuForm(prev => ({ ...prev, photo, imageFile: photo ? undefined : prev.imageFile }))
+    if (photo) {
+      setRemoveImage(false)
+      if (imageInputRef.current) imageInputRef.current.value = ""
+    }
   }
 
   const openInventoryDialog = (categoryId: number, item: ExtraServiceMenu) => {
@@ -950,6 +971,15 @@ export default function ManageExtraServices() {
                 className="ui-input-surface focus-visible:ring-primary/60"
               />
               <FieldError message={menuErrors.name} />
+              {vendorId && !menuErrors.name && (
+                <MenuPhotoPicker
+                  vendorId={vendorId}
+                  name={menuForm.name}
+                  selected={menuForm.photo ?? null}
+                  onSelect={handlePhotoSelect}
+                  disabled={menuLoading}
+                />
+              )}
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-foreground">Description</label>
@@ -1028,7 +1058,7 @@ export default function ManageExtraServices() {
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-foreground">{editingItem?.image ? "Replace image (optional)" : "Image (optional)"}</label>
-              {editingItem?.image && !menuForm.imageFile && (
+              {editingItem?.image && !menuForm.imageFile && !menuForm.photo && (
                 <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 p-2">
                   <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-md bg-muted/40">
                     {removeImage
@@ -1043,7 +1073,18 @@ export default function ManageExtraServices() {
                   </Button>
                 </div>
               )}
+              {menuForm.photo && (
+                <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 p-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={menuForm.photo.thumb_url} alt="" referrerPolicy="no-referrer" className="h-12 w-12 shrink-0 rounded-md bg-white object-contain" />
+                  <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">Selected: {menuForm.photo.title}</p>
+                  <Button type="button" variant="ghost" className="h-8 px-2 text-xs" disabled={menuLoading} onClick={() => handlePhotoSelect(null)}>
+                    Clear
+                  </Button>
+                </div>
+              )}
               <Input
+                ref={imageInputRef}
                 type="file"
                 accept="image/*"
                 onChange={handleImageSelect}
