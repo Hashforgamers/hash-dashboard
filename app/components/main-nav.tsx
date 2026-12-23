@@ -55,8 +55,8 @@ export const navItems: NavItem[] = [
   {href:"/analytics",icon:BarChart3,label:"Analytics",permission:"dashboard.view",section:"Today",ownerOnly:true},
   // Café floor: stations, PCs, prices and what the cafe sells.
   {href:"/gaming",icon:Laptop,label:"Gaming Stations",permission:"gaming.manage",section:"Café floor"},
-  {href:"/pc-kiosk",icon:Monitor,label:"PC Kiosk",permission:"gaming.manage",section:"Café floor"},
-  {href:"/ps-tv",icon:Tv,label:"PS TV",permission:"gaming.manage",section:"Café floor"},
+  {href:"/pc-kiosk",icon:Monitor,label:"PC Kiosk",permission:"pc.kiosk",section:"Café floor"},
+  {href:"/ps-tv",icon:Tv,label:"PS TV",permission:"tv.manage",section:"Café floor"},
   {href:"/console-pricing",icon:DollarSign,label:"Pricing & Offers",permission:"pricing.manage",section:"Café floor"},
   {href:"/games",icon:Gamepad2,label:"Games",permission:"games.manage",section:"Café floor"},
   {href:"/manage-extraservice",icon:UtensilsCrossed,label:"Food & Extras",permission:"extras.manage",section:"Café floor"},

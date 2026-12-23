@@ -518,7 +518,7 @@ export function KioskPcHealth({ vendorId, health, onReload }: { vendorId: number
     }
   }
 
-  const canAct = can("gaming.manage")
+  const canAct = can("pc.kiosk")
   const items = health?.items ?? []
   const counts = healthCounts(items, health?.settings_version ?? 0)
   const when = (v?: string | null) => (v ? formatClock(new Date(v), format, { fallback: "" }) : "never")

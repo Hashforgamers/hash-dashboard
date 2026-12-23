@@ -19,7 +19,9 @@ export type Permission =
   | "staff.manage"
   | "subscription.manage"
   | "cafe.switch"
-  | "pc.control";
+  | "pc.control"
+  | "pc.kiosk"
+  | "tv.manage";
 
 export type StaffRole = "owner" | "manager" | "staff";
 
@@ -46,6 +48,8 @@ export const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
     "subscription.manage",
     "cafe.switch",
     "pc.control",
+    "pc.kiosk",
+    "tv.manage",
   ],
   manager: [
     "wallet.topup",
@@ -65,6 +69,8 @@ export const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
     "reviews.manage",
     "cafe.switch",
     "pc.control",
+    "pc.kiosk",
+    "tv.manage",
   ],
   staff: [
     "wallet.topup",
@@ -74,6 +80,8 @@ export const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
     "gamers.view",
     "store.manage",
     "games.manage",
+    "pc.kiosk",
+    "tv.manage",
   ],
 };
 
@@ -87,8 +95,8 @@ export const NAV_PERMISSION_MAP: NavItemPermission[] = [
   { href: "/dashboard", permission: "dashboard.view" },
   { href: "/analytics", permission: "dashboard.view" },
   { href: "/gaming", permission: "gaming.manage" },
-  { href: "/pc-kiosk", permission: "gaming.manage" },
-  { href: "/ps-tv", permission: "gaming.manage" },
+  { href: "/pc-kiosk", permission: "pc.kiosk" },
+  { href: "/ps-tv", permission: "tv.manage" },
   { href: "/booking", permission: "booking.manage" },
   { href: "/booking-link", permission: "booking.manage" },
   { href: "/transaction", permission: "transactions.view" },
