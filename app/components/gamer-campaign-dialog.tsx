@@ -26,7 +26,7 @@ function segments(filtered: CampaignGamer[] | null, single: CampaignGamer | null
   const list: Segment[] = [];
   if (single) list.push({ id: 'single', label: `Just ${single.name}`, hint: single.contact, pick: () => [single] });
   list.push(
-    { id: 'all', label: 'All gamers', hint: 'Everyone who has played here', pick: g => g },
+    { id: 'all', label: 'All gamers', hint: 'Everyone in your gamers list', pick: g => g },
     { id: 'regulars', label: 'Regulars', hint: '5 or more visits', pick: g => g.filter(x => (x.totalSlots || 0) >= 5) },
     { id: 'lapsed', label: 'Not seen in 30 days', hint: 'Win them back', pick: g => g.filter(x => x.lastVisit && Date.now() - new Date(x.lastVisit).getTime() > 30 * DAY) },
     {

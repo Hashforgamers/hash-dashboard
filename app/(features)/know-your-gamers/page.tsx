@@ -10,7 +10,7 @@ export default function ManageKnowYourGamers() {
   return (
     <DashboardLayout>
       <div className="feature-page-shell">
-        <PageHeader title="Gamers" description="Everyone who has played at your cafe." tabs={<GamersTabs />} />
+        <PageHeader title="Gamers" description="Everyone who has played at your cafe or was added at the Front Desk." tabs={<GamersTabs />} />
         <SmartInsights page="know-your-gamers" className="mb-3" />
 
         <Suspense fallback={<HashLoader label="Loading gamers…" />}>

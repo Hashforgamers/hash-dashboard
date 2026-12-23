@@ -18,6 +18,7 @@ import { useSocket } from "../context/SocketContext"
 import { useSubscription } from "@/hooks/useSubscription"
 import { useRouter, useSearchParams } from "next/navigation"
 import { ProfileCompletion } from "./profile-completion"
+import { DeskAddGamer } from "./desk-add-gamer"
 import { HashLoader } from "@/components/ui/hash-loader"
 
 const DashboardWallet = dynamic(
@@ -488,6 +489,7 @@ export function DashboardContent() {
                       <WalletCards className="h-4 w-4"/><span>Wallet top-up</span>
                     </button>}
                   </div>
+                  {can("booking.manage") && <DeskAddGamer vendorId={vendorId ? Number(vendorId) : null} />}
                 </div>
               </div>
 
