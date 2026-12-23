@@ -1,6 +1,6 @@
 "use client"
 import { useEffect, useMemo, useState } from "react"
-import { Ban, CalendarDays, Clock, Copy, Eye, Info, LogIn, Phone, Play, Power, UserX, UtensilsCrossed, X } from "lucide-react"
+import { Ban, CalendarDays, Clock, Copy, Eye, Info, LogIn, Phone, Play, Power, UserPlus, UserX, UtensilsCrossed, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Button } from "@/components/ui/button"
@@ -21,6 +21,8 @@ import MealDetailsModal from "../mealsDetailmodal"
 import { calculateExtraAmount, calculateExtraTime, formatTime, normalizeLiveSlot, releaseSlot } from "../current-slot"
 import { ActionButton } from "./booking-actions"
 import { BookingSummary, UpcomingActionGrid, useBookingActionHost } from "./booking-card"
+import { AddPlayersDialog } from "./session-players"
+import { playersOfRow } from "@/lib/session-players"
 import { groupVisits, visitBookingIds } from "@/lib/booking-visits"
 import { useFlexQuote, useFlexSettings } from "../booking/flex-start-picker"
 import { FloorCanvas, SELECTED_TILE, SelectedBadge, useStationLayout } from "../station-map/station-picker"
@@ -166,6 +168,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
   const [endSlot, setEndSlot] = useState<any | null>(null)
   const [endKiosk, setEndKiosk] = useState<KioskEndTarget | null>(null)
   const [meals, setMeals] = useState<{ bookingId: string; name: string; station?: string } | null>(null)
+  const [addingPlayers, setAddingPlayers] = useState<{ bookingId: number; code: string } | null>(null)
   const afterAction = () => { setOpenId(null); void refreshLanding(true); void refreshConsoles(true) }
   const actions = useBookingActionHost(vendorId, afterAction)
   const clockMs = (ms: number) => showClock(istClockOf(ms))
@@ -178,6 +181,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
       date: istDate(new Date(next.start)), startClock: istClockOf(next.start), durationMin: minutes + next.overtimeMinutes,
       customer: st.player ? { name: st.player, phone: st.phone } : undefined,
       extendsBookingId: next.extendsBookingId ?? undefined,
+      players: playersOfRow(st.liveSlot).length,
     })
   }
 
@@ -212,7 +216,8 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
             <div className="grid grid-cols-2 gap-2">
               <ActionButton rule={rules.meals} onClick={() => { onClose(); setMeals({ bookingId: String(st.bookingId), name: st.player || "Guest", station: st.code }) }}><UtensilsCrossed className="h-3.5 w-3.5" />Add meal / snacks</ActionButton>
               <ActionButton rule={rules.end} tone="danger" onClick={() => { onClose(); if (st.liveSlot) setEndSlot(normalizeLiveSlot(st.liveSlot)); else if (st.qrSessionId) setEndKiosk({ sessionId: st.qrSessionId, code: st.code, player: st.player }) }}><Power className="h-3.5 w-3.5" />{rules.due ? "End & collect" : "End session"}</ActionButton>
-              {b && <ActionButton rule={{ enabled: true, reason: "" }} className="col-span-2" onClick={() => { onClose(); actions.details({ booking: b, code: st.code, name: st.fullName, live: true }) }}><Eye className="h-3.5 w-3.5" />Details</ActionButton>}
+              {st.liveSlot && st.bookingId && <ActionButton rule={rules.meals} onClick={() => { onClose(); setAddingPlayers({ bookingId: st.bookingId as number, code: st.code }) }}><UserPlus className="h-3.5 w-3.5" />Add players</ActionButton>}
+              {b && <ActionButton rule={{ enabled: true, reason: "" }} className={st.liveSlot && st.bookingId ? "" : "col-span-2"} onClick={() => { onClose(); actions.details({ booking: b, code: st.code, name: st.fullName, live: true }) }}><Eye className="h-3.5 w-3.5" />Details</ActionButton>}
             </div>
           </> : b ? <UpcomingActionGrid booking={b} code={st.code} name={st.fullName} now={now} host={actions} before={onClose} /> : null}
 
@@ -457,6 +462,7 @@ export function ScheduleMap({ availableConsoles, selectedConsole, onConsoleChang
       )}
 
       {actions.host}
+      {addingPlayers && <AddPlayersDialog vendorId={vendorId} bookingId={addingPlayers.bookingId} station={addingPlayers.code} onClose={() => setAddingPlayers(null)} onDone={afterAction} />}
       {meals && <MealDetailsModal isOpen onClose={() => setMeals(null)} bookingId={meals.bookingId} customerName={meals.name} stationLabel={meals.station} initialMode="add" vendorId={vendorId ? String(vendorId) : undefined} />}
       {endSlot && (
         <ExtraBookingOverlay showOverlay setShowOverlay={open => { if (!open) setEndSlot(null) }} selectedSlot={endSlot} vendorId={vendorId}
