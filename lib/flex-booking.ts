@@ -45,6 +45,8 @@ export type FlexQuote = {
   closes_at: string | null
   price: { basis: "rate_card" | "slot_prorated"; unit_price: number; base_amount: number; squad_discount_percent: number; squad_discount_amount: number; net_amount: number; billed_minutes: number; players: number; multiplier: number }
   extends_booking_id?: number | null
+  /** Extension: what the group's extra controllers cost for the added time only. */
+  extension_controller_fare?: number
 }
 
 export type FlexQuoteError = { success: false; code: string; message: string; max_minutes?: number; limit_at?: string; stations?: FlexStation[] }
