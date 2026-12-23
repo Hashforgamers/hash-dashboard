@@ -11,7 +11,7 @@ import { DASHBOARD_URL } from "@/src/config/env"
 import { SectionSkeleton, InlineSkeleton } from "@/components/ui/section-skeleton"
 
 export interface GamerHistoryEntry {
-  transaction_id: number
+  transaction_id: number | null // null: played on a friend's booking
   booking_id: number | null
   date: string | null
   start_time: string | null
@@ -27,6 +27,8 @@ export interface GamerHistoryEntry {
   source: string | null
   settlement_status: string | null
   staff_name: string | null
+  played_with?: string[]
+  joined_as_friend?: boolean
 }
 
 export interface GamerProfile {
@@ -189,19 +191,22 @@ export function GamerProfileSheet({ vendorId, gamerId, booking, onOpenChange }: 
                   </thead>
                   <tbody>
                     {profile.history.map(entry => (
-                      <tr key={entry.transaction_id} className={linkedBookingId && String(entry.booking_id) === linkedBookingId ? "bg-primary/10" : undefined}>
+                      <tr key={entry.transaction_id ?? `friend-${entry.booking_id}`} className={linkedBookingId && String(entry.booking_id) === linkedBookingId ? "bg-primary/10" : undefined}>
                         <td className="whitespace-nowrap">{dateLabel(entry.date)}</td>
                         <td className="whitespace-nowrap">
                           {entry.start_time ? `${entry.start_time}–${entry.end_time}` : "-"}
                           {entry.duration_minutes ? <span className="ml-1 text-xs text-muted-foreground">({entry.duration_minutes}m)</span> : null}
                         </td>
-                        <td>{entry.console_type || "-"}</td>
+                        <td>
+                          {entry.console_type || "-"}
+                          {!!entry.played_with?.length && <span className="block text-xs text-muted-foreground">with {entry.played_with.join(", ")}</span>}
+                        </td>
                         <td className="whitespace-nowrap text-right">
-                          {rupees(entry.amount)}
+                          {entry.joined_as_friend ? "-" : rupees(entry.amount)}
                           {entry.discount > 0 && <span className="block text-xs text-muted-foreground">−{rupees(entry.discount)} promo</span>}
                         </td>
                         <td className="whitespace-nowrap">
-                          {titleCase(entry.payment_mode)}
+                          {entry.joined_as_friend ? <span className="text-muted-foreground">On friend&apos;s bill</span> : titleCase(entry.payment_mode)}
                           {entry.source && entry.source !== "app" && <span className="block text-xs text-muted-foreground">{titleCase(entry.source)}</span>}
                         </td>
                         <td>{entry.status ? <Badge variant={STATUS_VARIANT[entry.status] || "neutral"}>{titleCase(entry.status)}</Badge> : "-"}</td>
