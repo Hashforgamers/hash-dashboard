@@ -7,6 +7,8 @@ export const EXTEND_SERVER_OUTDATED = "Server needs update for extend"
 export type ExtendBody = {
   minutes: number
   paymentType: string
+  /** Paid more than one way. */
+  payments?: { mode: string; amount: number }[]
   deskProfile?: string
   deskRevision?: number
   pricingGame?: string
@@ -21,6 +23,7 @@ export function extendUrl(base: string, vendorId: number | string, bookingId: nu
 
 export function extendBody(input: ExtendBody): ExtendBody {
   const body: ExtendBody = { minutes: Math.round(input.minutes), paymentType: input.paymentType }
+  if (input.payments?.length) body.payments = input.payments
   if (input.deskProfile) {
     body.deskProfile = input.deskProfile
     if (input.deskRevision != null) body.deskRevision = input.deskRevision

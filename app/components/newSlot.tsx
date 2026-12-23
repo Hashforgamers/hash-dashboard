@@ -173,7 +173,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Search, CalendarClock, XCircle, ListTodo } from "lucide-react"
+import { Search, CalendarClock, XCircle, ListTodo, Split as SplitIcon } from "lucide-react"
 import { useDashboardData } from "@/app/context/DashboardDataContext"
 import { useApiClient } from "@/app/hooks/useApiClient"
 import { httpJson, clearHttpClientCache } from "@/lib/http-client"
@@ -182,6 +182,8 @@ import { slotOffer, slotUnitPrice } from "@/lib/slot-price"
 import { useTimeFormat } from "@/app/hooks/useTimeFormat"
 import { formatClock, formatMinutes } from "@/lib/time-format"
 import { freeTime, memberCode, useMemberQuote, useMembership } from "@/lib/memberships"
+import SplitPaymentInput from "./split-payment-input"
+import { SPLIT_LABELS, splitState, type SplitDraft } from "@/lib/split-payment"
 import { BookingMembershipPanel, SALE_MODES, useBookingMembershipSale } from "./booking-membership"
 import { TimeField } from "@/app/components/time-field"
 import {
@@ -471,7 +473,7 @@ async function fetchSlotsBatch(vendorId: number, gameIds: number[], dates: strin
 }
 
 // Update this constant
-const PAYMENT_TYPES = ['Cash', 'UPI', 'Card', 'Monthly Credit', 'pay_at_cafe', 'UPI QR', 'Pass', 'cafe_wallet'] as const
+const PAYMENT_TYPES = ['Cash', 'UPI', 'Card', 'Split', 'Monthly Credit', 'pay_at_cafe', 'UPI QR', 'Pass', 'cafe_wallet'] as const
 const DEFAULT_SQUAD_PRICING_POLICY_FALLBACK: Record<string, Record<string, number>> = {
   pc: { "2": 0, "3": 3, "4": 5, "5": 8 },
 }
@@ -633,6 +635,7 @@ export function SlotBookingForm({
   const [email, setEmail] = useState<string>('')
   const [phone, setPhone] = useState<string>('')
   const [paymentType, setPaymentType] = useState<string>('Cash')
+  const [splitDraft, setSplitDraft] = useState<SplitDraft>({})
   useEffect(() => {
     if (isOpen && initialCustomer) {
       setName(initialCustomer.name)
@@ -955,6 +958,7 @@ export function SlotBookingForm({
     setCreditAccount(null); setCreditAccountError(""); setShowCreditAccountModal(false)
     resetPassFlow()
     setPaymentType("Cash")
+    setSplitDraft({})
     setErrors({}); setSubmitError("")
     setStationIds([]); setStationAuto(true); setPreferredStation(null); setPickerConsole("")
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2016,6 +2020,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
       hint: "Bill in monthly cycle",
       accent: "amber",
     },
+    Split: { label: "Split", icon: SplitIcon, hint: "Part cash, part UPI or card", accent: "sky" },
     Card: { label: "Card", icon: CreditCard, hint: "Card at the counter", accent: "sky" },
     cafe_wallet: { label: "Wallet", icon: Wallet, hint: "Gamer credit at this cafe", accent: "emerald" },
   }
@@ -2027,7 +2032,10 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
   const chipClass = (active: boolean) => cn("rounded-md border px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
     active ? "border-primary bg-primary/15 text-primary" : "border-border bg-card text-foreground hover:bg-muted")
 
+  const split = splitState(splitDraft, totalAmount)
+  const splitPending = paymentType === "Split" && totalAmount > 0 && !split.ok
   const paymentSelector = (
+    <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <div className={segGroup} role="radiogroup" aria-label="Payment">
           {PAYMENT_TYPES.map(method => {
@@ -2039,6 +2047,8 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
           })}
         </div>
       </div>
+      {paymentType === "Split" && totalAmount > 0 && <SplitPaymentInput total={totalAmount} value={splitDraft} onChange={setSplitDraft} disabled={isSubmitting} />}
+    </div>
   )
   const paymentHint = paymentType === "pay_at_cafe" ? "Collect when play ends."
     : paymentType === "UPI QR" ? "After saving, a QR appears. The booking is marked paid once the customer pays." : ""
@@ -2317,6 +2327,8 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
       }
     }
 
+    if (splitPending) newErrors.payment = 'Enter how much was paid each way, adding up to the bill'
+
     if (paymentType === 'cafe_wallet' && !matchedPrimaryUser?.id) {
       newErrors.payment = 'Pick an existing gamer to pay from their credit'
     }
@@ -2385,7 +2397,9 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         bookedDate: normalizeBookedDate(selectedSlots[0]?.date || ''),
         slotId: selectedSlots.map(slot => slot.slot_id),
         // UPI QR bookings start as pay-after-session; the QR payment then marks them paid.
-        paymentType: paymentType === 'Monthly Credit' ? 'monthly_credit' : paymentType === 'UPI QR' ? 'pay_at_cafe' : paymentType,
+        paymentType: paymentType === 'Monthly Credit' ? 'monthly_credit' : paymentType === 'UPI QR' ? 'pay_at_cafe'
+          : paymentType === 'Split' ? (SPLIT_LABELS[split.parts[0]?.mode] || 'Cash') : paymentType,
+        payments: paymentType === 'Split' && totalAmount > 0 ? split.parts : undefined,
         pass_uid: paymentType === 'Pass' ? validatedPass?.pass_uid : undefined,
         pass_verification_token: paymentType === 'Pass' ? passVerificationToken : undefined,
         bookingType: isSquadMode ? 'squad' : 'direct',
@@ -2460,7 +2474,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         try {
           result = await api.post<any, string>(extendUrl(BOOKING_URL, vendorId, extendingId), JSON.stringify(extendBody({
             minutes: flexQuote!.window.duration_minutes,
-            paymentType: bookingData.paymentType,
+            paymentType: bookingData.paymentType, payments: bookingData.payments,
             deskProfile: deskCard?.profile, deskRevision: deskCard?.revision, pricingGame,
             deskPricingMode: bookingData.deskPricingMode, waiveOffAmount, selectedMeals: bookingData.selectedMeals,
           })), { headers: bookingHeaders, timeoutMs: 45_000, retries: 0 })
@@ -2583,6 +2597,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
     || (!!deskCard && !stationAuto && !(flexMode ? flexConsoleIds : deskConsoleIds))
     || deskRatesLoading || !!deskRateError || (variantPricingRequired && !effectiveDeskChoice) || (!!deskCard && deskPrice === null)
     || (paymentType === 'Monthly Credit' && (!creditAccount?.is_active || availableCreditAmount < totalAmount))
+    || splitPending
     || (memberApplies && memberQuoteLoading)
     || (!!buyingPlan && (!planQuote || memberQuoteLoading || membershipLoading || foundMemberLoading || planSale.checking))
   const timeStatus = flexMode

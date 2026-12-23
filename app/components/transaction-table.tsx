@@ -8,7 +8,7 @@ import type { StaffFamilyCharge } from "@/lib/staff-family";
 import { cafeCall, type Shift } from "@/lib/cafe-api";
 import {Button} from "@/components/ui/button";
 import { httpJson } from "@/lib/http-client";
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useRef, useState, useEffect } from "react";
 import {
   Table,
   TableBody,
@@ -21,7 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { motion, AnimatePresence } from "framer-motion";
 import FilterComponent from "./filterComponenet";
 import { Input } from "@/components/ui/input";
-import { ArrowUpIcon, ArrowDownIcon, SearchIcon, DollarSignIcon, CreditCardIcon, UserIcon, ClockIcon, FilterIcon, Download, ChevronRight } from 'lucide-react';
+import { ArrowUpIcon, ArrowDownIcon, SearchIcon, DollarSignIcon, CreditCardIcon, UserIcon, ClockIcon, FilterIcon, Download, ChevronRight, Pencil } from 'lucide-react';
 import { saveAs } from "file-saver";
 import { Badge } from "@/components/ui/badge";
 import { jwtDecode } from "jwt-decode";
@@ -38,6 +38,10 @@ import { useApiClient } from "@/app/hooks/useApiClient";
 import { SettlementSummaryPanel, fetchSettlementSummary } from "./settlement-summary-panel";
 import { buildSettlementWorkbook, settlementReportFileName } from "@/lib/settlement-report";
 import { settlementFields } from "@/lib/settlement-rules";
+import { useAccess } from "@/app/context/AccessContext";
+import { istDate } from "@/lib/flex-booking";
+import { editableIds } from "@/lib/split-payment";
+import EditPaymentDialog from "./edit-payment-dialog";
 
 // Socket events after which the money on this page may have changed.
 const MONEY_EVENTS = ["booking_payment_update", "booking_updated", "booking", "session.updated",
@@ -45,6 +49,8 @@ const MONEY_EVENTS = ["booking_payment_update", "booking_updated", "booking", "s
 
 interface Transaction {
   id: number | string;
+  /** Every payment behind this row, when the report grouped several. */
+  transactionIds?: number[];
   source?: "cafe_wallet";
   label?: string;
   walletKind?: string;
@@ -189,15 +195,9 @@ export function TransactionTable() {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const getTodayISODate = () => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  };
-
-  const getMonthStartISODate = () => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
-  };
+  // The cafe's day (India), whatever time zone this device is in: the report is in IST too.
+  const getTodayISODate = () => istDate();
+  const getMonthStartISODate = () => `${istDate().slice(0, 8)}01`;
 
   const [reportView,setReportView]=useState<'bookings'|'settlement'|'ledger'|'shifts'|'family'>('bookings');
   const api = useApiClient();
@@ -214,11 +214,20 @@ export function TransactionTable() {
   const vendorId = selectedVendorId ?? tokenVendorId;
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  // Reloads the figures in place, keeping the opened days and gamers open.
+  const [refreshKey, setRefreshKey] = useState(0);
+  const refreshRef = useRef<() => void>(() => {});
+  useEffect(() => { if (refreshKey) refreshRef.current(); }, [refreshKey]);
   const [mobileLimit, setMobileLimit] = useState(MOBILE_PAGE_SIZE);
   const [fromDate, setFromDate] = useState<string>(getMonthStartISODate());
   const [toDate, setToDate] = useState<string>(getTodayISODate());
   const [appliedFromDate, setAppliedFromDate] = useState<string>(getMonthStartISODate());
   const [appliedToDate, setAppliedToDate] = useState<string>(getTodayISODate());
+  // Until someone picks dates, the range is "this month to today" and moves on at midnight.
+  const [autoRange, setAutoRange] = useState(true);
+  const [today, setToday] = useState<string>(getTodayISODate());
+  const { can } = useAccess();
+  const [editPayment, setEditPayment] = useState<number[] | null>(null);
   const [filters, setFilters] = useState({
     modeOfPayment: null as string | null,
     bookingType: null as string | null,
@@ -360,8 +369,26 @@ export function TransactionTable() {
       bookingType: linkedType || null,
       settlementStatus: linkedSettle || null,
     });
+    setAutoRange(linkedFrom === getMonthStartISODate() && linkedTo === getTodayISODate());
     setDeepLinkReady(true);
   }, []);
+
+  useEffect(() => {
+    const timer = setInterval(() => setToday(istDate()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (deepLinkReady && autoRange) applyRange(getMonthStartISODate(), today);
+  }, [today]);
+
+  const applyRange = (from: string, to: string) => {
+    setFromDate(from);
+    setToDate(to);
+    setAppliedFromDate(from);
+    setAppliedToDate(to);
+    setAutoRange(from === getMonthStartISODate() && to === getTodayISODate());
+  };
 
   useEffect(() => {
     if (!vendorId || !token) return;
@@ -413,6 +440,7 @@ export function TransactionTable() {
     };
 
     void loadData(true);
+    refreshRef.current = () => void loadData();
     const reloadImported = () => void loadData();
     window.addEventListener("desk-transactions-imported", reloadImported);
     // Refresh soon after any payment or session change instead of waiting for the poll.
@@ -442,8 +470,9 @@ export function TransactionTable() {
     if (!deepLinkReady) return;
     const next = updateSearchParams(searchParams, {
       q: searchTerm || null,
-      from: appliedFromDate || null,
-      to: appliedToDate || null,
+      // The usual range stays out of the link, so a saved tab or bookmark opens on today.
+      from: autoRange ? null : appliedFromDate || null,
+      to: autoRange ? null : appliedToDate || null,
       pay: filters.modeOfPayment || null,
       type: filters.bookingType || null,
       settle: filters.settlementStatus || null,
@@ -452,7 +481,7 @@ export function TransactionTable() {
     const nextQuery = next.toString();
     if (currentQuery === nextQuery) return;
     router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
-  }, [deepLinkReady, searchTerm, appliedFromDate, appliedToDate, filters, pathname, router, searchParams]);
+  }, [deepLinkReady, searchTerm, autoRange, appliedFromDate, appliedToDate, filters, pathname, router, searchParams]);
 
   useEffect(() => {
     if (!vendorId) return;
@@ -661,7 +690,10 @@ export function TransactionTable() {
       case "modeOfPayment":
         return (
           <TableCell className="px-4 py-3">
-            <Badge variant="secondary" className="bg-muted/80 text-foreground">{transaction.modeOfPayment}</Badge>
+            <span className="inline-flex items-center gap-2 whitespace-nowrap">
+              <Badge variant="secondary" className="bg-muted/80 text-foreground">{transaction.modeOfPayment}</Badge>
+              {editButton(transaction)}
+            </span>
           </TableCell>
         );
       case "paymentUseCase":
@@ -739,6 +771,16 @@ export function TransactionTable() {
     }
   };
 
+  /** Edit button for money taken at the desk; nothing for online, wallet, pass or credit rows. */
+  const editButton = (transaction: Transaction) => {
+    const ids = can("wallet.refund") ? editableIds(transaction) : null;
+    return ids && (
+      <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" aria-label={`Edit payment of ${transaction.userName}`} onClick={() => setEditPayment(ids)}>
+        <Pencil className="h-3 w-3" />Edit
+      </Button>
+    );
+  };
+
   const getSettlementBadgeClass = (status: string) => {
     const normalized = String(status || "").toLowerCase();
     if (normalized === "done") {
@@ -769,6 +811,12 @@ export function TransactionTable() {
             {transactions.length > 0 ? " Showing the last loaded figures." : " The figures below are not your real totals."}
           </span>
           <Button size="sm" variant="outline" onClick={() => setReloadKey((k) => k + 1)}>Retry</Button>
+        </div>
+      )}
+      {appliedToDate < today && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-foreground">
+          <span>These figures stop at {appliedToDate}. Payments after that, including today&apos;s ({today}), are not counted.</span>
+          <Button size="sm" variant="outline" onClick={() => applyRange(appliedFromDate, today)}>Include today</Button>
         </div>
       )}
       {/* <CHANGE> Updated metric cards to use default card styling instead of colorful gradients */}
@@ -906,8 +954,7 @@ export function TransactionTable() {
             onClick={() => {
               if (!fromDate || !toDate) return;
               if (fromDate > toDate) return;
-              setAppliedFromDate(fromDate);
-              setAppliedToDate(toDate);
+              applyRange(fromDate, toDate);
             }}
           >
             <span>Apply Range</span>
@@ -1059,7 +1106,7 @@ export function TransactionTable() {
                 </div>
                 <div className="rounded-md border border-border bg-muted/40 p-2">
                   <p className="text-muted-foreground">Payment</p>
-                  <p className="font-semibold text-foreground">{transaction.modeOfPayment || "-"}</p>
+                  <div className="flex items-center justify-between gap-2 font-semibold text-foreground">{transaction.modeOfPayment || "-"}{editButton(transaction)}</div>
                 </div>
                 <div className="rounded-md border border-border bg-muted/40 p-2">
                   <p className="text-muted-foreground">Type</p>
@@ -1240,6 +1287,8 @@ export function TransactionTable() {
           </Table>
         </div>
       </motion.div>
+      <EditPaymentDialog vendorId={vendorId} transactionIds={editPayment} onClose={() => setEditPayment(null)}
+        onSaved={() => setRefreshKey((key) => key + 1)} />
     </div>
   );
 }

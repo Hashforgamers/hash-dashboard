@@ -12,6 +12,8 @@ import {CartLine, MenuItem, cartSubtotal, inr, parseDiscount, quantityOf, saleSu
 import {memberCode, percentOf, useMembership} from '@/lib/memberships';
 import {DEMO_MODE} from '@/lib/demo';
 import {addReturn, demoReturns, newReturnKey, saleRefund, saleReturnables, saveDemoReturn} from '@/lib/meal-return';
+import {describeParts, splitState, type SplitDraft} from '@/lib/split-payment';
+import SplitPaymentInput from './split-payment-input';
 import MealReturnDialog, {type ReturnChoice} from './meal-return-dialog';
 
 type Category = {id: number; name: string; menus: MenuItem[]};
@@ -22,7 +24,7 @@ type Sale = {
   /** Handed back later: {menu_item_id: qty}, and the rupees paid back. */
   returned?: Record<string, number>; refunded?: number;
 };
-const METHODS = [['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card']] as const;
+const METHODS = [['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card'], ['split', 'Split']] as const;
 type Method = (typeof METHODS)[number][0];
 
 const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -40,6 +42,7 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
   const [phone, setPhone] = useState('');
   const [discountText, setDiscountText] = useState('');
   const [method, setMethod] = useState<Method>('cash');
+  const [splitDraft, setSplitDraft] = useState<SplitDraft>({});
   const [requestKey, setRequestKey] = useState(newKey);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -133,6 +136,8 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
   const memberPercent = membership && useMember ? membership.plan.food_discount_percent : 0;
   const memberDiscount = discount == null ? 0 : Math.min(subtotal - discount, percentOf(subtotal - discount, memberPercent));
   const total = discount == null ? null : subtotal - discount - memberDiscount;
+  const split = splitState(splitDraft, total ?? 0);
+  const splitPending = method === 'split' && !!total && !split.ok;
   const items = useMemo(() => categories.find(c => c.id === category)?.menus ?? [], [categories, category]);
   const todayTotal = sales.reduce((sum, sale) => sum + sale.collect - Number(sale.refunded || 0), 0);
 
@@ -142,19 +147,20 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
   };
 
   const reset = () => {
-    setCart([]); setName(''); setPhone(''); setDiscountText('');
+    setCart([]); setName(''); setPhone(''); setDiscountText(''); setSplitDraft({});
     setRequestKey(newKey());
   };
 
   const record = async () => {
-    if (!vendorId || total == null || busy) return;
+    if (!vendorId || total == null || busy || splitPending) return;
     setBusy(true); setError(''); setMessage('');
     try {
       const response = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/meal-sales`, {
         method: 'POST', headers: creditAuthHeaders(),
         body: JSON.stringify({
           items: cart.map(line => ({menu_item_id: line.item.id, quantity: line.quantity})),
-          mode_of_payment: method, discount: discount ?? 0, expected_total: total,
+          mode_of_payment: method === 'split' ? split.parts[0]?.mode ?? 'cash' : method,
+          payments: method === 'split' && total > 0 ? split.parts : undefined, discount: discount ?? 0, expected_total: total,
           apply_membership: memberPercent > 0 || undefined,
           customer_name: name.trim() || undefined, customer_phone: phone.trim() || undefined,
           idempotency_key: requestKey,
@@ -167,7 +173,7 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
         throw new Error(data?.error || data?.message || 'Could not record the sale. Nothing was charged. Please try again.');
       }
       const sale: Sale | undefined = data.sale;
-      const methodLabel = METHODS.find(m => m[0] === method)?.[1] ?? method;
+      const methodLabel = method === 'split' ? describeParts(split.parts) : METHODS.find(m => m[0] === method)?.[1] ?? method;
       if (!sale || typeof sale.collect !== 'number') {
         // The public demo answers writes locally without saving them.
         if (data.demo) {
@@ -177,7 +183,7 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
         }
         throw new Error('The sale may not have been saved. Check Transactions before charging again.');
       }
-      setMessage(`Recorded ${inr(sale.collect)} by ${METHODS.find(m => m[0] === sale.mode_of_payment)?.[1] ?? sale.mode_of_payment} for ${sale.customer_name}.`);
+      setMessage(`Recorded ${inr(sale.collect)} by ${methodLabel} for ${sale.customer_name}.`);
       reset();
       void loadSales(); void loadMenu();
     } catch (e) {
@@ -295,9 +301,10 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
         <div className="flex gap-2" role="group" aria-label="Payment method">
           {METHODS.map(([value, label]) => <Button key={value} size="sm" className="flex-1" variant={method === value ? 'default' : 'outline'} aria-pressed={method === value} onClick={() => { setMethod(value); setRequestKey(newKey()); }}>{label}</Button>)}
         </div>
+        {method === 'split' && !!total && <SplitPaymentInput total={total} value={splitDraft} onChange={next => { setSplitDraft(next); setRequestKey(newKey()); }} disabled={busy}/>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {message && <p role="status" className="text-sm text-emerald-500">{message}</p>}
-        <Button className="w-full" disabled={busy || !cart.length || total == null || !phoneOk} onClick={() => void record()}>
+        <Button className="w-full" disabled={busy || !cart.length || total == null || !phoneOk || splitPending} onClick={() => void record()}>
           {busy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin"/>Recording…</> : `Record sale${total != null && cart.length ? ` · ${inr(total)}` : ''}`}
         </Button>
 
