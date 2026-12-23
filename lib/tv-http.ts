@@ -4,6 +4,7 @@
 // went out without Authorization and got 401. Send the same token PC Kiosk's
 // cafeCall uses (RBAC access token, falling back to the login token).
 import axios from "axios"
+import { refuseInViewOnly } from "@/lib/view-only-axios"
 
 export function tvAuthToken(storage: Pick<Storage, "getItem"> | null = typeof window === "undefined" ? null : window.localStorage) {
   if (!storage) return null
@@ -12,6 +13,7 @@ export function tvAuthToken(storage: Pick<Storage, "getItem"> | null = typeof wi
 
 export const tvHttp = axios.create()
 tvHttp.interceptors.request.use((config) => {
+  refuseInViewOnly(config) // axios.create() does not inherit the global interceptors
   const token = tvAuthToken()
   if (token && config.headers && !config.headers.Authorization) config.headers.Authorization = `Bearer ${token}`
   return config

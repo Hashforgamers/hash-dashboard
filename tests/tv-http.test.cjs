@@ -4,7 +4,7 @@ function load(window){
  const mod={exports:{}}
  const handlers=[];const fakeAxios={create:()=>({interceptors:{request:{use:(fn)=>handlers.push(fn)}}})}
  vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2021,esModuleInterop:true}}).outputText,
-  {window,module:mod,exports:mod.exports,require:(n)=>n==='axios'?{__esModule:true,default:fakeAxios}:require(n)})
+  {window,module:mod,exports:mod.exports,require:(n)=>n==='axios'?{__esModule:true,default:fakeAxios}:n==='@/lib/view-only-axios'?{refuseInViewOnly(){}}:require(n)})
  return {m:mod.exports,handlers}
 }
 const store=(o)=>({getItem:(k)=>o[k]??null})

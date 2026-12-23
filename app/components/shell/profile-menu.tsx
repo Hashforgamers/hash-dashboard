@@ -98,11 +98,11 @@ export function ProfileMenu() {
             </>
           ) : (
             <DropdownMenuItem onSelect={() => shift.openStart()}>
-              <Wallet className="mr-2 h-4 w-4" />Start shift
+              <Wallet className="mr-2 h-4 w-4" />{shift.viewOnly ? "Make changes or start shift" : "Start shift"}
             </DropdownMenuItem>
           ))}
           {/* Hand over the cash drawer before the next person unlocks. */}
-          <DropdownMenuItem onSelect={() => shift.beforeLeaving(() => setPinDialogOpen(true))}>
+          <DropdownMenuItem onSelect={() => shift.beforeLeaving(() => setPinDialogOpen(true), true)}>
             <KeyRound className="mr-2 h-4 w-4" />Switch user (PIN)
           </DropdownMenuItem>
           <DropdownMenuSeparator />

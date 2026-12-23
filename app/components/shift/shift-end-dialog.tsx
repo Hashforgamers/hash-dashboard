@@ -11,8 +11,8 @@ import {CashInput, DifferenceBadge, Row, ShiftHeader, duration, errorBox, istTim
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 /** End of shift: what should be in the drawer, the count, and the handover. */
-export function ShiftEndDialog({shift, byOther, onClose, onEnded, continueLabel}: {
-  shift: Shift; byOther: boolean; onClose: () => void; onEnded: () => void; continueLabel?: string;
+export function ShiftEndDialog({shift, byOther, onClose, onEnded, onKeepOpen, continueLabel}: {
+  shift: Shift; byOther: boolean; onClose: () => void; onEnded: () => void; onKeepOpen?: () => void; continueLabel?: string;
 }) {
   const {end} = useShift();
   const [cash, setCash] = useState('');
@@ -113,6 +113,11 @@ export function ShiftEndDialog({shift, byOther, onClose, onEnded, continueLabel}
           {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{continueLabel ? 'End shift & continue' : 'End shift'}
         </Button>
       </div>
+      {onKeepOpen && <button type="button" disabled={busy} onClick={onKeepOpen}
+        className="-mt-1 rounded-lg px-2 py-1.5 text-center text-xs text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground">
+        <span className="font-medium text-foreground">Owner just looking? Switch without ending this shift</span>
+        <span className="block">{shift.actor_name.split(' ')[0]} comes back with their PIN and carries on.</span>
+      </button>}
     </DialogContent>
   </Dialog>;
 }

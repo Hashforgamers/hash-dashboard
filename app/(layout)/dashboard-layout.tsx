@@ -19,6 +19,7 @@ import { SessionEndAlerts } from "../components/session-end-alerts"
 import { PlanNoticePrompt } from "../components/plan-notice-prompt"
 import { TopBar } from "../components/shell/top-bar"
 import { ShiftProvider } from "../context/ShiftContext"
+import { ViewOnlyBanner } from "../components/shift/view-only-banner"
 import { StatusBar } from "../components/shell/status-bar"
 import { availabilitySummary, buildStations, stationBarVisible } from "@/lib/station-map"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
@@ -252,6 +253,7 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
               onToggleNav={() => setIsNavOpen((open) => !open)}
             />
           )}
+          <ViewOnlyBanner />
           <main
             data-dashboard-scroll-root="true"
             className={`relative z-0 min-h-0 h-full flex-1 overflow-y-auto px-2.5 pb-2.5 pt-2.5 sm:px-4 sm:pb-4 md:px-5 md:pb-5 md:pt-5 ${
