@@ -45,3 +45,27 @@ test('server messages reach staff in plain words',async()=>{
   await assert.rejects(answer(404,{error:'Payment not found for this cafe.'}),/Payment not found/)
   await assert.rejects(answer(403,{error:'x'}),/owner or a manager/)
 })
+
+test('a discard needs a reason, and "Other" needs words',()=>{
+  assert.equal(lib.discardReason('',''),null)
+  assert.equal(lib.discardReason('','a note'),null)
+  assert.equal(lib.discardReason('Test entry','  '),'Test entry')
+  assert.equal(lib.discardReason('Duplicate entry','  same  as #12 '),'Duplicate entry: same as #12')
+  assert.equal(lib.discardReason('Other',' x '),null)
+  assert.equal(lib.discardReason('Other','Wrong cafe'),'Wrong cafe')
+})
+
+test('cafe wallet records are never sent to be discarded',()=>{
+  assert.deepEqual(plain(lib.discardableIds([{id:7},{id:8,transactionIds:[8,9]},{id:9},{id:'wallet-3',source:'cafe_wallet'}])),[7,8,9])
+  assert.deepEqual(plain(lib.discardableIds([{id:'wallet-3',source:'cafe_wallet'}])),[])
+})
+
+test('a discard sends the amount the owner saw',async()=>{
+  let sent;const ok=load(async(url,init)=>{sent=[url,init];return{ok:true,status:200,json:async()=>({bill:{amount:5}})}})
+  await ok.discardBill(1,{transaction_ids:[7,8],amount:500},'Test entry')
+  assert.equal(sent[0],'https://b/api/vendor/1/desk-payments/discard')
+  assert.deepEqual(JSON.parse(sent[1].body),{transaction_ids:[7,8],expected_amount:500,reason:'Test entry'})
+  const fail=(status,body)=>load(async()=>({ok:false,status,json:async()=>body})).loadDiscard(1,[7])
+  await assert.rejects(fail(403,{error:'x'}),/Only the owner/)
+  await assert.rejects(fail(404,null),/latest booking service/)
+})

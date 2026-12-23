@@ -114,7 +114,7 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
               </dl>
               {(first.staffName || details?.created_by?.name) && <p className="text-xs text-muted-foreground">Recorded by {first.staffName || details?.created_by?.name}</p>}
             </Section>
-            {action && <div className="flex justify-end border-t border-border pt-3">{action}</div>}
+            {action && <div className="flex justify-end gap-2 border-t border-border pt-3 empty:hidden">{action}</div>}
           </>
         )}
       </DialogContent>

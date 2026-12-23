@@ -21,7 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { motion } from "framer-motion";
 import FilterComponent from "./filterComponenet";
 import { Input } from "@/components/ui/input";
-import { ArrowUpIcon, ArrowDownIcon, SearchIcon, DollarSignIcon, CreditCardIcon, UserIcon, ClockIcon, FilterIcon, Download, ChevronRight, Pencil } from 'lucide-react';
+import { ArrowUpIcon, ArrowDownIcon, SearchIcon, DollarSignIcon, CreditCardIcon, UserIcon, ClockIcon, FilterIcon, Download, ChevronRight, Pencil, Trash2 } from 'lucide-react';
 import { saveAs } from "file-saver";
 import { Badge } from "@/components/ui/badge";
 import { jwtDecode } from "jwt-decode";
@@ -40,10 +40,11 @@ import { buildSettlementWorkbook, settlementReportFileName } from "@/lib/settlem
 import { settlementFields } from "@/lib/settlement-rules";
 import { useAccess } from "@/app/context/AccessContext";
 import { istDate } from "@/lib/flex-booking";
-import { editableIds } from "@/lib/split-payment";
+import { discardableIds, editableIds } from "@/lib/split-payment";
 import { billKey, groupBills, type Bill } from "@/lib/transaction-bills";
 import BookingBillDialog from "./booking-bill-dialog";
 import EditPaymentDialog from "./edit-payment-dialog";
+import DiscardTransactionDialog from "./discard-transaction-dialog";
 
 // Socket events after which the money on this page may have changed.
 const MONEY_EVENTS = ["booking_payment_update", "booking_updated", "booking", "session.updated",
@@ -230,8 +231,10 @@ export function TransactionTable() {
   // Until someone picks dates, the range is "this month to today" and moves on at midnight.
   const [autoRange, setAutoRange] = useState(true);
   const [today, setToday] = useState<string>(getTodayISODate());
-  const { can } = useAccess();
+  const { can, activeStaff } = useAccess();
+  const isOwner = activeStaff?.role === "owner";
   const [editPayment, setEditPayment] = useState<number[] | null>(null);
+  const [discarding, setDiscarding] = useState<{ ids: number[]; kept: number } | null>(null);
   const [filters, setFilters] = useState({
     modeOfPayment: null as string | null,
     bookingType: null as string | null,
@@ -771,6 +774,21 @@ export function TransactionTable() {
     );
   };
 
+  /** Owner only. Takes the whole bill out of Transactions and every report. */
+  const discardButton = (charges: Transaction[]) => {
+    const ids = isOwner ? discardableIds(charges) : [];
+    return ids.length > 0 && (
+      <Button size="sm" variant="outline" className="h-7 gap-1 border-destructive/40 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+        aria-label={`Discard transaction of ${charges[0].userName}`}
+        onClick={(event) => {
+          event.stopPropagation(); setOpenBill(null);
+          setDiscarding({ ids, kept: charges.filter((charge) => charge.source).reduce((sum, charge) => sum + getTransactionTotalWithTax(charge), 0) });
+        }}>
+        <Trash2 className="h-3 w-3" />Discard
+      </Button>
+    );
+  };
+
   const getSettlementBadgeClass = (status: string) => {
     const normalized = String(status || "").toLowerCase();
     if (normalized === "done") {
@@ -1186,9 +1204,11 @@ export function TransactionTable() {
         </div>
       </motion.div>
       <BookingBillDialog vendorId={vendorId} charges={openCharges.length ? openCharges : null} totalOf={getTransactionTotalWithTax}
-        action={openCharges.length ? editButton(openCharges) : null} onClose={() => setOpenBill(null)} />
+        action={openCharges.length ? <>{discardButton(openCharges)}{editButton(openCharges)}</> : null} onClose={() => setOpenBill(null)} />
       <EditPaymentDialog vendorId={vendorId} transactionIds={editPayment} onClose={() => setEditPayment(null)}
         onSaved={() => setRefreshKey((key) => key + 1)} />
+      <DiscardTransactionDialog vendorId={vendorId} transactionIds={discarding?.ids ?? null} kept={discarding?.kept ?? 0}
+        onClose={() => setDiscarding(null)} onDiscarded={() => setRefreshKey((key) => key + 1)} />
     </div>
   );
 }
