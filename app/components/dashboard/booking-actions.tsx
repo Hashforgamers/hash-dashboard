@@ -15,6 +15,8 @@ import { useApiClient } from "@/app/hooks/useApiClient"
 import { type SessionConsole } from "../session-console-dialog"
 import { CheckInMapDialog } from "./check-in-dialog"
 import { LateCheckInNote } from "../session-timing-link"
+import { PcAccessChoice, giveWholePc, useWholePc } from "../whole-pc"
+import type { PcAccess } from "@/lib/whole-pc"
 import { useStationLabels } from "@/app/hooks/useStationLabels"
 import { MOVE_SERVER_OUTDATED, heldConsoleIds, moveErrorText, moveUrl, needsMove } from "@/lib/station-move"
 import { visitBookingIds } from "@/lib/booking-visits"
@@ -50,6 +52,8 @@ export function useCheckIn(vendorId: number | null, onStarted: () => void) {
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState("")
+  const [access, setAccess] = useState<PcAccess>("kiosk")
+  const wholePc = useWholePc(!!state)
   const request = useRef(0)
   const inFlight = useRef(false)
 
@@ -88,6 +92,7 @@ export function useCheckIn(vendorId: number | null, onStarted: () => void) {
     const held = heldIds.length ? heldIds : stationId ? [stationId] : []
     const pool = (details.desk_console_pool || []).map(Number).filter((n: number) => n > 0)
     setState({ booking, gameId, bookingId, system, need, squad, held, pool, changing: false })
+    setAccess("kiosk")
     void load(gameId, held, pool)
   }
 
@@ -129,6 +134,10 @@ export function useCheckIn(vendorId: number | null, onStarted: () => void) {
       await api.post(call.url, call.body, { headers: creditAuthHeaders(), timeoutMs: 12_000, retries: 0 })
       setState(null)
       toast.success("Session started")
+      if (access === "whole") {
+        const ids = visitBookingIds(state.booking)
+        void giveWholePc(vendorId as number, chosen, ids.length ? ids : [Number(state.bookingId)])
+      }
       onStarted()
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to start the session. Please retry.")
@@ -155,7 +164,10 @@ export function useCheckIn(vendorId: number | null, onStarted: () => void) {
       loading={loading}
       submitting={submitting}
       error={error}
-      note={state ? <LateCheckInNote vendorId={vendorId} booking={state.booking} /> : undefined}
+      note={state ? <>
+        <PcAccessChoice overview={wholePc.overview} stationIds={consoles.map(c => c.consoleId)} selectedIds={selected} value={access} onChange={setAccess} disabled={submitting} />
+        <LateCheckInNote vendorId={vendorId} booking={state.booking} />
+      </> : undefined}
       onClose={() => { setState(null); request.current += 1 }}
       onSelect={id => {
         if (submitting || loading || !state) return
