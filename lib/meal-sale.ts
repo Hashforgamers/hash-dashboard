@@ -52,9 +52,10 @@ export function parseDiscount(raw: string, subtotal: number): number | null {
   return amount <= subtotal ? amount : null;
 }
 
-export function validPhone(raw: string): boolean {
-  const digits = raw.replace(/\D/g, "");
-  return digits.length === 0 || digits.length >= 10;
+// The phone to save with a sale. Customer details are optional, so an unfinished
+// number is left out instead of stopping the sale.
+export function salePhone(raw: string): string | undefined {
+  return raw.replace(/\D/g, "").length >= 10 ? raw.trim() : undefined;
 }
 
 export function saleSummary(items: { name: string; quantity: number }[]): string {
