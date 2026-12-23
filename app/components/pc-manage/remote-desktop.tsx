@@ -11,7 +11,7 @@ import { useAccess } from "@/app/context/AccessContext"
 import { useSocket } from "@/app/context/SocketContext"
 import { cn } from "@/lib/utils"
 import {
-  FILE_DESTS, QUALITY_PRESETS, formatBytes, keyMessage, mouseButton, remoteSupport, roleAtLeast, safeFileName, videoPoint,
+  FILE_DESTS, QUALITY_PRESETS, formatBytes, keyMessage, mouseButton, remoteSupport, safeFileName, videoPoint,
   type Pc, type RemoteMode,
 } from "@/lib/pc-manage"
 import { RemoteDesktop, type MonitorInfo, type RemoteState, type StartOptions } from "@/lib/pc-remote-control"
@@ -21,14 +21,13 @@ export type RemoteRequest = { pc: Pc; mode: RemoteMode }
 const NO_CONTROL = "Your role can't do this yet. The owner can turn on PC Remote Control & Files in Team Access."
 
 /** Pick how to connect: live control, watch only or send files; optionally unlock the whole PC (no kiosk lock, QR or PIN). */
-export function RemoteConnectDialog({ vendorId, request, canControl, onClose, onStart }: {
-  vendorId: number; request: RemoteRequest; canControl: boolean; onClose: () => void; onStart: (opts: StartOptions) => void
+export function RemoteConnectDialog({ vendorId, request, canControl, mayUnlock, onClose, onStart }: {
+  vendorId: number; request: RemoteRequest; canControl: boolean; mayUnlock: boolean; onClose: () => void; onStart: (opts: StartOptions) => void
 }) {
   const { activeStaff } = useAccess()
   const { pc } = request
   const can = remoteSupport(pc)
-  const manager = roleAtLeast(activeStaff?.role, "manager")
-  const canUnlock = can.unlock && manager
+  const canUnlock = can.unlock && mayUnlock
   const [mode, setMode] = useState<RemoteMode>(request.mode)
   const [unlock, setUnlock] = useState(false)
   const [keep, setKeep] = useState(false)
@@ -66,7 +65,7 @@ export function RemoteConnectDialog({ vendorId, request, canControl, onClose, on
             <label className={cn("flex items-start gap-2 text-sm", !canUnlock && "opacity-50")}>
               <input type="checkbox" className="mt-1" disabled={!canUnlock} checked={unlock} onChange={e => { setUnlock(e.target.checked); if (!e.target.checked) setKeep(false) }} />
               <span><span className="font-medium"><Unlock className="mr-1 inline h-3.5 w-3.5" />Unlock whole PC (full access)</span>
-                <span className="block text-xs text-muted-foreground">The kiosk steps aside: no lock screen, session QR or PIN. You get the full Windows desktop to install, configure or fix anything. {canUnlock ? "" : !manager ? "Managers and the owner only." : "Needs the latest kiosk app."}</span></span>
+                <span className="block text-xs text-muted-foreground">The kiosk steps aside: no lock screen, session QR or PIN. You get the full Windows desktop to install, configure or fix anything. {canUnlock ? "" : !mayUnlock ? "The owner can turn on Unlock Whole PC for your role in Team Access." : "Needs the latest kiosk app."}</span></span>
             </label>
             {unlock && (
               <label className="ml-6 flex items-center gap-2 text-xs">

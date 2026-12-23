@@ -151,6 +151,10 @@ export const roleAtLeast = (role: string | null | undefined, minimum: Role) => (
 export const canControlPcs = (catalog?: Pick<ActionCatalog, "role" | "can_control"> | null) =>
   catalog?.can_control ?? roleAtLeast(catalog?.role, "manager")
 
+/** May this person unlock the whole PC (Team Access > Unlock Whole PC)? */
+export const canUnlockPcs = (catalog?: Pick<ActionCatalog, "actions"> | null) =>
+  !!catalog?.actions.some(a => a.key === "unlock_pc" && a.allowed)
+
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes == null || !Number.isFinite(bytes)) return "–"
   const units = ["B", "KB", "MB", "GB", "TB"]

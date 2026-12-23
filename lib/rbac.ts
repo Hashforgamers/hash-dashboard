@@ -20,6 +20,7 @@ export type Permission =
   | "subscription.manage"
   | "cafe.switch"
   | "pc.control"
+  | "pc.unlock"
   | "pc.kiosk"
   | "tv.manage";
 
@@ -48,6 +49,7 @@ export const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
     "subscription.manage",
     "cafe.switch",
     "pc.control",
+    "pc.unlock",
     "pc.kiosk",
     "tv.manage",
   ],
@@ -69,6 +71,7 @@ export const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
     "reviews.manage",
     "cafe.switch",
     "pc.control",
+    "pc.unlock",
     "pc.kiosk",
     "tv.manage",
   ],

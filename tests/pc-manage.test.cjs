@@ -37,6 +37,10 @@ test('targets: busy PCs and unsupported PCs are called out before sending',()=>{
  const msg={...restart,key:'show_message',during_session:'allow'}
  assert.deepEqual(m.actionTargets(msg,[pc({busy:true})]).ok.map(p=>p.console_id),[1])
 })
+test('unlocking the whole PC follows what the server allows, not the role',()=>{
+ const catalog=allowed=>({role:'staff',actions:[{key:'unlock_pc',allowed},{key:'restart_pc',allowed:true}]})
+ assert.equal(m.canUnlockPcs(catalog(true)),true);assert.equal(m.canUnlockPcs(catalog(false)),false);assert.equal(m.canUnlockPcs(null),false)
+})
 test('roles, bytes, filters and descriptions',()=>{
  assert.equal(m.roleAtLeast('manager','manager'),true);assert.equal(m.roleAtLeast('staff','manager'),false);assert.equal(m.roleAtLeast(undefined,'staff'),false)
  assert.equal(m.formatBytes(1536),'1.5 KB');assert.equal(m.formatBytes(50*2**30),'50.0 GB');assert.equal(m.formatBytes(null),'–')
