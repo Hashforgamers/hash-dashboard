@@ -2,7 +2,7 @@
 import {useCallback, useEffect, useState} from "react";
 import Link from "@/components/ui/app-link";
 import {toast} from "sonner";
-import {AlertTriangle, FileText, Loader2, Repeat, ShieldCheck} from "lucide-react";
+import {AlertTriangle, BadgePercent, FileText, Loader2, Repeat, ShieldCheck} from "lucide-react";
 import {apiCall, subscriptionApi} from "@/lib/api";
 import {useSubscription} from "@/hooks/useSubscription";
 import {createRazorpayOptions, createSubscriptionOptions, openRazorpay} from "@/lib/razorpay";
@@ -16,10 +16,11 @@ import {confirmDialog} from "@/app/components/confirm-dialog";
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 type Tone = "success" | "warning" | "danger" | "neutral" | "info";
-type Terms = {package_name: string; package_code: string; pc_limit: number; extra_pcs: number; billing_cycle: Cycle; entitlements: string[]; recurring_paise?: number; shared_stations?: boolean};
+type Terms = {package_name: string; package_code: string; pc_limit: number; extra_pcs: number; billing_cycle: Cycle; entitlements: string[]; recurring_paise?: number; shared_stations?: boolean; discounted_paise?: number; discount?: {label: string; payments_left: number | null; autopay?: boolean}};
+type Discount = {label: string; package_code?: string | null; billing_cycle?: Cycle | null; payments_left: number | null};
 type Autopay = {status: string; live: boolean; kind?: string; billing_cycle: Cycle; amount_paise: number; upfront_paise?: number; package_name?: string; pc_limit?: number; payment_method?: string | null; next_charge_at?: string | null; paid_through?: string | null; message?: string | null; short_url?: string | null; cancelled_at?: string | null};
-type Purchase = {id: string; state: string; action?: string; terms: Terms; amount_paise: number; period_start: string; period_end: string; dropped_features?: string[]; cycle_changed?: boolean; description: string; tax_note: string; reschedule?: {approve_by: string}; key_id?: string; order_id?: string; razorpay_subscription_id?: string; prefill?: {name?: string; email?: string; contact?: string}; autopay?: Autopay | null; invoice_number?: string; activation_error?: string; created_at?: string; paid_at?: string};
-type Current = {status?: string; pc_limit?: number; period_end?: string; paid_through?: string; active_links?: number; commercial_terms?: Terms; package?: {code?: string; name?: string}; autopay?: Autopay | null; legacy_plan?: Plan | null};
+type Purchase = {id: string; state: string; action?: string; terms: Terms; amount_paise: number; period_start: string; period_end: string; dropped_features?: string[]; cycle_changed?: boolean; description: string; tax_note: string; list_amount_paise?: number; reschedule?: {approve_by: string; kind?: "date" | "price"}; key_id?: string; order_id?: string; razorpay_subscription_id?: string; prefill?: {name?: string; email?: string; contact?: string}; autopay?: Autopay | null; invoice_number?: string; activation_error?: string; created_at?: string; paid_at?: string};
+type Current = {status?: string; pc_limit?: number; period_end?: string; paid_through?: string; active_links?: number; commercial_terms?: Terms; package?: {code?: string; name?: string}; autopay?: Autopay | null; legacy_plan?: Plan | null; next_amount_paise?: number; discount?: Discount | null};
 type Tab = "plans" | "licences" | "billing";
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", {style: "currency", currency: "INR", maximumFractionDigits: paise % 100 ? 2 : 0}).format(paise / 100);
@@ -30,12 +31,20 @@ const PENDING_STATES = ["ordered", "mandate_pending"];
 
 /** What the cafe pays now and what is debited automatically afterwards. */
 export function autopaySummary(row: Purchase) {
-  const recurring = Number(row.terms.recurring_paise ?? row.amount_paise);
+  const recurring = Number(row.terms.discounted_paise ?? row.terms.recurring_paise ?? row.amount_paise);
   const cycle = CYCLES[row.terms.billing_cycle] || CYCLES.monthly;
   const action = row.action || "new";
   const dueToday = action === "renew" ? 0 : row.amount_paise;
   const firstDebit = action === "renew" ? row.period_start : row.period_end;
-  return {recurring, per: cycle.per, dueToday, firstDebit, autopayAvailable: recurring >= 100};
+  return {recurring, per: cycle.per, dueToday, firstDebit, autopayAvailable: recurring >= 100 && row.terms.discount?.autopay !== false};
+}
+
+const paymentCount = (count: number) => (count === 1 ? "payment" : `${count} payments`);
+
+/** One sentence on the price Hash agreed with this cafe. */
+export function discountText(discount: Discount, planName?: string) {
+  const scope = [planName, discount.billing_cycle ? `${CYCLES[discount.billing_cycle].label.toLowerCase()} billing` : ""].filter(Boolean).join(", ");
+  return `${scope ? `On ${scope}. ` : ""}${discount.payments_left === null ? "It applies to every payment." : `It applies to your next ${paymentCount(discount.payments_left)}, then the regular price returns.`} The discounted price is shown before you pay.`;
 }
 
 function stateLabel(row: Purchase): {label: string; tone: Tone} {
@@ -88,7 +97,7 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
           yearly: plan.price === 0 ? 0 : catalog.dev_mode ? plan.price : Number(plan.features.yearly_price_inr ?? plan.price * 12),
         },
       })));
-      setCurrent(subscription.status === "none" ? (subscription.autopay || kept ? {autopay: subscription.autopay, legacy_plan: kept} : null) : subscription);
+      setCurrent(subscription.status === "none" ? (subscription.autopay || kept ? {autopay: subscription.autopay, legacy_plan: kept, discount: subscription.discount} : subscription.discount ? {discount: subscription.discount} : null) : subscription);
       setPurchases(history.purchases || []);
       const terms = subscription.commercial_terms;
       if (terms) {
@@ -281,6 +290,8 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
   const unapplied = purchases.find((row) => row.state === "paid_unapplied");
   const paidThrough = current?.paid_through || current?.period_end;
   const recurring = Number(terms?.recurring_paise || 0);
+  const nextAmount = current?.next_amount_paise ?? recurring;
+  const discount = current?.discount;
   const termsCycle = CYCLES[terms?.billing_cycle || "monthly"] || CYCLES.monthly;
   const linked = current?.active_links || 0;
   const limit = current?.pc_limit || 0;
@@ -350,7 +361,7 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
             <p className="mt-1 text-muted-foreground">
               {autopayOn
                 ? <>Renews automatically on {date(autopay?.next_charge_at || paidThrough)} for {money(autopay?.amount_paise || recurring)}{method ? ` by ${method}` : ""}.</>
-                : <>Paid until {date(paidThrough)}{recurring ? `, ${money(recurring)} / ${termsCycle.per}` : ""}.</>}
+                : <>Paid until {date(paidThrough)}{recurring ? `, ${money(nextAmount)} / ${termsCycle.per}` : ""}.</>}
               {" "}<span className={usage >= 100 ? "text-amber-400" : ""}>{linked} of {limit} {unitWord(sharedNow, limit)} in use.</span>
             </p>
           </div>
@@ -371,6 +382,17 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
         </div>
       )}
 
+      {discount && !preview && (
+        <div role="status" className="flex gap-3 rounded-lg border border-emerald-400/40 bg-emerald-500/10 p-4 text-emerald-100">
+          <BadgePercent className="mt-0.5 h-4 w-4 shrink-0" />
+          <div><p className="font-medium">Hash gave you a discount: {discount.label}</p><p className="text-emerald-100/80">{discountText(discount, discount.package_code ? plans.find((plan) => plan.code === discount.package_code)?.name : undefined)}</p></div>
+        </div>
+      )}
+      {autopay?.status === "completed" && autopay.message && !preview && (
+        <div role="status" className="flex gap-3 rounded-lg border border-amber-400/40 bg-amber-500/10 p-4 text-amber-100">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><p>{autopay.message}</p>
+        </div>
+      )}
       {autopay?.status === "pending" && (
         <div role="status" className="flex gap-3 rounded-lg border border-amber-400/40 bg-amber-500/10 p-4 text-amber-100">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -392,8 +414,8 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
       {pending && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-400/40 bg-amber-500/10 p-4">
           <div>
-            <p className="font-medium text-amber-100">{pending.reschedule ? `Approve your new payment date: ${date(pending.period_start)}` : pending.state === "mandate_pending" ? "Finish setting up autopay" : "Finish your payment"}</p>
-            <p className="text-amber-100/80">{pending.terms.package_name} · {money(pending.amount_paise)}. {pending.reschedule ? `Hash moved your next automatic payment. Approve it by ${date(pending.reschedule.approve_by)}, or cancel to keep the current date.` : "Resume the same checkout, or cancel it to choose something else."}</p>
+            <p className="font-medium text-amber-100">{pending.reschedule ? (pending.reschedule.kind === "price" ? `Approve your new price: ${money(pending.amount_paise)}` : `Approve your new payment date: ${date(pending.period_start)}`) : pending.state === "mandate_pending" ? "Finish setting up autopay" : "Finish your payment"}</p>
+            <p className="text-amber-100/80">{pending.terms.package_name} · {money(pending.amount_paise)}. {pending.reschedule ? (pending.reschedule.kind === "price" ? `It starts with your payment on ${date(pending.period_start)}. Approve it by ${date(pending.reschedule.approve_by)}, or autopay keeps the current price.` : `Hash moved your next automatic payment. Approve it by ${date(pending.reschedule.approve_by)}, or cancel to keep the current date.`) : "Resume the same checkout, or cancel it to choose something else."}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={busy} onClick={() => resume(pending)}>{pending.reschedule ? "Approve" : "Resume"}</Button>
@@ -502,6 +524,8 @@ function ReviewPanel({preview, busy, locked, autopayOn, onAutopay, onPayOnce, on
   const action = preview.action || "new";
   const free = preview.amount_paise === 0 && !summary.autopayAvailable;
   const canPayOnce = !autopayOn && preview.amount_paise > 0;
+  const discount = preview.terms.discount;
+  const listAmount = Number(preview.list_amount_paise || 0);
   return (
     <section aria-label="Review and confirm" className="rounded-xl border border-primary/50 bg-primary/5 p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -513,6 +537,9 @@ function ReviewPanel({preview, busy, locked, autopayOn, onAutopay, onPayOnce, on
       </div>
       {Boolean(preview.dropped_features?.length) && (
         <div role="note" className="mt-4 flex gap-2 rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-amber-100"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><p>{preview.terms.package_name} does not include features you have now: <strong>{featureList(preview.dropped_features).join(", ")}</strong>. They stop working as soon as this plan starts.</p></div>
+      )}
+      {discount && (
+        <div role="note" className="mt-4 flex gap-2 rounded-lg border border-emerald-400/40 bg-emerald-500/10 p-3 text-emerald-100"><BadgePercent className="mt-0.5 h-4 w-4 shrink-0" /><p><strong>{discount.label}.</strong> {listAmount > preview.amount_paise ? `${money(preview.amount_paise)} instead of ${money(listAmount)}. ` : ""}{discount.payments_left === null ? "" : discount.autopay === false ? "This is for one payment. After it you can turn on autopay at the regular price." : `It applies to your next ${paymentCount(discount.payments_left)}. Autopay then ends, and you can turn it on again at the regular ${money(Number(preview.terms.recurring_paise || 0))} / ${summary.per}.`}</p></div>
       )}
       <dl className="mt-4 grid gap-3 sm:grid-cols-2">
         <div className="rounded-lg border border-border bg-background/40 p-3">

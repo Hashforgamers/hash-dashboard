@@ -226,3 +226,25 @@ test('a payment date moved by Hash asks for approval',()=>{
  const t=setup({current:activePlan,purchases:[{...quote,state:'mandate_pending',period_start:'2027-01-20',reschedule:{approve_by:'2027-01-10'}}]});
  assert.ok(t.nodes.some(n=>t.text(n)==='Approve your new payment date: 20 Jan 2027'));assert.ok(t.button('Approve'));
 });
+
+const deal={...quote,amount_paise:19200,list_amount_paise:24000,terms:{...quote.terms,discounted_paise:19200,discount:{label:'20% off',payments_left:3,autopay:true}}};
+test('a sales discount is shown before paying and autopay debits the discounted price',()=>{
+ const t=setup({preview:deal});const page=text(t,'Review and confirm');
+ assert.match(page,/20% off\. ₹192 instead of ₹240\..*next 3 payments\. Autopay then ends.*regular ₹240 \/ month/);
+ assert.equal(t.summary(deal).recurring,19200);assert.ok(t.button('Set up autopay & pay ₹192'));
+});
+test('a discount for one payment is paid once',()=>{
+ const t=setup({preview:{...deal,terms:{...deal.terms,discount:{label:'20% off',payments_left:1,autopay:false}}}});
+ assert.equal(t.button('Set up autopay'),undefined);assert.ok(t.button('Pay ₹192 once'));
+ assert.match(text(t,'Review and confirm'),/for one payment/);
+});
+test('the plan page names the discount, the next price and why autopay ended',()=>{
+ const t=setup({current:{...activePlan,next_amount_paise:16000,discount:{label:'20% off',package_code:'pro',billing_cycle:'monthly',payments_left:2},autopay:{status:'completed',live:false,message:'Discount complete'}}});
+ assert.ok(t.nodes.some(n=>t.text(n)==='Hash gave you a discount: 20% off'));
+ assert.ok(t.nodes.some(n=>/On Pro, monthly billing\. It applies to your next 2 payments/.test(t.text(n))));
+ assert.match(text(t,'Current plan'),/₹160 \/ month/);assert.ok(t.nodes.some(n=>t.text(n)==='Discount complete'));
+});
+test('a new price for running autopay asks for approval',()=>{
+ const t=setup({current:activePlan,purchases:[{...deal,state:'mandate_pending',period_start:'2027-01-20',reschedule:{kind:'price',approve_by:'2027-01-10'}}]});
+ assert.ok(t.nodes.some(n=>t.text(n)==='Approve your new price: ₹192'));
+});
