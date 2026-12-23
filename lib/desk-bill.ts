@@ -50,6 +50,7 @@ export function deskBill(input: {
   addOnCount?: number
   memberDiscount?: number
   memberLabel?: string // e.g. "Pro member: 30 free min, 10% off"
+  membershipSale?: { label: string; amount: number } | null // a plan bought together with the session
 }): { lines: BillLine[]; total: number } {
   const players = Math.max(1, input.players || 1)
   const lines: BillLine[] = []
@@ -60,8 +61,10 @@ export function deskBill(input: {
   if ((input.controllers || 0) > 0) lines.push({ key: "controllers", label: input.controllerLabel || `Extra controller${(input.controllerQty || 0) > 1 ? `s × ${input.controllerQty}` : ""}`, amount: rupee(input.controllers || 0) })
   if ((input.addOns || 0) > 0) lines.push({ key: "addons", label: `Snacks & add-ons${input.addOnCount ? ` (${input.addOnCount})` : ""}`, amount: rupee(input.addOns || 0) })
   if ((input.memberDiscount || 0) > 0) lines.push({ key: "member", label: input.memberLabel || "Member discount", amount: -rupee(input.memberDiscount || 0), tone: "discount" })
-  const total = Math.max(0, rupee(lines.reduce((sum, line) => sum + line.amount, 0)))
-  return { lines, total }
+  // Its own sale: never reduced by the session's discounts.
+  const session = Math.max(0, rupee(lines.reduce((sum, line) => sum + line.amount, 0)))
+  if (input.membershipSale) lines.push({ key: "membership", label: input.membershipSale.label, amount: rupee(input.membershipSale.amount) })
+  return { lines, total: rupee(session + (input.membershipSale?.amount || 0)) }
 }
 
 export const formatRupees = (value: number) => {

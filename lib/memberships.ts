@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { BOOKING_URL } from "@/src/config/env"
 import { creditAuthHeaders } from "@/lib/credit-auth"
+import { emailError, phoneError } from "@/lib/validation"
 
 export type MembershipPlan = {
   id: number
@@ -145,15 +146,16 @@ export const freeTime = (minutes: number) =>
 /** Half-up whole rupees, like the booking service. */
 export const percentOf = (amount: number, percent: number) => Math.floor((Math.max(0, amount) * percent + 50) / 100)
 
-/** The member's plan for a customer (by gamer id, phone number or Member ID), or null. */
-export function useMembership(vendorId: number | null, who: { userId?: number | null; phone?: string }, date?: string) {
+/** The member's plan for a customer (by gamer id, phone number or Member ID), or null.
+ *  Change `refresh` to look the same customer up again, e.g. after selling them a plan. */
+export function useMembership(vendorId: number | null, who: { userId?: number | null; phone?: string }, date?: string, refresh = 0) {
   const [membership, setMembership] = useState<ActiveMembership | null>(null)
   const [loading, setLoading] = useState(false)
   const phoneDigits = (who.phone || "").replace(/\D/g, "")
   const code = memberCode(who.phone || "")
   const key = who.userId ? `user_id=${who.userId}` : code ? `code=${code}` : phoneDigits.length >= 10 ? `phone=${phoneDigits.slice(-10)}` : ""
   useEffect(() => {
-    setMembership(null)
+    setMembership(null); setLoading(false)
     if (!vendorId || !key) return
     let active = true
     setLoading(true)
@@ -164,7 +166,7 @@ export function useMembership(vendorId: number | null, who: { userId?: number | 
         .finally(() => { if (active) setLoading(false) })
     }, 250)
     return () => { active = false; clearTimeout(timer) }
-  }, [vendorId, key, date])
+  }, [vendorId, key, date, refresh])
   return { membership, loading }
 }
 
@@ -174,29 +176,54 @@ export type MemberQuoteInput = {
   spans: { start: string; end: string }[]
   gamingNet: number
   mealsTotal: number
+  /** A plan being bought with this session; the birth date decides the birthday offer. */
+  planId?: number
+  dob?: string
 }
 
-/** The booking service's member discount for the session on screen (null when not a member). */
+/** What selling the plan now records. `covers_session` is false when it starts after, or ends before, this session. */
+export type PlanSaleQuote = { plan_id: number; plan_name: string; price: number; collect: number; starts_on: string; ends_on: string; covers_session: boolean }
+
+/** The booking service's member discount for the session on screen (null when not a member).
+ *  With a planId: the discount that plan would give, plus what its sale collects. */
 export function useMemberQuote(vendorId: number | null, input: MemberQuoteInput, enabled: boolean) {
   const [discount, setDiscount] = useState<MemberDiscount | null>(null)
+  const [sale, setSale] = useState<PlanSaleQuote | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
-  const key = enabled && vendorId && input.userId && input.gameId && input.spans.length ? JSON.stringify(input) : ""
+  const key = enabled && vendorId && (input.userId || input.planId) && input.gameId && input.spans.length ? JSON.stringify(input) : ""
   useEffect(() => {
-    setDiscount(null); setError("")
+    setDiscount(null); setSale(null); setError("")
     if (!key || !vendorId) { setLoading(false); return }
     let active = true
     setLoading(true)
     const body = JSON.parse(key) as MemberQuoteInput
     const timer = setTimeout(() => {
-      membershipCall<{ discount: MemberDiscount | null }>(vendorId, "/memberships/quote", "POST", {
+      membershipCall<{ discount: MemberDiscount | null; sale?: PlanSaleQuote }>(vendorId, "/memberships/quote", "POST", {
         user_id: body.userId, game_id: body.gameId, spans: body.spans, gaming_net: body.gamingNet, meals_total: body.mealsTotal,
+        plan_id: body.planId, dob: body.dob,
       })
-        .then(data => { if (active) setDiscount(data.discount ?? null) })
+        .then(data => {
+          if (!active) return
+          if (body.planId && !data.sale) return setError("Selling a membership here needs the latest booking service update.")
+          setDiscount(data.discount ?? null); setSale(data.sale ?? null)
+        })
         .catch(e => { if (active) setError(e instanceof Error ? e.message : "Could not work out the member discount.") })
         .finally(() => { if (active) setLoading(false) })
     }, 300)
     return () => { active = false; clearTimeout(timer) }
   }, [key, vendorId])
-  return { discount, loading, error }
+  return { discount, sale, loading, error }
+}
+
+/** What the desk collects for a plan sold inside a booking. Pass, credit, wallet, UPI QR and pay later
+ *  can't pay for a membership, so those need a separate method (null here). */
+export const salePaymentMode = (sessionPayment: string): "cash" | "upi" | "card" | null =>
+  ({ Cash: "cash", UPI: "upi", Card: "card" } as const)[sessionPayment as "Cash" | "UPI" | "Card"] ?? null
+
+/** First thing still missing before this customer can be sold a membership, or null. */
+export function saleProblem(input: { phone: string; dob: string; email: string; known: SaleCustomer | null }, now = new Date()): string | null {
+  return (input.known?.has_phone ? null : phoneError(input.phone))
+    || dobError(input.dob, !input.known?.has_dob, now)
+    || emailError(input.email, { required: false })
 }
