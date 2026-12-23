@@ -38,6 +38,7 @@ const SERVICE_PERMISSION_MAP: Array<{
   { label: "PC Kiosk", permission: "pc.kiosk", section: "Operations" },
   { label: "PS TV", permission: "tv.manage", section: "Operations" },
   { label: "PC Remote Control & Files", permission: "pc.control", section: "Operations" },
+  { label: "Unlock Whole PC", permission: "pc.unlock", section: "Operations" },
   { label: "Manage Booking", permission: "booking.manage", section: "Operations" },
   { label: "Extra Services", permission: "extras.manage", section: "Operations" },
   { label: "Shop", permission: "store.manage", section: "Operations" },
@@ -644,7 +645,8 @@ export default function EmployeeAccessPage() {
               <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
                 Owner toggles are locked by design. Manager and Staff permissions are editable per cafe and
                 apply to everyone with that role, including people already signed in (within a minute). PC Remote Control
-                also needs PC Kiosk; unlocking the whole PC stays with managers and the owner.
+                and Unlock Whole PC also need PC Kiosk. Unlock Whole PC opens the full Windows desktop without the
+                lock screen, session or PIN, so give it only to people you trust.
               </div>
             </div>
           </TabsContent>

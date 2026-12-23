@@ -106,7 +106,7 @@ export function ActionDialog({ open, onOpenChange, vendorId, catalog, pcs, prese
                       className={cn("flex items-center justify-between rounded-lg border px-3 py-2 text-left text-sm transition hover:border-foreground/30",
                         !a.allowed && "cursor-not-allowed opacity-50")}>
                       <span>{a.label}</span>
-                      {!a.allowed && <span className="flex items-center gap-1 text-[11px] text-muted-foreground"><Lock className="h-3 w-3" />{a.min_role}</span>}
+                      {!a.allowed && <span className="flex items-center gap-1 text-[11px] text-muted-foreground"><Lock className="h-3 w-3" />{a.key === "unlock_pc" ? "Team Access" : a.min_role}</span>}
                     </button>
                   ))}
                 </div>

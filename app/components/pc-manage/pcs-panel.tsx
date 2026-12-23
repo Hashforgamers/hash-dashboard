@@ -13,7 +13,7 @@ import { useSocket } from "@/app/context/SocketContext"
 import { cafeCall } from "@/lib/cafe-api"
 import { cn } from "@/lib/utils"
 import {
-  ago, DOWNLOAD_ACTIONS, describeCommand, downloadName, downloadSummary, downloadText, fleetCounts, formatBytes, isOpen, lowestDisk, nowPlayingLabel, pcStatus, remoteSupport, canControlPcs, roleAtLeast, sortPcs, windowsName,
+  ago, DOWNLOAD_ACTIONS, describeCommand, downloadName, downloadSummary, downloadText, fleetCounts, formatBytes, isOpen, lowestDisk, nowPlayingLabel, pcStatus, remoteSupport, canControlPcs, canUnlockPcs, roleAtLeast, sortPcs, windowsName,
   type Command, type Download as GameDownload, type FleetResponse, type Pc, type PcView, type RemoteMode,
 } from "@/lib/pc-manage"
 import type { StartOptions } from "@/lib/pc-remote-control"
@@ -194,7 +194,7 @@ export function PcsPanel({ vendorId, view, onView, focusId, onFocus }: {
       <PcDetail vendorId={vendorId} pc={items.find(p => p.console_id === detail) || null} onClose={() => setDetail(null)}
         onActions={pc => setDialog({ pcs: [pc] })} onPreset={(pc, action, params) => setDialog({ pcs: [pc], preset: { action, params } })}
         onScreen={id => { setDetail(null); onView("screens", id) }} onRenamed={load} onRemote={openRemote} />
-      {connect && <RemoteConnectDialog vendorId={vendorId} request={connect} canControl={canControlPcs(data?.catalog)} onClose={() => setConnect(null)}
+      {connect && <RemoteConnectDialog vendorId={vendorId} request={connect} canControl={canControlPcs(data?.catalog)} mayUnlock={canUnlockPcs(data?.catalog)} onClose={() => setConnect(null)}
         onStart={opts => { setRemote({ pc: connect.pc, opts }); setConnect(null); setDetail(null) }} />}
       {remote && <RemoteDesktopView pc={remote.pc} opts={remote.opts} onClose={() => { setRemote(null); load() }} />}
     </div>
