@@ -42,6 +42,14 @@ export type ActiveMembership = {
   /** No birth date known, so the birthday offer can't apply until the desk adds it. */
   dob_missing?: boolean
   member_code?: string | null
+  /** Bigger plans they can move to today. */
+  upgrades?: PlanUpgrade[]
+}
+
+/** Moving to a bigger plan: unused days of the current plan come off, and the new plan starts today. */
+export type PlanUpgrade = {
+  membership_id: number; from_plan: string; days_left: number; credit: number; price: number
+  plan_id: number; plan_name: string; plan_price: number; collect: number
 }
 
 export type MemberDiscount = {
@@ -179,10 +187,12 @@ export type MemberQuoteInput = {
   /** A plan being bought with this session; the birth date decides the birthday offer. */
   planId?: number
   dob?: string
+  /** The membership being upgraded to planId. */
+  upgradeFrom?: number
 }
 
 /** What selling the plan now records. `covers_session` is false when it starts after, or ends before, this session. */
-export type PlanSaleQuote = { plan_id: number; plan_name: string; price: number; collect: number; starts_on: string; ends_on: string; covers_session: boolean }
+export type PlanSaleQuote = { plan_id: number; plan_name: string; price: number; collect: number; starts_on: string; ends_on: string; covers_session: boolean; upgrade?: { credit: number; days_left: number; from_plan: string } | null }
 
 /** The booking service's member discount for the session on screen (null when not a member).
  *  With a planId: the discount that plan would give, plus what its sale collects. */
@@ -201,11 +211,11 @@ export function useMemberQuote(vendorId: number | null, input: MemberQuoteInput,
     const timer = setTimeout(() => {
       membershipCall<{ discount: MemberDiscount | null; sale?: PlanSaleQuote }>(vendorId, "/memberships/quote", "POST", {
         user_id: body.userId, game_id: body.gameId, spans: body.spans, gaming_net: body.gamingNet, meals_total: body.mealsTotal,
-        plan_id: body.planId, dob: body.dob,
+        plan_id: body.planId, dob: body.dob, upgrade_from: body.upgradeFrom,
       })
         .then(data => {
           if (!active) return
-          if (body.planId && !data.sale) return setError("Selling a membership here needs the latest booking service update.")
+          if (body.planId && (!data.sale || (body.upgradeFrom && !data.sale.upgrade))) return setError("Selling a membership here needs the latest booking service update.")
           setDiscount(data.discount ?? null); setSale(data.sale ?? null)
         })
         .catch(e => { if (active) setError(e instanceof Error ? e.message : "Could not work out the member discount.") })
@@ -227,3 +237,7 @@ export function saleProblem(input: { phone: string; dob: string; email: string; 
     || dobError(input.dob, !input.known?.has_dob, now)
     || emailError(input.email, { required: false })
 }
+
+/** "₹499 − ₹133 for 20 unused Basic days" */
+export const upgradeText = (u: PlanUpgrade) =>
+  `₹${u.plan_price.toLocaleString("en-IN")} − ₹${u.credit.toLocaleString("en-IN")} for ${u.days_left} unused ${u.from_plan} day${u.days_left === 1 ? "" : "s"}`

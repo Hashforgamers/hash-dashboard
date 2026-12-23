@@ -12,6 +12,7 @@ import { emailError, phoneError } from "@/lib/validation"
 import {
   ActiveMembership, MembershipPlan, SaleCustomer, dobError, freeTime, memberCode, membershipCall, newRequestKey, planSummary,
 } from "@/lib/memberships"
+import { UpgradeDialog } from "./membership-upgrade"
 import { CustomerPicker, PickedCustomer, createCustomer } from "./customer-picker"
 
 type Pass = { id: number; name: string; price: number; pass_mode: "date_based" | "hour_based"; days_valid: number; total_hours?: number; is_active?: boolean; description?: string }
@@ -32,14 +33,17 @@ const passItem = (pass: Pass): Item => ({
 })
 
 /** A member's plan at a glance: what staff need before they bill. */
-export function MemberCard({ member, onRenew }: { member: ActiveMembership; onRenew?: () => void }) {
+export function MemberCard({ member, onRenew, onUpgrade }: { member: ActiveMembership; onRenew?: () => void; onUpgrade?: () => void }) {
   return <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/5 p-3 text-sm">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
         <p className="font-semibold">{member.customer_name || "Member"} <span className="font-normal text-muted-foreground">· {member.plan.name} member</span></p>
         <p className="text-xs text-muted-foreground">{[member.member_code, member.customer_phone, `valid till ${day(member.ends_on)}`].filter(Boolean).join(" · ")}</p>
       </div>
-      {onRenew && <Button size="sm" variant="outline" onClick={onRenew}>Renew</Button>}
+      <div className="flex gap-2">
+        {onUpgrade && !!member.upgrades?.length && <Button size="sm" onClick={onUpgrade}>Upgrade</Button>}
+        {onRenew && <Button size="sm" variant="outline" onClick={onRenew}>Renew</Button>}
+      </div>
     </div>
     <p className="mt-2 text-xs">{planSummary(member.plan)}</p>
     {member.plan.free_offpeak_minutes > 0 && <p className="mt-1 text-xs text-muted-foreground">{member.free_minutes_left ? `${freeTime(member.free_minutes_left)} of free off-peak PC time left` : "Free off-peak PC time used up"}</p>}
@@ -49,17 +53,19 @@ export function MemberCard({ member, onRenew }: { member: ActiveMembership; onRe
   </div>
 }
 
-function FindMember({ vendorId, onRenew }: { vendorId: number; onRenew: (member: ActiveMembership) => void }) {
+function FindMember({ vendorId, onRenew, onUpgraded }: { vendorId: number; onRenew: (member: ActiveMembership) => void; onUpgraded: () => void }) {
   const [query, setQuery] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [member, setMember] = useState<ActiveMembership | null>(null)
+  const [upgrading, setUpgrading] = useState(false)
+  const [done, setDone] = useState("")
   const code = memberCode(query)
   const digits = query.replace(/\D/g, "")
   const ready = !!code || digits.length >= 10
   const find = async () => {
     if (!ready || busy) return
-    setBusy(true); setError(""); setMember(null)
+    setBusy(true); setError(""); setDone(""); setMember(null)
     try {
       const data = await membershipCall<{ membership: ActiveMembership | null }>(vendorId, `/memberships/lookup?${code ? `code=${code}` : `phone=${digits.slice(-10)}`}`)
       setMember(data.membership)
@@ -74,7 +80,10 @@ function FindMember({ vendorId, onRenew }: { vendorId: number; onRenew: (member:
       <Button type="submit" size="sm" className="h-9" disabled={!ready || busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}<span className="ml-1">Find</span></Button>
     </form>
     {error && <p role="status" className="text-xs text-amber-500">{error}</p>}
-    {member && <MemberCard member={member} onRenew={() => onRenew(member)} />}
+    {done && <p role="status" className="text-sm text-emerald-400">{done}</p>}
+    {member && <MemberCard member={member} onRenew={() => onRenew(member)} onUpgrade={() => setUpgrading(true)} />}
+    {member && upgrading && <UpgradeDialog vendorId={vendorId} userId={member.user_id} name={member.customer_name || "Member"} onClose={() => setUpgrading(false)}
+      onDone={message => { setUpgrading(false); onUpgraded(); void find().then(() => setDone(message)) }} />}
   </section>
 }
 
@@ -100,6 +109,8 @@ export default function DeskPassSale({ vendorId }: { vendorId: number | null }) 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [sold, setSold] = useState<Sold | null>(null)
+  const [upgradeNow, setUpgradeNow] = useState(false)
+  const [upgraded, setUpgraded] = useState("")
 
   const loadCatalogue = useCallback(async () => {
     if (!vendorId) return
@@ -151,7 +162,7 @@ export default function DeskPassSale({ vendorId }: { vendorId: number | null }) 
   }, [vendorId, customerId])
 
   const touch = () => { setKey(newRequestKey()); setError("") }
-  const choose = (next: Item) => { setItem(next); setSold(null); touch() }
+  const choose = (next: Item) => { setItem(next); setSold(null); setUpgraded(""); touch() }
   const pick = (next: PickedCustomer | null) => { setCustomer(next); setSold(null); touch() }
 
   if (!vendorId) return <p className="p-4 text-sm">Select a cafe first.</p>
@@ -225,8 +236,10 @@ export default function DeskPassSale({ vendorId }: { vendorId: number | null }) 
   const todayTotal = sales.reduce((sum, sale) => sum + sale.collect, 0)
 
   return <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">
+    {upgradeNow && customer?.id && item && <UpgradeDialog vendorId={vendorId} userId={customer.id} name={customer.name} planId={item.id} onClose={() => setUpgradeNow(false)}
+      onDone={message => { setUpgradeNow(false); setItem(null); setCustomer(null); setUpgraded(message); void loadSales() }} />}
     <div className="min-w-0 space-y-3">
-      <FindMember vendorId={vendorId} onRenew={renew} />
+      <FindMember vendorId={vendorId} onRenew={renew} onUpgraded={() => void loadSales()} />
       <section className="gaming-panel space-y-4 rounded-lg p-3 sm:p-4" aria-labelledby="sell-title">
         <header className="flex items-center justify-between gap-2">
           <h2 id="sell-title" className="text-base font-semibold">What are you selling?</h2>
@@ -251,6 +264,7 @@ export default function DeskPassSale({ vendorId }: { vendorId: number | null }) 
 
     <aside className="gaming-panel space-y-3 rounded-lg p-3 sm:p-4" aria-labelledby="sale-title">
       <h2 id="sale-title" className="text-base font-semibold">Sale</h2>
+      {upgraded && !item && <p role="status" className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-300">{upgraded}</p>}
       {sold && <div role="status" className="space-y-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm">
         <p className="font-semibold text-emerald-300">{sold.title}</p>
         {sold.code && <p className="py-1 font-mono text-2xl font-semibold tracking-wider">{sold.code}</p>}
@@ -281,7 +295,8 @@ export default function DeskPassSale({ vendorId }: { vendorId: number | null }) 
               {known?.customer.has_email && !known.customer.email ? "Email is already on their Hash account." : membership ? "The Member ID and plan are sent to this email." : ""}
             </p>
           </div>}
-          {renewing && <p className="text-xs text-sky-300"><Clock className="mr-1 inline h-3.5 w-3.5" />Already a {known?.membership?.plan.name || ""} member. The new one starts on {day(renewing)}.</p>}
+          {renewing && <p className="text-xs text-sky-300"><Clock className="mr-1 inline h-3.5 w-3.5" />Already a {known?.membership?.plan.name || ""} member. The new one starts on {day(renewing)}.
+            {known?.membership?.upgrades?.some(u => u.plan_id === item.id) && <> <button type="button" className="font-semibold underline" onClick={() => setUpgradeNow(true)}>Upgrade today instead</button></>}</p>}
         </div>
         <div className="flex gap-2" role="group" aria-label="Payment method">
           {METHODS.map(([value, label]) => <Button key={value} type="button" size="sm" className="flex-1" variant={method === value ? "default" : "outline"} aria-pressed={method === value} onClick={() => { setMethod(value); touch() }}>{label}</Button>)}
