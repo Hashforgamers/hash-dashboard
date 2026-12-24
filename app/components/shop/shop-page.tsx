@@ -50,7 +50,7 @@ export default function ShopPage() {
   const setView = (next: ShopView) => go({ view: next, product: null, order: null, supplier_order: null })
 
   const catalog = useModuleCache<{ products: ShopProduct[]; categories: { id: string; name: string }[] }>(
-    "shop_catalog_v2", () => shopCall("products"), 180000, "store", Boolean(vendorId))
+    "shop_catalog_v3", () => shopCall("products"), 180000, "store", Boolean(vendorId))
   const orders = useModuleCache<ShopOrderSummary[]>(
     `shop_orders_v2_${vendorId}`, async () => (await shopCall<{ orders: ShopOrderSummary[] }>("orders")).orders, 60000, "store", Boolean(vendorId))
   // Orders placed with the old Shop stay visible as history.
@@ -231,6 +231,7 @@ function ProductCard({ product, onOpen }: { product: ShopProduct; onOpen: () => 
             <span className="flex items-center gap-0.5 text-xs text-muted-foreground"><Star className="h-3 w-3 fill-amber-400 text-amber-400" />{product.rating.average.toFixed(1)}</span>
           )}
         </div>
+        {product.minQty > 1 && <p className="text-xs text-amber-300">Min. order {product.minQty}</p>}
         {(product.colors.length > 1 || product.variantCount > 1) && (
           <div className="flex items-center gap-1 text-xs text-muted-foreground">
             {product.colors.slice(0, 5).map((c) => {

@@ -39,3 +39,13 @@ test('delivery line and address validation',()=>{
   assert.equal(Object.keys(e).sort().join(','),'email,first_name,phone,postal_code')
   assert.equal(m.addressLines(addr)[2],'Pune, Maharashtra, 411001')
 })
+
+test('below the minimum order: Pay is blocked until all variants together reach it',()=>{
+  const ready=o=>cart({shippingAddress:addr,hasShippingMethod:true,...o})
+  const item=(id,productId,quantity,minQty)=>({id,productId,quantity,minQty})
+  const low=ready({items:[item('a','p1',2,5),item('b','p1',1,5),item('c','p2',1,1)]})
+  assert.equal(m.belowMinimum(low.items,low.items[0]),2)
+  assert.equal(m.belowMinimum(low.items,low.items[2]),0)
+  assert.equal(pay(low).enabled,false);assert.equal(pay(low).reason,'minimum')
+  assert.equal(pay(ready({items:[item('a','p1',2,5),item('b','p1',3,5)]})).enabled,true)
+})

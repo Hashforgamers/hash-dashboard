@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { shopCall } from "@/lib/shop/client"
-import { addressFromBuyer, type SavedAddress, type ShopAddress, type ShopCart } from "@/lib/shop/shape"
-import { addressLines, addressReady, deliveryLabel, payButton, validateAddress, type AddressErrors, type PayStep } from "@/lib/shop/checkout-state"
+import { MAX_LINE_QTY, addressFromBuyer, type SavedAddress, type ShopAddress, type ShopCart } from "@/lib/shop/shape"
+import { addressLines, addressReady, belowMinimum, deliveryLabel, payButton, validateAddress, type AddressErrors, type PayStep } from "@/lib/shop/checkout-state"
 import { loadRazorpayScript } from "@/lib/razorpay"
 import { rupees } from "./shop-utils"
 
@@ -298,6 +298,7 @@ export function CartCheckout({ cart, cartId, onCart, onBrowse, onOrdered }: Prop
             <ul className="divide-y divide-border">
               {cart.items.map((item) => {
                 const rowBusy = busy === `item:${item.id}`
+                const missing = belowMinimum(cart.items, item)
                 return (
                   <li key={item.id} className="flex items-center gap-3 py-3 first:pt-1 last:pb-0">
                     <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-muted">
@@ -309,12 +310,13 @@ export function CartCheckout({ cart, cartId, onCart, onBrowse, onOrdered }: Prop
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-foreground">{item.title}</p>
                       <p className="truncate text-xs text-muted-foreground">{item.variantTitle ? `${item.variantTitle} · ` : ""}{rupees(item.unitPrice)} each</p>
+                      {item.minQty > 1 && <p className={cn("text-xs", missing ? "text-amber-300" : "text-muted-foreground")}>Minimum order {item.minQty}{missing ? `, add ${missing} more` : ""}</p>}
                     </div>
                     <div className="flex h-8 items-center rounded-lg border border-border" role="group" aria-label={`Quantity of ${item.title}`}>
                       <button type="button" aria-label="Decrease quantity" disabled={rowBusy || item.quantity <= 1} onClick={() => changeQty(item.id, item.quantity - 1)}
                         className="grid h-full w-8 place-items-center text-muted-foreground hover:text-foreground disabled:opacity-40"><Minus className="h-3.5 w-3.5" /></button>
-                      <span className="w-7 text-center text-sm tabular-nums text-foreground" aria-live="polite">{rowBusy ? <Loader2 className="mx-auto h-3.5 w-3.5 animate-spin" /> : item.quantity}</span>
-                      <button type="button" aria-label="Increase quantity" disabled={rowBusy || item.quantity >= 99} onClick={() => changeQty(item.id, item.quantity + 1)}
+                      <span className="min-w-7 px-1 text-center text-sm tabular-nums text-foreground" aria-live="polite">{rowBusy ? <Loader2 className="mx-auto h-3.5 w-3.5 animate-spin" /> : item.quantity}</span>
+                      <button type="button" aria-label="Increase quantity" disabled={rowBusy || item.quantity >= MAX_LINE_QTY} onClick={() => changeQty(item.id, item.quantity + 1)}
                         className="grid h-full w-8 place-items-center text-muted-foreground hover:text-foreground disabled:opacity-40"><Plus className="h-3.5 w-3.5" /></button>
                     </div>
                     <span className="hidden w-20 text-right text-sm font-semibold tabular-nums text-foreground sm:block">{rupees(item.total || item.unitPrice * item.quantity)}</span>
@@ -409,8 +411,8 @@ export function CartCheckout({ cart, cartId, onCart, onBrowse, onOrdered }: Prop
             </dl>
             {error && <div role="alert" className="dashboard-error-banner text-sm">{error}</div>}
             <Button className={cn("w-full", !button.enabled && "opacity-80")} size="lg" aria-disabled={!button.enabled}
-              disabled={button.reason === "busy" || button.reason === "repricing" || button.reason === "empty"} onClick={onPayClick}>
-              {button.reason === "busy" || button.reason === "repricing" ? <Loader2 className="animate-spin" /> : button.enabled ? <Lock /> : <MapPin />}
+              disabled={button.reason === "busy" || button.reason === "repricing" || button.reason === "empty" || button.reason === "minimum"} onClick={onPayClick}>
+              {button.reason === "busy" || button.reason === "repricing" ? <Loader2 className="animate-spin" /> : button.enabled ? <Lock /> : button.reason === "minimum" ? <ShoppingCart /> : <MapPin />}
               {button.label}
             </Button>
             <p className="flex gap-1.5 text-xs text-muted-foreground">
