@@ -16,6 +16,8 @@ import type { Station } from "@/lib/station-map"
 import { BookingSummary, PayChip, UpcomingActionGrid, useBookingActionHost } from "./booking-card"
 import { durationLabel, formatRupees } from "@/lib/desk-bill"
 import { StationMapView, focusStation, requestStationBooking } from "../station-map/station-map-view"
+import { FrontDeskScreens } from "./front-desk-screens"
+import { useAccess } from "@/app/context/AccessContext"
 import { CurrentSlots } from "../current-slot"
 import PayAtCafeRequests from "../pay-at-cafe-requests"
 import { FRESH_ROW, RailCard, RailEmpty, useFreshKeys } from "./rail-card"
@@ -23,11 +25,17 @@ import { heldConsoleIds, needsMove } from "@/lib/station-move"
 import { requestTimeRange } from "@/lib/pay-at-cafe"
 import { groupVisits, visitMembers } from "@/lib/booking-visits"
 
-type View = "map" | "list"
+type View = "map" | "list" | "screens"
 const viewKey = (vendorId: number | null) => `hash.dashboard.overviewView.${vendorId || 0}`
 
+const VIEW_TEXT: Record<View, { title: string; hint: string }> = {
+  map: { title: "Floor", hint: "Tap a station to start, extend or end a session" },
+  list: { title: "Live sessions", hint: "Release, add meals and settle from the table" },
+  screens: { title: "PC screens", hint: "Tap a PC to see it bigger, message the gamer or manage the session" },
+}
+
 function readView(vendorId: number | null): View {
-  try { return localStorage.getItem(viewKey(vendorId)) === "list" ? "list" : "map" } catch { return "map" }
+  try { const saved = localStorage.getItem(viewKey(vendorId)); return saved === "list" || saved === "screens" ? saved : "map" } catch { return "map" }
 }
 
 /**
@@ -48,7 +56,7 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
   const { time: showClock } = useTimeFormat()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 15_000); return () => window.clearInterval(t) }, [])
-  const [view, setView] = useState<View>("map")
+  const [savedView, setView] = useState<View>("map")
   useEffect(() => setView(readView(vendorId)), [vendorId])
   const pickView = (next: View) => { setView(next); try { localStorage.setItem(viewKey(vendorId), next) } catch { /* ignore */ } }
   const showPayAtCafe = () => {
@@ -61,6 +69,10 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
   const [payAtCafe, setPayAtCafe] = useState<number | null>(null)
 
   const stations = useMemo(() => buildStations(consoles, landing, now), [consoles, landing, now])
+  // Live screens of the PCs, for people who may use PC Kiosk (same rule as the server).
+  const { can } = useAccess()
+  const hasScreens = can("pc.kiosk") && stations.some(s => s.type === "pc")
+  const view: View = savedView === "screens" && !hasScreens ? "map" : savedView
   const upcoming = useMemo<WindowBooking[]>(() => {
     const rows: any[] = Array.isArray(landing?.upcomingBookings) ? landing.upcomingBookings : []
     // A gamer's next slot that starts when their running session ends is part of
@@ -88,10 +100,10 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
     if (view !== "map") pickView("map")
     window.setTimeout(() => focusStation(id), view === "map" ? 0 : 120)
   }
-  // "+ New session" opens on the console type the floor map is showing (PC tab -> PC).
+  // "+ New session" opens on the console type being shown (PC tab or Screens -> PC).
   const mapType = useRef<{ type: string; gameId: number | null } | null>(null)
   const newSession = () => {
-    const shown = mapType.current
+    const shown = view === "screens" ? { type: "pc" } : mapType.current
     const pick = (shown && (stations.find(s => s.type === shown.type && s.state === "free") || stations.find(s => s.type === shown.type)))
       || stations.find(s => s.state === "free") || stations[0]
     if (!pick) { toast.info("Add a station in Gaming Stations first."); return }
@@ -108,12 +120,12 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
           {/* One line that never wraps: a Pay at Cafe pill appearing must not push the floor down. */}
           <header className="mb-3 flex items-center gap-3">
             <div className="min-w-0 flex-1 basis-0">
-              <h2 className="t-section-title text-foreground">{view === "map" ? "Floor" : "Live sessions"}</h2>
-              <p className="truncate text-xs text-muted-foreground">{view === "map" ? "Tap a station to start, extend or end a session" : "Release, add meals and settle from the table"}</p>
+              <h2 className="t-section-title text-foreground">{VIEW_TEXT[view].title}</h2>
+              <p className="truncate text-xs text-muted-foreground">{VIEW_TEXT[view].hint}</p>
             </div>
             {/* One slim strip instead of KPI cards: the map chips, Needs attention and Coming up cover the rest. */}
-            <div className="flex shrink-0 items-center gap-x-3 border-l border-border pl-3 text-sm whitespace-nowrap" aria-label="Today at a glance">
-              <span className="inline-flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-x-3 border-border text-sm whitespace-nowrap sm:border-l sm:pl-3" aria-label="Today at a glance">
+              <span className="hidden items-center gap-2 sm:inline-flex">
                 <span className="tabular-nums font-semibold text-foreground">{availability.all.inUse}</span>
                 <span className="text-muted-foreground">of {availability.all.total} in use</span>
                 <span aria-hidden className="hidden h-1.5 w-16 overflow-hidden 2xl:block rounded-full bg-muted"><span className="block h-full rounded-full bg-primary" style={{ width: `${Math.round((availability.all.inUse / Math.max(1, availability.all.total)) * 100)}%` }} /></span>
@@ -127,11 +139,11 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-2">
               <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-1" role="radiogroup" aria-label="Floor view">
-                {([["map", LayoutGrid, "Map"], ["list", List, "List"]] as const).map(([key, Icon, label]) => (
-                  <button key={key} type="button" role="radio" aria-checked={view === key} onClick={() => pickView(key)}
+                {([["map", LayoutGrid, "Map"], ["list", List, "List"], ["screens", MonitorPlay, "Screens"]] as const).filter(([key]) => key !== "screens" || hasScreens).map(([key, Icon, label]) => (
+                  <button key={key} type="button" role="radio" aria-checked={view === key} aria-label={label} title={label} onClick={() => pickView(key)}
                     className={cn("inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium transition-colors",
                       view === key ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/40" : "text-muted-foreground hover:text-foreground")}>
-                    <Icon className="h-3.5 w-3.5" />{label}
+                    <Icon className="h-3.5 w-3.5" /><span className="hidden sm:inline">{label}</span>
                   </button>
                 ))}
               </div>
@@ -140,7 +152,9 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
           </header>
           <div className="min-h-0 flex-1">
             {view === "map" ? <StationMapView embedded placing={placing} onTypeChange={type => { mapType.current = type }} onCancelPlace={() => setPlacing(null)}
-              onPlace={station => { if (placing) setConfirmPlace({ booking: placing.booking, station }); setPlacing(null) }} /> : (
+              onPlace={station => { if (placing) setConfirmPlace({ booking: placing.booking, station }); setPlacing(null) }} /> : view === "screens" && vendorId ? (
+              <FrontDeskScreens vendorId={vendorId} stations={stations} onManage={openStation} />
+            ) : (
               <div className="relative h-full overflow-hidden">
                 <CurrentSlots currentSlots={landing?.currentSlots} historyBookings={landing?.historyBookings || []} refreshSlots={refreshSlots} setRefreshSlots={setRefreshSlots} />
               </div>

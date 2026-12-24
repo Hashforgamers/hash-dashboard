@@ -9,11 +9,12 @@ import { ago, pcStatus, remoteSupport, watchablePcs, type Pc, type RemoteMode } 
 import { Empty, Tone, sendAction } from "./shared"
 
 const WATCH_SECONDS = 60
-const RENEW_MS = 45_000
+/** Renew this many seconds before a request lapses, so the pictures never stop. */
+const RENEW_EARLY = 15
 /** A picture older than this is shown dimmed as "Old picture". */
 const STALE_MS = 30_000
 
-type Shot = { url: string; at: string | null; black?: boolean }
+export type Shot = { url: string; at: string | null; black?: boolean }
 
 /** True when a decoded screen picture is (almost) all black: the PC's screen copy failed, not a dark game.
  * Samples a 32x18 copy; JPEG noise stays well under the threshold. */
@@ -31,23 +32,30 @@ export function isBlackPicture(img: HTMLImageElement): boolean {
 }
 
 /** When the picture was taken: the image's own header, else the fleet's last screen time. */
-const takenAt = (pc: Pc, shot?: Shot) => shot?.at || pc.screen_at || null
+export const takenAt = (pc: Pc, shot?: Shot) => shot?.at || pc.screen_at || null
 
-/** Screen wall: a live thumbnail of every PC in the current filter; click one for a bigger, faster view.
- * It is a view of the PC list, so selection, Details, Actions and Control work the same as on the cards.
- * PCs only send their screen while someone watches (the server refuses it otherwise) and show a small
- * "screen viewed by staff" mark meanwhile. */
-export function ScreenWall({ vendorId, pcs, focusId, onFocus, liveOpen, selected, onToggle, onDetails, onActions, onRemote, startOnPc }: {
-  vendorId: number; pcs: Pc[]; focusId: number | null; onFocus: (id: number | null) => void
-  /** A remote session is starting or open: the wall pauses so the PC isn't asked for both. */
-  liveOpen: boolean
-  selected: Set<number>; onToggle: (id: number) => void
-  onDetails: (pc: Pc) => void; onActions: (pc: Pc) => void; onRemote: (pc: Pc, mode?: RemoteMode) => void
-  startOnPc?: (pc: Pc, className?: string) => ReactNode
+/** False while this browser tab is in the background: nobody is looking, so PCs shouldn't send their screens. */
+function usePageVisible() {
+  const [visible, setVisible] = useState(true)
+  useEffect(() => {
+    const update = () => setVisible(document.visibilityState !== "hidden")
+    update()
+    document.addEventListener("visibilitychange", update)
+    return () => document.removeEventListener("visibilitychange", update)
+  }, [])
+  return visible
+}
+
+/** Keeps the online PCs of `pcs` streaming and holds their latest pictures. The focused PC streams faster and larger.
+ * Shared by PC Kiosk > Screen wall and Front Desk > Screens. */
+export function useScreenWatch({ vendorId, pcs, focusId, paused: pausedByCaller, watchSeconds = WATCH_SECONDS }: {
+  vendorId: number; pcs: Pc[]; focusId: number | null; paused: boolean
+  /** How long each request keeps a PC streaming. Longer means fewer requests on a wall left open all day. */
+  watchSeconds?: number
 }) {
   const { socket } = useSocket()
-  const [pausedByUser, setPaused] = useState(false)
-  const paused = pausedByUser || liveOpen
+  const visible = usePageVisible()
+  const paused = pausedByCaller || !visible
   const [images, setImages] = useState<Record<number, Shot>>({})
   const markBlack = useCallback((consoleId: number, url: string, black: boolean) =>
     setImages(m => m[consoleId]?.url === url && !!m[consoleId].black !== black ? { ...m, [consoleId]: { ...m[consoleId], black } } : m), [])
@@ -82,13 +90,13 @@ export function ScreenWall({ vendorId, pcs, focusId, onFocus, liveOpen, selected
     const ids = watchKey.split(",").map(Number)
     const start = () => {
       const others = ids.filter(id => id !== focusId)
-      if (others.length) sendAction(vendorId, "screen_watch", others, { seconds: WATCH_SECONDS, interval: 5, max_width: 480 })
-      if (focusId != null && ids.includes(focusId)) sendAction(vendorId, "screen_watch", [focusId], { seconds: WATCH_SECONDS, interval: 2, max_width: 1280 })
+      if (others.length) sendAction(vendorId, "screen_watch", others, { seconds: watchSeconds, interval: 5, max_width: 480 })
+      if (focusId != null && ids.includes(focusId)) sendAction(vendorId, "screen_watch", [focusId], { seconds: watchSeconds, interval: 2, max_width: 1280 })
     }
     start()
-    const t = setInterval(start, RENEW_MS)
+    const t = setInterval(start, (watchSeconds - RENEW_EARLY) * 1000)
     return () => clearInterval(t)
-  }, [vendorId, watchKey, focusId, paused])
+  }, [vendorId, watchKey, focusId, paused, watchSeconds])
 
   useEffect(() => {
     if (!socket || paused) return
@@ -105,6 +113,25 @@ export function ScreenWall({ vendorId, pcs, focusId, onFocus, liveOpen, selected
     const t = setInterval(() => ids.forEach(fetchImage), 8000)
     return () => clearInterval(t)
   }, [watchKey, paused, fetchImage])
+
+  return { images, markBlack, watchable }
+}
+
+/** Screen wall: a live thumbnail of every PC in the current filter; click one for a bigger, faster view.
+ * It is a view of the PC list, so selection, Details, Actions and Control work the same as on the cards.
+ * PCs only send their screen while someone watches (the server refuses it otherwise) and show a small
+ * "screen viewed by staff" mark meanwhile. */
+export function ScreenWall({ vendorId, pcs, focusId, onFocus, liveOpen, selected, onToggle, onDetails, onActions, onRemote, startOnPc }: {
+  vendorId: number; pcs: Pc[]; focusId: number | null; onFocus: (id: number | null) => void
+  /** A remote session is starting or open: the wall pauses so the PC isn't asked for both. */
+  liveOpen: boolean
+  selected: Set<number>; onToggle: (id: number) => void
+  onDetails: (pc: Pc) => void; onActions: (pc: Pc) => void; onRemote: (pc: Pc, mode?: RemoteMode) => void
+  startOnPc?: (pc: Pc, className?: string) => ReactNode
+}) {
+  const [pausedByUser, setPaused] = useState(false)
+  const paused = pausedByUser || liveOpen
+  const { images, markBlack, watchable } = useScreenWatch({ vendorId, pcs, focusId, paused })
 
   const focus = pcs.find(p => p.console_id === focusId) || null
   // Bring the big view into sight when a PC is opened from the grid or from a card's Screen button.
@@ -202,7 +229,7 @@ export function ScreenWall({ vendorId, pcs, focusId, onFocus, liveOpen, selected
   )
 }
 
-function Frame({ pc, image, onBlack, large }: {
+export function Frame({ pc, image, onBlack, large }: {
   pc: Pc; image?: Shot; onBlack: (consoleId: number, url: string, black: boolean) => void; large?: boolean
 }) {
   const at = takenAt(pc, image)

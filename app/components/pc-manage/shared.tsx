@@ -13,11 +13,12 @@ export async function sendAction(vendorId: number, action: string, consoleIds: n
     const result = await cafeCall<CreateResult>(`/${vendorId}/pc-commands`, { action, console_ids: consoleIds, params, force })
     const sent = result.commands.length
     const label = result.commands[0]?.label || action
+    if (action === "screen_watch") return result // the wall renews this by itself; each tile says why it has no picture
     if (result.skipped.length) {
       toast.warning(`${label}: sent to ${sent} PC${sent === 1 ? "" : "s"}, skipped ${result.skipped.length}`, {
         description: result.skipped.slice(0, 4).map(s => `${s.console_name}: ${s.reason}`).join(" · "),
       })
-    } else if (action !== "screen_watch" && action !== "screenshot") {
+    } else if (action !== "screenshot") {
       toast.success(`${label}: sent to ${sent} PC${sent === 1 ? "" : "s"}`)
     }
     return result

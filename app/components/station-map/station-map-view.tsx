@@ -49,7 +49,8 @@ const ZOOM_MAX = 1.6
 const DEFAULT_COLUMNS = MAP_COLUMNS
 const LEGEND: StationState[] = ["free", "busy", "ending", "booked", "offline"]
 const EXTEND_CHOICES = [15, 30, 60]
-const REFRESH_EVENTS = ["console_availability", "booking", "upcoming_booking", "booking_payment_update", "current_slot"]
+/** Socket events that change what is on the floor. */
+export const REFRESH_EVENTS = ["console_availability", "booking", "upcoming_booking", "booking_payment_update", "current_slot"]
 
 /** Opens the New session form (mounted on this page) for one station. */
 export function requestStationBooking(detail: BookConsoleEventDetail): boolean {

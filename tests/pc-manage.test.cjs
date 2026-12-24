@@ -159,3 +159,13 @@ test('wallpaper: file rule and how it reads in the activity log',()=>{
  assert.equal(m.describeCommand({action:'set_wallpaper',label:'Change wallpaper',params:{image_url:'https://x'}}),'Change wallpaper')
  assert.equal(m.describeCommand({action:'set_wallpaper',label:'Change wallpaper',params:{reset:true}}),'Back to the default wallpaper')
 })
+
+test('Front Desk Screens: needs PC Kiosk access, shares the watch hook, keeps sessions fresh, stops when hidden',()=>{
+ const fs=require('node:fs'),path=require('node:path'),read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8')
+ const board=read('app/components/dashboard/overview-board.tsx'),wall=read('app/components/dashboard/front-desk-screens.tsx'),panel=read('app/components/pc-manage/screens-panel.tsx')
+ assert.match(board,/hasScreens = can\("pc\.kiosk"\)/)
+ assert.match(board,/savedView === "screens" && !hasScreens \? "map"/)
+ assert.match(wall,/useScreenWatch\(/)
+ assert.match(wall,/REFRESH_EVENTS\.forEach\(event => socket\?\.on/)
+ assert.match(panel,/paused = pausedByCaller \|\| !visible/)
+})
