@@ -5,9 +5,15 @@ export type LauncherKey = "steam" | "epic" | "riot" | "battlenet" | "ea_app" | "
 export type ScreensaverStyle = "cafe_brand" | "slideshow" | "clock"
 export type SessionEndMode = "auto_end" | "staff_decision"
 
+/** A launcher the cafe added itself. The server makes the key when it is first saved. */
+export type CustomLauncher = { key?: string; name: string; path: string }
+
 export type KioskSettings = {
   screensaver: { enabled: boolean; idle_minutes: number; style: ScreensaverStyle; message: string; show_booking_qr: boolean; image_urls: string[] }
-  launchers: { allowed: LauncherKey[]; show_launcher_tiles: boolean; close_on_session_end: boolean; sign_out_on_session_end: boolean; keep_running_between_sessions: boolean }
+  launchers: { allowed: LauncherKey[]; show_launcher_tiles: boolean; close_on_session_end: boolean; sign_out_on_session_end: boolean; keep_running_between_sessions: boolean
+    /** Where a launcher's exe is, when the kiosk can't find it, and launchers the cafe added.
+     * Missing on servers before the launcher paths. */
+    paths?: Partial<Record<LauncherKey, string>>; custom?: CustomLauncher[] }
   games: { cache_enabled: boolean; rescan_hours: number; prewarm_launchers: boolean }
   switching: { transition_screen: boolean; launch_timeout_seconds: number }
   troubleshoot: { enabled: boolean; require_owner_pin: boolean }
@@ -18,14 +24,16 @@ export type KioskSettings = {
 
 export type KioskSettingsResponse = {
   vendor_id: number; version: number; settings: KioskSettings; updated_by: string | null; updated_at: string | null
-  launcher_catalog: { key: LauncherKey; label: string }[]; screensaver_styles: ScreensaverStyle[]; ready: boolean
+  launcher_catalog: { key: LauncherKey; label: string; exe?: string | null }[]; screensaver_styles: ScreensaverStyle[]; ready: boolean
 }
 
 export type PcHealth = {
   console_id: number; console_name: string; linked: boolean; app_version: string | null; reported_at: string | null
   summary: null | {
     kiosk_state?: string | null; settings_version?: number | null; games_cached?: number | null; games_cache_built_at?: string | null
-    last_launch_ms?: number | null; launchers: { key: string; installed?: boolean; running?: boolean; signed_in?: boolean }[]
+    last_launch_ms?: number | null; launchers: { key: string; installed?: boolean; running?: boolean; signed_in?: boolean; path?: string | null; found_by?: string | null }[]
+    /** This PC's kiosk uses the launcher paths and added launchers from the settings. */
+    launcher_paths?: boolean
     problems: { code?: string; message?: string; severity?: string }[]
   }
   /** Full last report from the PC (shape: kiosk handoff spec section 6.3). */
@@ -134,6 +142,52 @@ export const LAUNCHER_LABELS: Record<string, string> = {
 }
 export function launcherMonogram(key: LauncherKey) {
   return MONOGRAMS[key] ?? { text: key.slice(0, 1).toUpperCase(), color: "#444" }
+}
+
+// ---- launcher paths
+
+/** Which linked PCs found a launcher, from their last reports. PCs that say nothing about it are left out. */
+export function launcherFinds(items: PcHealth[], key: string): { found: string[]; missing: string[] } {
+  const out = { found: [] as string[], missing: [] as string[] }
+  for (const pc of items) {
+    const l = pc.linked ? pc.summary?.launchers?.find(x => x.key === key) : undefined
+    if (l?.installed === true) out.found.push(pc.console_name)
+    else if (l?.installed === false) out.missing.push(pc.console_name)
+  }
+  return out
+}
+
+/** Linked PCs whose kiosk ignores launcher paths (it needs an update first). */
+export function pcsWithoutLauncherPaths(items: PcHealth[]): string[] {
+  return items.filter(pc => pc.linked && !pc.summary?.launcher_paths).map(pc => pc.console_name)
+}
+
+/** What is wrong with a launcher path, or null. Same rules as the server; empty means automatic. */
+export function launcherPathError(value: string, exe?: string | null): string | null {
+  const path = value.trim().replace(/^"+|"+$/g, "").trim().replace(/\//g, "\\")
+  if (!path) return null
+  const start = /^(?:[a-z]:|%(?:LOCALAPPDATA|APPDATA|PROGRAMDATA|PROGRAMFILES|PROGRAMFILES\(X86\)|USERPROFILE|SYSTEMDRIVE)%)\\/i.exec(path)
+  const rest = start ? path.slice(start[0].length) : ""
+  if (!start || path.length > 260 || /[<>:"|?*%]/.test(rest) || rest.split("\\").includes("..")) return `Use the full path on the PC, like C:\\Folder\\${exe || "Launcher.exe"}`
+  const file = path.slice(path.lastIndexOf("\\") + 1).toLowerCase()
+  if (exe && file !== exe.toLowerCase()) return `The path must end with ${exe}`
+  if (!file.endsWith(".exe") || file === ".exe") return "The path must end with the launcher program (.exe)"
+  return null
+}
+
+/** First problem in the draft's launcher paths, so Save can't send something the server refuses. */
+export function launcherDraftError(launchers: KioskSettings["launchers"], catalog: KioskSettingsResponse["launcher_catalog"]): string | null {
+  for (const l of catalog) {
+    const error = launcherPathError(launchers.paths?.[l.key] || "", l.exe)
+    if (error) return `${l.label}: ${error}`
+  }
+  for (const c of launchers.custom || []) {
+    if (!c.name.trim()) return "Give each launcher you added a name"
+    if (!c.path.trim()) return `Set the path of ${c.name.trim()}`
+    const error = launcherPathError(c.path)
+    if (error) return `${c.name.trim()}: ${error}`
+  }
+  return null
 }
 
 // ---- end-of-session alerts (existing staff decision engine)

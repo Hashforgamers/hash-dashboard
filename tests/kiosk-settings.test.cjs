@@ -60,3 +60,22 @@ test('power defaults to never sleep and a missing section is not an unsaved chan
  assert.deepEqual(k.settingsPatch(filled,draft),{power:{sleep_when_idle:true}})
  assert.deepEqual(k.withDefaults({...old,power:{sleep_when_idle:true,idle_sleep_minutes:45}}).power,{sleep_when_idle:true,idle_sleep_minutes:45})
 })
+test('launcher paths: who found it, which kiosks are too old, and what the server would refuse',()=>{
+ const pc=(name,summary,linked=true)=>({console_id:1,console_name:name,linked,app_version:'1',reported_at:'x',summary})
+ const pcs=[pc('PC1',{launchers:[{key:'epic',installed:false}],problems:[]}),pc('PC2',{launchers:[{key:'epic',installed:true}],problems:[],launcher_paths:true}),pc('PC3',null),pc('PC4',{launchers:[{key:'epic',installed:false}],problems:[]},false)]
+ assert.deepEqual(k.launcherFinds(pcs,'epic'),{found:['PC2'],missing:['PC1']})
+ assert.deepEqual(k.pcsWithoutLauncherPaths(pcs),['PC1','PC3'])
+ const exe='EpicGamesLauncher.exe'
+ for(const good of ['','  ','%LOCALAPPDATA%\\Epic Games\\Launcher\\EpicGamesLauncher.exe','"d:/Epic/epicgameslauncher.EXE"'])assert.equal(k.launcherPathError(good,exe),null,good)
+ for(const bad of [exe,'\\\\nas\\x\\'+exe,'C:\\a\\..\\'+exe,'%TEMP%\\'+exe,'C:\\Windows\\cmd.exe','C:\\'+'a'.repeat(260)+'\\'+exe])assert.ok(k.launcherPathError(bad,exe),bad)
+ assert.ok(k.launcherPathError('C:\\a\\run.bat'));assert.equal(k.launcherPathError('C:\\a\\any.exe'),null)
+ const catalog=[{key:'epic',label:'Epic Games',exe}],base=k.DEFAULT_KIOSK_SETTINGS.launchers
+ assert.equal(k.launcherDraftError(base,catalog),null)
+ assert.match(k.launcherDraftError({...base,paths:{epic:'C:\\x.exe'}},catalog),/^Epic Games: /)
+ assert.match(k.launcherDraftError({...base,custom:[{name:'Itch',path:''}]},catalog),/Itch/)
+ assert.equal(k.launcherDraftError({...base,custom:[{name:'Itch',path:'C:\\itch\\itch.exe'}]},catalog),null)
+})
+test('an older server without launcher paths leaves no unsaved change',()=>{
+ const filled=k.withDefaults(clone(k.DEFAULT_KIOSK_SETTINGS))
+ assert.equal(filled.launchers.paths,undefined);assert.deepEqual(k.settingsPatch(filled,clone(filled)),{})
+})
