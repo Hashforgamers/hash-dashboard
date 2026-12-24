@@ -16,6 +16,8 @@ import { BOOKING_URL, DASHBOARD_URL } from "@/src/config/env";
 import { mergeConsecutiveBookings } from "@/app/utils/slot-utils";
 import QrLiveSessions from "./qr-live-sessions";
 import { PcConfirmation, usePcConfirmations } from './pc-confirmation';
+import { StartOnPcs, usePcStarts } from './pc-start';
+import { sessionConsoleIds } from '@/lib/pc-start';
 import { WholePcSwitch, useWholePc } from './whole-pc';
 import { SectionSkeleton } from '@/components/ui/section-skeleton';
 import ExtraBookingOverlay from "./extraBookingOverlay";
@@ -648,6 +650,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
   const [activeTab, setActiveTab] = useState<'live' | 'history'>('live');
   const pcConfirmations = usePcConfirmations(activeTab === 'live');
   const wholePc = useWholePc(activeTab === 'live');
+  const pcStarts = usePcStarts(activeTab === 'live');
   const [historyDate, setHistoryDate] = useState<string>("");
   const [historyRows, setHistoryRows] = useState<any[]>(Array.isArray(initialHistoryBookings) ? initialHistoryBookings : []);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -1255,6 +1258,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
                           />
                         </div>
 
+                        <StartOnPcs consoleIds={sessionConsoleIds(booking)} starts={pcStarts.starts} onChanged={() => { void pcStarts.refresh(); }} className="mt-3" />
                         <WholePcSwitch consoleId={Number(booking.consoleId)} overview={wholePc.overview} onChanged={() => { void wholePc.refresh(); }} className="mt-3" />
 
                         <div className="mt-3 grid grid-cols-2 gap-1.5 sm:gap-2">
@@ -1723,6 +1727,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
                                   </div>
                                 )}
                                 <PcConfirmation status={pcConfirmations.get(bookingIdToCheck)} />
+                                <StartOnPcs consoleIds={sessionConsoleIds(booking)} starts={pcStarts.starts} onChanged={() => { void pcStarts.refresh(); }} />
                                 {!isPcSquad && <WholePcSwitch consoleId={Number(booking.consoleId)} overview={wholePc.overview} onChanged={() => { void wholePc.refresh(); }} />}
                               </div>
                             </td>

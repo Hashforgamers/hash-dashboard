@@ -22,6 +22,7 @@ import { useConsoleActions } from "../console-actions"
 import { ActionDialog } from "./action-dialog"
 import { Empty, StatusChip, Tone, sendAction } from "./shared"
 import { ScreenWall } from "./screens-panel"
+import { StartOnPc, usePcStarts } from "../pc-start"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 type Filter = "all" | "session" | "idle" | "offline" | "attention"
@@ -64,6 +65,9 @@ export function PcsPanel({ vendorId, view, onView, focusId, onFocus }: {
   focusId: number | null; onFocus: (id: number | null) => void
 }) {
   const { data, error, load } = usePcFleet(vendorId)
+  const pcStarts = usePcStarts(true)
+  const startOnPc = (pc: Pc, className?: string) =>
+    <StartOnPc consoleId={pc.console_id} starts={pcStarts.starts} onChanged={() => { void pcStarts.refresh() }} className={className} />
   const [filter, setFilter] = useState<Filter>("all")
   const [query, setQuery] = useState("")
   const [selected, setSelected] = useState<Set<number>>(new Set())
@@ -181,11 +185,11 @@ export function PcsPanel({ vendorId, view, onView, focusId, onFocus }: {
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {shown.map(pc => <PcCard key={pc.console_id} pc={pc} selected={selected.has(pc.console_id)} onToggle={() => toggle(pc.console_id)}
               onOpen={() => setDetail(pc.console_id)} onActions={() => setDialog({ pcs: [pc] })}
-              onScreen={() => onView("screens", pc.console_id)} onRemote={() => openRemote(pc)} />)}
+              onScreen={() => onView("screens", pc.console_id)} onRemote={() => openRemote(pc)} start={startOnPc(pc, "mx-4 mt-3")} />)}
           </div>
         </>
       ) : (
-        <ScreenWall vendorId={vendorId} pcs={shown} focusId={focusId} onFocus={onFocus} liveOpen={liveOpen}
+        <ScreenWall vendorId={vendorId} startOnPc={startOnPc} pcs={shown} focusId={focusId} onFocus={onFocus} liveOpen={liveOpen}
           selected={selected} onToggle={toggle} onDetails={pc => setDetail(pc.console_id)} onActions={pc => setDialog({ pcs: [pc] })} onRemote={openRemote} />
       )}
 
@@ -193,7 +197,7 @@ export function PcsPanel({ vendorId, view, onView, focusId, onFocus }: {
         pcs={dialog.pcs} preset={dialog.preset} onSent={load} />}
       <PcDetail vendorId={vendorId} pc={items.find(p => p.console_id === detail) || null} onClose={() => setDetail(null)}
         onActions={pc => setDialog({ pcs: [pc] })} onPreset={(pc, action, params) => setDialog({ pcs: [pc], preset: { action, params } })}
-        onScreen={id => { setDetail(null); onView("screens", id) }} onRenamed={load} onRemote={openRemote} />
+        onScreen={id => { setDetail(null); onView("screens", id) }} onRenamed={load} onRemote={openRemote} startOnPc={startOnPc} />
       {connect && <RemoteConnectDialog vendorId={vendorId} request={connect} canControl={canControlPcs(data?.catalog)} mayUnlock={canUnlockPcs(data?.catalog)} onClose={() => setConnect(null)}
         onStart={opts => { setRemote({ pc: connect.pc, opts }); setConnect(null); setDetail(null) }} />}
       {remote && <RemoteDesktopView pc={remote.pc} opts={remote.opts} onClose={() => { setRemote(null); load() }} />}
@@ -206,8 +210,10 @@ const TONE_DOT: Record<string, string> = {
   warn: "bg-amber-300 shadow-[0_0_0_3px_rgba(252,211,77,0.15)]", bad: "bg-red-400 shadow-[0_0_0_3px_rgba(248,113,113,0.18)]", off: "bg-zinc-500",
 }
 
-function PcCard({ pc, selected, onToggle, onOpen, onActions, onScreen, onRemote }: {
+function PcCard({ pc, selected, onToggle, onOpen, onActions, onScreen, onRemote, start }: {
   pc: Pc; selected: boolean; onToggle: () => void; onOpen: () => void; onActions: () => void; onScreen: () => void; onRemote: () => void
+  /** "Still locked, start on PC", when its session needs it. */
+  start?: React.ReactNode
 }) {
   const status = pcStatus(pc)
   const playing = nowPlayingLabel(pc.now_playing)
@@ -254,9 +260,11 @@ function PcCard({ pc, selected, onToggle, onOpen, onActions, onScreen, onRemote 
       ) : (
         <div className="mx-4 mt-3 flex h-[68px] items-center gap-2.5 rounded-xl border border-dashed border-white/[0.08] px-3 text-sm text-muted-foreground">
           {pc.online ? <Monitor className="h-4 w-4" /> : <MonitorOff className="h-4 w-4" />}
-          {!pc.linked ? "Install and link the kiosk app" : !pc.online && pc.lan_online ? <span className="text-amber-300" title={lanTitle(pc)}>Heard on LAN {ago(pc.lan_seen_at)} · server last saw it {ago(pc.last_seen_at)}</span> : !pc.online ? `Last seen ${ago(pc.last_seen_at)}` : pc.kiosk_state === "screensaver" ? "Free · screensaver on" : "Free · ready for a gamer"}
+          {!pc.linked ? "Install and link the kiosk app" : !pc.online && pc.lan_online ? <span className="text-amber-300" title={lanTitle(pc)}>Heard on LAN {ago(pc.lan_seen_at)} · server last saw it {ago(pc.last_seen_at)}</span> : !pc.online ? `Last seen ${ago(pc.last_seen_at)}` : pc.busy ? "In session" : pc.kiosk_state === "screensaver" ? "Free · screensaver on" : "Free · ready for a gamer"}
         </div>
       )}
+
+      {start}
 
       {live && <p className="mx-4 mt-2 text-xs text-amber-300"><MonitorPlay className="mr-1 inline h-3 w-3" />{live.requested_by || "Staff"} is {live.mode === "control" ? (live.unlock_pc ? "using the whole PC" : "controlling it") : live.mode === "view" ? "watching" : "sending files"}</p>}
 
@@ -344,10 +352,11 @@ function RenamePc({ vendorId, pc, onRenamed }: { vendorId: number; pc: Pc; onRen
   )
 }
 
-function PcDetail({ vendorId, pc, onClose, onActions, onPreset, onScreen, onRenamed, onRemote }: {
+function PcDetail({ vendorId, pc, onClose, onActions, onPreset, onScreen, onRenamed, onRemote, startOnPc }: {
   vendorId: number; pc: Pc | null; onClose: () => void; onActions: (pc: Pc) => void
   onPreset: (pc: Pc, action: string, params?: Record<string, unknown>) => void; onScreen: (id: number) => void; onRenamed: () => void
   onRemote: (pc: Pc, mode?: RemoteMode) => void
+  startOnPc: (pc: Pc, className?: string) => React.ReactNode
 }) {
   const [history, setHistory] = useState<Command[] | null>(null)
   const id = pc?.console_id
@@ -374,6 +383,7 @@ function PcDetail({ vendorId, pc, onClose, onActions, onPreset, onScreen, onRena
                 <span className="ml-2 text-xs">Last seen {ago(pc.last_seen_at)} · inventory {ago(pc.inventory_at)}</span>
                 {!pc.online && pc.lan_online && <span className="mt-1 block text-xs text-amber-300">{lanTitle(pc)}</span>}</SheetDescription>
             </SheetHeader>
+            {startOnPc(pc, "mt-4")}
             {nowPlayingLabel(pc.now_playing) && (
               <div className="mt-4 flex items-center gap-2 rounded-lg bg-primary/10 p-3 text-sm text-blue-200">
                 <Gamepad2 className="h-4 w-4" /><span className="flex-1">{nowPlayingLabel(pc.now_playing)}</span>
