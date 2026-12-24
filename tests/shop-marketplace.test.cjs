@@ -136,3 +136,12 @@ test('saved addresses come newest first and only when usable; completeness gates
   assert.equal(shape.addressComplete({...full, city: ''}), false);
   assert.equal(shape.addressComplete({...full, postal_code: '5600'}), false);
 });
+
+test('minimum order quantity reaches the product card and the cart, 1 when none is set', () => {
+  const cart = {currency_code: 'inr', items: [{id: 'a', product_id: 'p1', quantity: 2}, {id: 'b', product_id: 'p2', quantity: 1}]};
+  assert.deepEqual([...shape.cartView(cart, new Map([['p1', 5]])).items].map(i => i.minQty), [5, 1]);
+  assert.equal(shape.cartView(cart).items[0].minQty, 1);
+  assert.equal(shape.minQtyOf({min_order_qty: 5}), 5);
+  assert.equal(shape.minQtyOf({min_order_qty: null}), 1);
+  assert.equal(shape.minQtyOf({}), 1);
+});

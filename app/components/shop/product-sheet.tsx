@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { shopCall } from "@/lib/shop/client"
+import { MAX_LINE_QTY } from "@/lib/shop/shape"
 import type { ShopOption, ShopProductDetail, ShopVariant } from "@/lib/shop/shape"
 import { isColourOption, percentOff, rupees, swatchFor } from "./shop-utils"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
@@ -57,7 +58,13 @@ export function ProductSheet({ productId, onClose, onAdd }: Props) {
   const price = variant?.price || product?.price || 0
   const mrp = variant ? variant.mrp : product?.mrp || 0
   const available = variant ? variant.available : product?.available || 0
-  const maxQty = Math.max(1, Math.min(99, available || 1))
+  const maxQty = Math.max(1, Math.min(MAX_LINE_QTY, available || 1))
+  // The minimum counts all variants together, so one variant may be added below it and mixed in the cart.
+  const minQty = product?.minQty || 1
+  const totalStock = variants.length ? variants.reduce((n, v) => n + v.available, 0) : available
+  const cannotReachMin = available > 0 && totalStock < minQty
+  // Start each picked variant at the minimum, or at its stock when that is lower.
+  useEffect(() => { if (product) setQty(Math.min(minQty, maxQty)) }, [product, variant?.id, minQty, maxQty])
   const off = percentOff(price, mrp)
 
   // A value is pickable when some in-stock SKU has it alongside the other current picks.
@@ -192,14 +199,15 @@ export function ProductSheet({ productId, onClose, onAdd }: Props) {
           <div className="flex flex-wrap items-center gap-3 border-t border-border p-4">
             <p className="text-xs text-muted-foreground">
               {!variant ? "This combination isn't sold." : available > 0 ? `${available} in stock` : "Sold out"}
+              {minQty > 1 && <span className="block font-medium text-amber-300">Minimum order {minQty}{cannotReachMin ? ", not enough stock" : variants.length > 1 ? ", any mix of options" : ""}</span>}
             </p>
             <div className="ml-auto flex items-center gap-2">
               <div className="flex items-center rounded-lg border border-border">
                 <Button variant="ghost" size="icon-sm" aria-label="Fewer" onClick={() => setQty((q) => Math.max(1, q - 1))} disabled={qty <= 1}><Minus /></Button>
-                <span className="w-8 text-center text-sm tabular-nums" aria-live="polite">{qty}</span>
+                <span className="min-w-8 px-1 text-center text-sm tabular-nums" aria-live="polite">{qty}</span>
                 <Button variant="ghost" size="icon-sm" aria-label="More" onClick={() => setQty((q) => Math.min(maxQty, q + 1))} disabled={qty >= maxQty}><Plus /></Button>
               </div>
-              <Button onClick={add} disabled={!variant || available <= 0 || adding}>
+              <Button onClick={add} disabled={!variant || available <= 0 || cannotReachMin || adding}>
                 {adding ? <Loader2 className="animate-spin" /> : <ShoppingCart />}Add to cart · {rupees(price * qty)}
               </Button>
             </div>

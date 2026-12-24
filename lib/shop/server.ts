@@ -6,7 +6,7 @@
  * (POST /auth/customer/hfg-cafe) and keeps the Medusa customer token here.
  */
 import { createHash } from "node:crypto"
-import { cafeStoreEmail, cartView, savedAddresses, orderDetail, orderSummary, parseAddress, productCard, productDetail } from "./shape"
+import { MAX_LINE_QTY, cafeStoreEmail, cartView as shapeCart, minQtyOf, savedAddresses, orderDetail, orderSummary, parseAddress, productCard, productDetail } from "./shape"
 
 const MEDUSA_URL = () => (process.env.HASH_MEDUSA_URL || "https://hash-medusa.onrender.com").replace(/\/$/, "")
 const DASHBOARD_URL = () => (process.env.HFG_DASHBOARD_URL || process.env.NEXT_PUBLIC_DASHBOARD_URL || "").replace(/\/$/, "")
@@ -184,6 +184,17 @@ async function loadCategories(): Promise<any[]> {
 }
 
 /* ------------------------------------------------------------- cart */
+/**
+ * The cart with each item's minimum order quantity. The marketplace refuses payment below
+ * the minimum; this only lets the page say so earlier, so a failed catalogue read never
+ * blocks the cart.
+ */
+async function cartView(cart: any) {
+  if (!cart?.items?.length) return shapeCart(cart)
+  const catalog = await loadCatalog().catch(() => [])
+  return shapeCart(cart, new Map(catalog.map((p) => [p.product_id, minQtyOf(p)])))
+}
+
 const CART_ID = /^cart_[A-Za-z0-9]+$/
 const VARIANT_ID = /^variant_[A-Za-z0-9]+$/
 const ITEM_ID = /^cali_[A-Za-z0-9]+$/
@@ -266,12 +277,12 @@ export const shopOps: Record<string, Op> = {
 
   async "cart.get"(b, args) {
     const cart = await loadCart(b, args.cartId)
-    return { cart: cartView(cart), cartId: cart?.id || null }
+    return { cart: await cartView(cart), cartId: cart?.id || null }
   },
 
   async "cart.add"(b, args) {
     const variantId = str(args.variantId, "variant", VARIANT_ID)
-    const quantity = int(args.quantity ?? 1, "quantity", 1, 99)
+    const quantity = int(args.quantity ?? 1, "quantity", 1, MAX_LINE_QTY)
     const config = await storeConfig()
     let cart = await loadCart(b, args.cartId)
     try {
@@ -288,17 +299,17 @@ export const shopOps: Record<string, Op> = {
       }
       throw error
     }
-    return { cart: cartView(cart), cartId: cart?.id || null }
+    return { cart: await cartView(cart), cartId: cart?.id || null }
   },
 
   async "cart.update"(b, args) {
     const cart = await requireCart(b, args.cartId)
     const itemId = str(args.itemId, "item", ITEM_ID)
-    const quantity = int(args.quantity, "quantity", 0, 99)
+    const quantity = int(args.quantity, "quantity", 0, MAX_LINE_QTY)
     if (quantity === 0) await medusa(b, `/store/carts/${cart.id}/line-items/${itemId}`, { method: "DELETE" })
     else await medusa(b, `/store/carts/${cart.id}/line-items/${itemId}`, { method: "POST", body: { quantity } })
     const next = await loadCart(b, cart.id)
-    return { cart: cartView(next), cartId: next?.id || null }
+    return { cart: await cartView(next), cartId: next?.id || null }
   },
 
   /** Saves the address, prices delivery and selects it. Returns final totals. */
@@ -320,7 +331,7 @@ export const shopOps: Record<string, Op> = {
     // Remember a new address for next time; never block checkout on it.
     if (args.save) await saveAddress(b, address).catch(() => undefined)
     return {
-      cart: cartView(selected?.cart),
+      cart: await cartView(selected?.cart),
       cartId: cart.id,
       delivery: { payer: policy?.payer || "customer", amount: policy?.payer === "seller" ? 0 : deliveryAmount, vendorName: policy?.vendor_name || "" },
     }

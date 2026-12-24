@@ -21,8 +21,14 @@ export function addressReady(cart: Pick<ShopCart, "shippingAddress" | "hasShippi
   return !!cart?.shippingAddress?.address_1 && !!cart?.hasShippingMethod
 }
 
+/** Units of an item's product still needed to reach its minimum order; all variants count together. */
+export function belowMinimum(items: Pick<ShopCart["items"][number], "productId" | "quantity" | "minQty">[], item: { productId: string; minQty: number }) {
+  const have = items.reduce((n, i) => n + (i.productId === item.productId ? i.quantity : 0), 0)
+  return Math.max(0, (item.minQty || 1) - have)
+}
+
 export type PayStep = "cart" | "address" | "pay"
-export type PayButton = { enabled: boolean; label: string; reason: "" | "address" | "editing" | "repricing" | "busy" | "empty"; step: PayStep }
+export type PayButton = { enabled: boolean; label: string; reason: "" | "minimum" | "address" | "editing" | "repricing" | "busy" | "empty"; step: PayStep }
 
 /**
  * What the Pay button says and does. Disabled states say why in the button itself;
@@ -39,6 +45,7 @@ export function payButton(input: {
   if (busy === "pay") return { enabled: false, label: "Opening payment…", reason: "busy", step: "pay" }
   if (busy === "complete") return { enabled: false, label: "Confirming payment…", reason: "busy", step: "pay" }
   if (busy === "prepare" || busy === "item") return { enabled: false, label: "Updating delivery…", reason: "repricing", step: "address" }
+  if (cart.items.some((i) => belowMinimum(cart.items, i) > 0)) return { enabled: false, label: "Below minimum order", reason: "minimum", step: "cart" }
   if (!addressReady(cart)) return { enabled: false, label: editing ? "Save address to pay" : "Add delivery address to pay", reason: editing ? "editing" : "address", step: "address" }
   if (editing) return { enabled: false, label: "Save address to pay", reason: "editing", step: "address" }
   return { enabled: true, label: `Pay ${formatTotal(cart.total)}`, reason: "", step: "pay" }

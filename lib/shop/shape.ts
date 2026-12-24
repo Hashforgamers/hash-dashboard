@@ -21,6 +21,8 @@ export type ShopProduct = {
   categoryId: string
   colors: string[]
   variantCount: number
+  /** Smallest quantity one order can hold, all variants together. 1 = no minimum. */
+  minQty: number
 }
 
 export type ShopVariant = {
@@ -54,6 +56,7 @@ export type ShopCartItem = {
   unitPrice: number
   total: number
   productId: string
+  minQty: number
 }
 
 export type ShopAddress = {
@@ -81,6 +84,10 @@ export type ShopCart = {
   hasShippingMethod: boolean
   vendorName: string
 }
+
+/** Highest quantity per cart line. Matches the marketplace's largest minimum order quantity. */
+export const MAX_LINE_QTY = 1000
+export const minQtyOf = (p: any) => Math.max(1, Number(p?.min_order_qty) || 1)
 
 export const https = (u: unknown): u is string => typeof u === "string" && u.startsWith("https://")
 const money = (n: unknown) => (Number.isFinite(Number(n)) && Number(n) > 0 ? Number(n) : 0)
@@ -117,6 +124,7 @@ export function productCard(p: any): ShopProduct {
     categoryId: category?.id || "",
     colors: colors.slice(0, 8),
     variantCount: (p.variants || []).length || 1,
+    minQty: minQtyOf(p),
   }
 }
 
@@ -203,7 +211,8 @@ function addressView(a: any): ShopAddress | null {
   }
 }
 
-export function cartView(cart: any): ShopCart | null {
+/** `minimums` maps a product id to its minimum order quantity. */
+export function cartView(cart: any, minimums?: Map<string, number>): ShopCart | null {
   if (!cart) return null
   return {
     email: cart.email || "",
@@ -217,6 +226,7 @@ export function cartView(cart: any): ShopCart | null {
       unitPrice: Number(i.unit_price || 0),
       total: Number(i.total ?? i.subtotal ?? 0),
       productId: i.product_id || "",
+      minQty: minimums?.get(i.product_id) || 1,
     })),
     subtotal: Number(cart.item_subtotal ?? cart.subtotal ?? 0),
     shipping: Number(cart.shipping_total || 0),
