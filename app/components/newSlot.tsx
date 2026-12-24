@@ -183,7 +183,7 @@ import { useTimeFormat } from "@/app/hooks/useTimeFormat"
 import { formatClock, formatMinutes } from "@/lib/time-format"
 import { freeTime, memberCode, useMemberQuote, useMembership } from "@/lib/memberships"
 import SplitPaymentInput from "./split-payment-input"
-import { SPLIT_LABELS, splitState, type SplitDraft } from "@/lib/split-payment"
+import { SPLIT_LABELS, splitState, squadPlayers, type SplitDraft } from "@/lib/split-payment"
 import { BookingMembershipPanel, SALE_MODES, useBookingMembershipSale } from "./booking-membership"
 import { TimeField } from "@/app/components/time-field"
 import {
@@ -2028,7 +2028,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
       hint: "Bill in monthly cycle",
       accent: "amber",
     },
-    Split: { label: "Split", icon: SplitIcon, hint: "Part cash, part UPI or card", accent: "sky" },
+    Split: { label: "Split", icon: SplitIcon, hint: isSquadMode ? "Each player pays their own share" : "Part cash, part UPI or card", accent: "sky" },
     Card: { label: "Card", icon: CreditCard, hint: "Card at the counter", accent: "sky" },
     cafe_wallet: { label: "Wallet", icon: Wallet, hint: "Gamer credit at this cafe", accent: "emerald" },
   }
@@ -2040,7 +2040,8 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
   const chipClass = (active: boolean) => cn("rounded-md border px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
     active ? "border-primary bg-primary/15 text-primary" : "border-border bg-card text-foreground hover:bg-muted")
 
-  const split = splitState(splitDraft, totalAmount)
+  const payers = isSquadMode ? squadPlayers(name, squadMembers) : []
+  const split = splitState(splitDraft, totalAmount, undefined, payers)
   const splitPending = paymentType === "Split" && totalAmount > 0 && !split.ok
   const paymentSelector = (
     <div className="space-y-2">
@@ -2055,7 +2056,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
           })}
         </div>
       </div>
-      {paymentType === "Split" && totalAmount > 0 && <SplitPaymentInput total={totalAmount} value={splitDraft} onChange={setSplitDraft} disabled={isSubmitting} />}
+      {paymentType === "Split" && totalAmount > 0 && <SplitPaymentInput total={totalAmount} value={splitDraft} onChange={setSplitDraft} players={payers} disabled={isSubmitting} />}
     </div>
   )
   const paymentHint = paymentType === "pay_at_cafe" ? "Collect when play ends."
@@ -2335,7 +2336,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
       }
     }
 
-    if (splitPending) newErrors.payment = 'Enter how much was paid each way, adding up to the bill'
+    if (splitPending) newErrors.payment = 'Enter amounts that add up to the bill'
 
     if (paymentType === 'cafe_wallet' && !matchedPrimaryUser?.id) {
       newErrors.payment = 'Pick an existing gamer to pay from their credit'

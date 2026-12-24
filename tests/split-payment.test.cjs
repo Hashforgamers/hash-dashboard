@@ -69,3 +69,47 @@ test('a discard sends the amount the owner saw',async()=>{
   await assert.rejects(fail(403,{error:'x'}),/Only the owner/)
   await assert.rejects(fail(404,null),/latest booking service/)
 })
+
+const squad=[{key:'1',position:1,name:'Aakash'},{key:'2',position:2,name:'Dev'},{key:'3',position:3,name:'Player 3'}]
+const texts=(draft,total)=>plain(lib.squadLines(draft,total,squad).map(l=>l.text))
+
+test('a squad shares the bill equally until someone\'s share is typed',()=>{
+  assert.deepEqual(texts({},500),['167','167','166'])
+  assert.deepEqual(texts({},100.5),['33.5','34','33'])
+  assert.deepEqual(texts({squad:{amounts:{1:'250'}}},500),['250','125','125'])
+  assert.deepEqual(texts({squad:{amounts:{1:'0'}}},500),['0','250','250'])
+  for(const total of [1,0.5,2,99.99,518,1000.01]) assert.equal(lib.splitState({},total,undefined,squad).ok,true,String(total))
+  assert.equal(lib.splitState({squad:{amounts:{1:'600'}}},500,undefined,squad).leftPaise,-10000)
+  assert.equal(lib.splitState({squad:{amounts:{1:'x'}}},500,undefined,squad).ok,false)
+})
+
+test('each player is sent with their own way of paying',()=>{
+  const state=lib.splitState({squad:{amounts:{1:'300','3':'0','2+':'50'},modes:{2:'upi','2+':'card'},second:['2']}},500,undefined,squad)
+  assert.deepEqual(plain(state.parts),[{mode:'cash',amount:300,player:1,name:'Aakash'},{mode:'upi',amount:150,player:2,name:'Dev'},{mode:'card',amount:50,player:2,name:'Dev'}])
+  // By method, or one player: as before.
+  assert.deepEqual(plain(lib.splitState({cash:'500',squad:{byMethod:true}},500,undefined,squad).parts),[{mode:'cash',amount:500}])
+  assert.deepEqual(plain(lib.splitState({cash:'500'},500,undefined,squad.slice(0,1)).parts),[{mode:'cash',amount:500}])
+  // Several bookings paid together keep the payer's name.
+  assert.deepEqual(plain(lib.takeParts(state.parts,350)).rest,[{mode:'upi',amount:100,player:2,name:'Dev'},{mode:'card',amount:50,player:2,name:'Dev'}])
+})
+
+test('credit is noticed for a player who pays by credit',()=>{
+  assert.equal(lib.draftUsesCredit({squad:{modes:{2:'monthly_credit'}}},squad),true)
+  assert.equal(lib.draftUsesCredit({squad:{modes:{2:'monthly_credit'},amounts:{2:'0'}}},squad),false)
+  assert.equal(lib.draftUsesCredit({monthly_credit:'5',squad:{byMethod:true}},squad),true)
+  assert.equal(lib.draftUsesCredit({},squad),false)
+})
+
+test('players are numbered the way the server saves them',()=>{
+  const players=lib.squadPlayers(' Aakash ',[{id:'a',name:''},{id:'b',name:'Riya'}])
+  assert.deepEqual(plain(players),[{key:'main',position:1,name:'Aakash'},{key:'a',position:3,name:'Player 3'},{key:'b',position:2,name:'Riya'}])
+})
+
+test('saved shares open again for editing',()=>{
+  const paid=[{player:1,mode:'cash',amount:300},{player:2,mode:'upi',amount:150},{player:2,mode:'card',amount:50}]
+  const draft={squad:lib.savedShares(paid,squad,500)}
+  assert.deepEqual(plain(lib.splitState(draft,500,undefined,squad).parts.map(p=>[p.player,p.mode,p.amount])),[[1,'cash',300],[2,'upi',150],[2,'card',50]])
+  assert.equal(lib.savedShares(paid,squad,480),null)
+  assert.equal(lib.savedShares([],squad,500),null)
+  assert.equal(lib.savedShares([{player:9,mode:'cash',amount:500}],squad,500),null)
+})

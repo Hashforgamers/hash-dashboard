@@ -4,9 +4,21 @@ import { BOOKING_URL } from "@/src/config/env"
 import { creditAuthHeaders } from "@/lib/credit-auth"
 
 export type SplitMode = "cash" | "upi" | "card" | "monthly_credit"
-export type PaymentPart = { mode: SplitMode; amount: number }
-/** What staff typed for each way of paying. */
-export type SplitDraft = Partial<Record<SplitMode, string>>
+/** `player` and `name` say which squad player paid it. */
+export type PaymentPart = { mode: SplitMode; amount: number; player?: number; name?: string }
+/** One player of the squad. `position` is their place on the server's player list, `key` stays put while names are typed. */
+export type SplitPlayer = { key: string; position: number; name: string }
+/** What staff typed: an amount for each way of paying and, for a squad, each player's share. */
+export type SplitDraft = Partial<Record<SplitMode, string>> & { squad?: SquadDraft }
+export type SquadDraft = {
+  /** Split by way of paying instead of by player. */
+  byMethod?: boolean
+  /** Typed shares by line key. A line without one takes an equal part of what is left. */
+  amounts?: Record<string, string>
+  modes?: Record<string, SplitMode>
+  /** Keys of players who pay a second way too. */
+  second?: string[]
+}
 
 export const SPLIT_LABELS: Record<SplitMode, string> = { cash: "Cash", upi: "UPI", card: "Card", monthly_credit: "Credit" }
 export const DESK_SPLIT_MODES: SplitMode[] = ["cash", "upi", "card"]
@@ -25,12 +37,76 @@ export function typedPaise(text: string | undefined): number | null {
 }
 
 /** Where the typed amounts stand against the bill. `leftPaise` is negative when too much is typed. */
-export function splitState(draft: SplitDraft, total: number, modes: SplitMode[] = DESK_SPLIT_MODES) {
+export function splitState(draft: SplitDraft, total: number, modes: SplitMode[] = DESK_SPLIT_MODES, players: SplitPlayer[] = []) {
+  if (paysByPlayer(draft, players)) return squadState(draft, total, players)
   const typed = modes.map((mode) => ({ mode, value: typedPaise(draft[mode]) }))
   const invalid = typed.some(({ value }) => value === null)
   const leftPaise = paise(total) - typed.reduce((sum, { value }) => sum + (value || 0), 0)
   const parts: PaymentPart[] = typed.filter(({ value }) => value).map(({ mode, value }) => ({ mode, amount: value! / 100 }))
   return { parts, leftPaise, invalid, ok: !invalid && leftPaise === 0 && parts.length > 0 }
+}
+
+export const paysByPlayer = (draft: SplitDraft, players: SplitPlayer[] = []) => players.length > 1 && !draft.squad?.byMethod
+
+const secondKey = (key: string) => `${key}+`
+
+/** One line per player (and one more for a player paying two ways). Untouched lines share what is left equally. */
+export function squadLines(draft: SplitDraft, total: number, players: SplitPlayer[]) {
+  const { amounts = {}, modes = {}, second = [] } = draft.squad || {}
+  const lines = players.flatMap((player) => [
+    { player, key: player.key, second: false, mode: modes[player.key] || ("cash" as SplitMode), typed: amounts[player.key] as string | undefined },
+    ...(second.includes(player.key) ? [{ player, key: secondKey(player.key), second: true, mode: modes[secondKey(player.key)] || ("upi" as SplitMode), typed: amounts[secondKey(player.key)] ?? "" }] : []),
+  ])
+  const open = lines.filter((line) => line.typed === undefined).length
+  const left = Math.max(paise(total) - lines.reduce((sum, line) => sum + (typedPaise(line.typed) || 0), 0), 0)
+  // Whole rupees each; the first players take the odd rupees and paise.
+  const each = open ? Math.floor(left / open / 100) * 100 : 0
+  let spare = left - each * open
+  return lines.map((line) => {
+    if (line.typed !== undefined) return { ...line, text: line.typed }
+    const extra = Math.min(spare, spare % 100 || 100)
+    spare -= extra
+    return { ...line, text: String((each + extra) / 100) }
+  })
+}
+
+function squadState(draft: SplitDraft, total: number, players: SplitPlayer[]) {
+  const lines = squadLines(draft, total, players).map((line) => ({ ...line, value: typedPaise(line.text) }))
+  const invalid = lines.some(({ value }) => value === null)
+  const leftPaise = paise(total) - lines.reduce((sum, { value }) => sum + (value || 0), 0)
+  const parts: PaymentPart[] = lines.filter(({ value }) => value)
+    .map(({ player, mode, value }) => ({ mode, amount: value! / 100, player: player.position, name: player.name }))
+  return { parts, leftPaise, invalid, ok: !invalid && leftPaise === 0 && parts.length > 0 }
+}
+
+/** Whether part of the split would go on the gamer's credit, before the bill total is known. */
+export const draftUsesCredit = (draft: SplitDraft, players: SplitPlayer[] = []) =>
+  paysByPlayer(draft, players)
+    ? squadLines(draft, 0, players).some((line) => line.mode === "monthly_credit" && line.text !== "" && (line.typed === undefined || Number(line.typed) > 0))
+    : Number(draft.monthly_credit || 0) > 0
+
+/** Players as the server will number them: the main person, then everyone with a name, then the rest. */
+export function squadPlayers(main: string, members: { id: string; name: string }[]): SplitPlayer[] {
+  const named = members.filter((m) => m.name.trim()), order = [...named, ...members.filter((m) => !m.name.trim())]
+  return [{ key: "main", position: 1, name: main.trim() || "Player 1" },
+    ...members.map((m) => { const position = order.indexOf(m) + 2; return { key: m.id, position, name: m.name.trim() || `Player ${position}` } })]
+}
+
+export const rosterPlayers = (players: { position: number; name?: string | null }[]): SplitPlayer[] =>
+  players.map(({ position, name }) => ({ key: String(position), position, name: name || `Player ${position}` }))
+
+/** Put saved shares back into the form. Null when they can't be shown there or no longer match the bill. */
+export function savedShares(paid: { player: number; mode: string; amount: number }[], players: SplitPlayer[], collected: number): SquadDraft | null {
+  if (!paid.length || paise(paid.reduce((sum, p) => sum + p.amount, 0)) !== paise(collected)) return null
+  const draft = { amounts: {} as Record<string, string>, modes: {} as Record<string, SplitMode>, second: [] as string[] }
+  for (const player of players) {
+    const mine = paid.filter((p) => p.player === player.position)
+    if (mine.length > 2) return null
+    draft.amounts[player.key] = String(mine[0]?.amount ?? 0)
+    if (mine[0]) draft.modes[player.key] = mine[0].mode as SplitMode
+    if (mine[1]) { draft.second.push(player.key); draft.amounts[secondKey(player.key)] = String(mine[1].amount); draft.modes[secondKey(player.key)] = mine[1].mode as SplitMode }
+  }
+  return paid.every((p) => players.some((player) => player.position === p.player)) ? draft : null
 }
 
 /** Put what is still missing on one way of paying. */
@@ -46,8 +122,8 @@ export function takeParts(parts: PaymentPart[], due: number): { taken: PaymentPa
   for (const part of parts) {
     const use = Math.min(need, paise(part.amount))
     need -= use
-    if (use > 0) taken.push({ mode: part.mode, amount: use / 100 })
-    if (paise(part.amount) > use) rest.push({ mode: part.mode, amount: (paise(part.amount) - use) / 100 })
+    if (use > 0) taken.push({ ...part, amount: use / 100 })
+    if (paise(part.amount) > use) rest.push({ ...part, amount: (paise(part.amount) - use) / 100 })
   }
   return { taken, rest }
 }
@@ -74,10 +150,15 @@ export function editableIds(row: ReportRow): number[] | null {
   return row.transactionIds?.length ? row.transactionIds : [row.id]
 }
 
+export type PlayerPayment = { player: number; name: string; mode: string; label: string; amount: number }
+
 export type DeskPayment = {
   transaction_ids: number[]; booking_ids: number[]; customer: string
   total: number; discount: number; collected: number
   payments: { mode: string; label: string; amount: number }[]
+  /** The squad and who paid what; empty for one player, absent from an older booking service. */
+  players?: { position: number; name: string | null }[]
+  player_payments?: PlayerPayment[]
   /** Why the discount can't change, when it can't. */
   discount_locked: string | null
   shift_closed: boolean

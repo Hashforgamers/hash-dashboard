@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
-  DESK_SPLIT_MODES, describeParts, loadDeskPayment, rupeeText, saveDeskPayment, splitState, typedPaise,
+  DESK_SPLIT_MODES, describeParts, loadDeskPayment, paysByPlayer, rosterPlayers, rupeeText, savedShares, saveDeskPayment, splitState, typedPaise,
   type DeskPayment, type SplitDraft, type SplitMode,
 } from "@/lib/split-payment";
 import SplitPaymentInput from "./split-payment-input";
@@ -40,7 +40,10 @@ export default function EditPaymentDialog({ vendorId, transactionIds, onClose, o
       // "Pay at cafe" was taken at the counter, so it opens as cash.
       const amountOf = (...modes: string[]) => Math.round(loaded.payments.filter((p) => modes.includes(p.mode)).reduce((sum, p) => sum + p.amount * 100, 0)) / 100;
       const amounts: [SplitMode, number][] = [["cash", amountOf("cash", "pay_at_cafe")], ["upi", amountOf("upi")], ["card", amountOf("card")]];
-      setDraft(Object.fromEntries(amounts.filter(([, amount]) => amount > 0).map(([mode, amount]) => [mode, String(amount)])));
+      const saved = savedShares(loaded.player_payments || [], rosterPlayers(loaded.players || []), loaded.collected);
+      setDraft({ ...Object.fromEntries(amounts.filter(([, amount]) => amount > 0).map(([mode, amount]) => [mode, String(amount)])),
+        // Nobody's share is known yet: open on how it was paid, with By player one tap away.
+        squad: saved || { byMethod: true } });
     }).catch((e) => { if (alive) setError(e instanceof Error ? e.message : "Could not load the payment."); });
     return () => { alive = false; };
   }, [vendorId, transactionIds, attempt]);
@@ -49,14 +52,15 @@ export default function EditPaymentDialog({ vendorId, transactionIds, onClose, o
   const discount = (discountPaise ?? 0) / 100;
   const collect = payment ? Math.round((payment.total - discount) * 100) / 100 : 0;
   const discountBad = discountPaise === null || (payment != null && discount >= payment.total);
-  const split = splitState(draft, collect);
+  const players = rosterPlayers(payment?.players || []);
+  const split = splitState(draft, collect, undefined, players);
 
   const changeDiscount = (text: string) => {
     setDiscountText(text);
     // One way of paying: its amount follows the discount. More than one: staff decide.
     const next = typedPaise(text);
     const used = DESK_SPLIT_MODES.filter((mode) => typedPaise(draft[mode]));
-    if (payment && next !== null && used.length === 1) setDraft({ [used[0] as SplitMode]: String(Math.max(Math.round(payment.total * 100) - next, 0) / 100) });
+    if (payment && next !== null && used.length === 1 && !paysByPlayer(draft, players)) setDraft({ squad: draft.squad, [used[0] as SplitMode]: String(Math.max(Math.round(payment.total * 100) - next, 0) / 100) });
   };
 
   const save = async () => {
@@ -102,7 +106,7 @@ export default function EditPaymentDialog({ vendorId, transactionIds, onClose, o
               {payment.discount_locked && <p className="text-xs text-muted-foreground">{payment.discount_locked}</p>}
               <div className="flex justify-between border-t border-border pt-1.5 font-semibold text-foreground"><span>Collected</span><span>{rupeeText(collect)}</span></div>
             </div>
-            <SplitPaymentInput total={collect} value={draft} onChange={setDraft} disabled={saving} />
+            <SplitPaymentInput total={collect} value={draft} onChange={setDraft} players={players} disabled={saving} />
             <label className="block text-xs font-medium">Reason (optional)
               <Input value={reason} maxLength={200} disabled={saving} onChange={(e) => setReason(e.target.value)} placeholder="Customer paid by UPI, not cash" className="mt-1 h-9" />
             </label>
