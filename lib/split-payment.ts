@@ -235,6 +235,16 @@ export async function loadDiscarded(vendorId: number, page: number, search: stri
   throw new Error(data?.error || "Could not load the discarded entries. Please retry.")
 }
 
+/** Put a discarded bill back in Transactions, as it was. */
+export async function restoreDiscarded(vendorId: number, id: number): Promise<void> {
+  const response = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/desk-payments/discarded/${id}/restore`, { method: "POST", headers: creditAuthHeaders(), cache: "no-store" })
+  const data = await response.json().catch(() => null)
+  if (response.ok && data?.success) return
+  if (data?.demo) throw new Error("This is the demo, so transactions can't be added back here.")
+  if (response.status === 405 || (response.status === 404 && !data?.error)) throw new Error("Adding back needs the latest booking service. Ask Hash support to update it.")
+  throw new Error(data?.error || data?.message || "Could not add it back. Please retry.")
+}
+
 /** The bill's charges as Transactions rows, so they read the same as they did there. */
 export const discardedCharges = (entry: DiscardedEntry) => entry.charges.map((c) => ({
   id: c.id, slotDate: "", slotTime: "", userId: 0, userName: entry.customer || "", bookingId: entry.booking_id,

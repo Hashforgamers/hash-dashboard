@@ -3,7 +3,7 @@ export const activityLabel = (action:string) => ({
   'shift.opened':'Shift started', 'shift.closed':'Shift ended',
   'session.login':'Staff signed in', 'session.logout':'Staff signed out', 'session.expired':'Staff session expired',
   'payment_policy.updated':'Payment settings changed', 'wallet.adjusted':'Wallet balance corrected',
-  'payment.edited':'Payment edited', 'payment.discarded':'Transaction discarded',
+  'payment.edited':'Payment edited', 'payment.discarded':'Transaction discarded', 'payment.restored':'Discarded transaction added back',
   'food.ordered':'Food order placed', 'food.collected':'Food payment collected',
   topup:'Wallet top-up', capture:'Gaming payment', refund:'Payment reversed', adjustment:'Balance correction',
   'managed_account.created':'Managed account created', 'managed_account.updated':'Managed account edited',
