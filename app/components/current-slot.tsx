@@ -13,7 +13,7 @@ import { LiveSessionDue } from "./live-session-due";
 import { Search, Gamepad2, Monitor, Headset, Loader2, RefreshCw, UtensilsCrossed, Plus, ChevronDown, ChevronUp, Phone, Mail, ReceiptText, Power } from "lucide-react";
 import { jwtDecode } from "jwt-decode";
 import { BOOKING_URL, DASHBOARD_URL } from "@/src/config/env";
-import { mergeConsecutiveBookings } from "@/app/utils/slot-utils";
+import { mergeConsecutiveBookings, unpaidPcRun } from "@/app/utils/slot-utils";
 import QrLiveSessions from "./qr-live-sessions";
 import { PcConfirmation, usePcConfirmations } from './pc-confirmation';
 import { StartOnPcs, usePcStarts } from './pc-start';
@@ -457,6 +457,9 @@ const groupAwaitingPayment = (slots: any[]) => {
     if (!row.awaitingPayment || !key) { out.push(row); continue; }
     const target = owner.get(key);
     if (!target) { owner.set(key, row); out.push(row); continue; }
+    // Folding would drop this row's own unpaid PC time from the bill.
+    const pcRun = unpaidPcRun(row);
+    if (pcRun && pcRun !== unpaidPcRun(target)) { out.push(row); continue; }
     for (const id of row.billBookingIds) if (!target.billBookingIds.includes(id)) target.billBookingIds.push(id);
     target.awaitingBookingIds = Array.from(new Set([...(target.awaitingBookingIds || []), ...row.awaitingBookingIds]));
     target.hasMeals = Boolean(target.hasMeals || row.hasMeals);

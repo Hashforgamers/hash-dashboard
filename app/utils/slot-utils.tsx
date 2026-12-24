@@ -12,8 +12,16 @@ export interface Booking {
   slot_price?: number;
   userId?: string;
   bookings?: Booking[];
-  runtime?: {runtime_id:string;revision:number;started_at:string;reserved_until:string;paid_until:string;ended_at:string|null;stop_at?:string|null;billing:{amount_due_paise:number}};
+  runtime?: {runtime_id:string;revision:number;started_at:string;reserved_until:string;paid_until:string;ended_at:string|null;stop_at?:string|null;billing:{amount_due_paise:number;requires_reconciliation?:boolean}};
 }
+
+/** The PC run a closed session still owes extra time for, or "" when it owes none.
+ *  A bill settles one PC run, so rows owing for different runs must stay apart. */
+export const unpaidPcRun = (row: any): string => {
+  const runtime = row?.awaitingPayment ? row.runtime : null;
+  const owes = Number(runtime?.billing?.amount_due_paise || 0) > 0 || runtime?.billing?.requires_reconciliation;
+  return runtime?.ended_at && owes ? String(runtime.runtime_id) : "";
+};
 
 // Function to check if two slots are consecutive
 const areConsecutiveSlots = (slot1: Booking, slot2: Booking): boolean => {
@@ -85,7 +93,7 @@ export const mergeConsecutiveBookings = (bookings: Booking[]): Booking[] => {
   
   for (const booking of bookingsCopy) {
     // A closed, unpaid session must not merge into the same gamer's live one.
-    const key = `${booking.username}_${booking.consoleType}_${booking.consoleNumber}${(booking as any).awaitingPayment ? "_due" : ""}`;
+    const key = `${booking.username}_${booking.consoleType}_${booking.consoleNumber}${(booking as any).awaitingPayment ? `_due${unpaidPcRun(booking)}` : ""}`;
     if (!groupedBookings[key]) {
       groupedBookings[key] = [];
     }
