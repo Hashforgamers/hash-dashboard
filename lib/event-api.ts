@@ -10,6 +10,7 @@ export type EventStatus       = 'draft' | 'published' | 'ongoing' | 'completed' 
 export type PaymentStatus     = 'pending' | 'paid' | 'failed' | 'refunded';
 export type RegistrationStatus = 'pending' | 'confirmed' | 'rejected' | 'canceled';
 export type TournamentFormat =
+  | 'points_table'
   | 'single_elimination'
   | 'double_elimination'
   | 'swiss'
@@ -19,9 +20,18 @@ export type TournamentFormat =
   | 'daily_cup';
 export type VetoMode = 'none' | 'bo1_ban_until_decider' | 'bo3_ban_pick_decider';
 
+export interface PrizeRow {
+  rank: number;
+  /** What the prize is when it is not cash, e.g. "Gaming mouse". */
+  label: string;
+  amount: number;
+}
+
+export interface Sponsor { name: string; logo_url: string; url: string; presenter: boolean }
+
 export interface EventPayload {
   title: string;
-  description?: string;
+  description?: string | null;
   start_at: string;
   end_at: string;
   registration_fee?: number;
@@ -29,15 +39,22 @@ export interface EventPayload {
   game?: string;
   format?: TournamentFormat;
   prize_pool?: number;
+  prize_breakdown?: PrizeRow[];
+  prize_source?: 'cafe' | 'sponsor';
+  sponsor_name?: string | null;
+  sponsors?: Sponsor[];
+  payment_mode?: 'at_cafe' | 'online';
+  /** Set once the host accepts the notice about charging a fee on a tournament with a prize. */
+  accept_fee_with_prize?: boolean;
   team_size?: number;
-  match_rules?: string;
-  region?: string;
-  server?: string;
-  check_in_starts_at?: string;
-  check_in_ends_at?: string;
+  match_rules?: string | null;
+  region?: string | null;
+  server?: string | null;
+  check_in_starts_at?: string | null;
+  check_in_ends_at?: string | null;
   map_pool?: string[];
   veto_mode?: VetoMode;
-  registration_deadline?: string;
+  registration_deadline?: string | null;
   capacity_team?: number;
   capacity_player?: number;
   min_team_size?: number;
@@ -47,8 +64,8 @@ export interface EventPayload {
   visibility?: boolean;
   status?: EventStatus;
   qr_code_url?: string;
-  banner_image_url?: string;
-  banner_public_id?: string;
+  banner_image_url?: string | null;
+  banner_public_id?: string | null;
 }
 
 export interface EventItem {
@@ -75,7 +92,23 @@ export interface EventItem {
   capacity_player?: number | null;
   min_team_size?: number;
   max_team_size?: number;
+  allow_solo?: boolean;
+  allow_individual?: boolean;
+  visibility?: boolean;
   banner_image_url?: string | null;
+  banner_public_id?: string | null;
+  registration_deadline?: string | null;
+  payment_mode?: 'at_cafe' | 'online';
+  prize_source?: 'cafe' | 'sponsor';
+  sponsor_name?: string | null;
+  sponsors?: Sponsor[];
+  prize_breakdown?: PrizeRow[];
+  has_prize?: boolean;
+  fee_prize_ack_at?: string | null;
+  cancel_reason?: string | null;
+  /** Entries that are not removed, and how many of them are confirmed. */
+  entries_count?: number;
+  confirmed_count?: number;
 }
 
 export interface Registration {
@@ -92,13 +125,42 @@ export interface Registration {
   checked_in_at?: string | null;
   seed_number?: number | null;
   notes: string | null;
+  source?: 'online' | 'walk_in';
+  points?: number | null;
+  players?: string[];
   created_at: string;
+}
+
+export interface EntryInput {
+  team_name?: string;
+  contact_name?: string;
+  contact_phone?: string;
+  players?: string[];
+  notes?: string;
+  paid?: boolean;
+  checked_in?: boolean;
+  status?: 'confirmed' | 'canceled';
+}
+
+export interface Standing {
+  team_id: string;
+  team_name: string | null;
+  /** The same rank twice means the teams are tied. */
+  rank: number;
+  points?: number;
+}
+
+export interface PublishedWinner {
+  team_id: string;
+  rank: number;
+  team: { name: string | null };
+  verified_snapshot: string | null;
 }
 
 export interface TeamItem {
   id: string;
   name: string;
-  created_by_user: number | string;
+  created_by_user: number | string | null;
   created_at: string;
   is_individual: boolean;
   member_count?: number;
@@ -137,6 +199,9 @@ export interface TournamentMatch {
   team_b_name?: string | null;
   winner_team_id: string | null;
   winner_team_name?: string | null;
+  team_a_score?: number | null;
+  team_b_score?: number | null;
+  is_bye?: boolean;
   scheduled_at?: string | null;
   lobby_instructions?: string | null;
   map_name?: string | null;
@@ -166,8 +231,11 @@ export interface TournamentDetail {
   registrations: Registration[];
   teams: TeamItem[];
   matches: TournamentMatch[];
+  standings?: Standing[];
 }
 
+/** The server keeps a tournament open this long after its planned end, so late brackets can finish. */
+const OVERRUN_MS = 12 * 60 * 60 * 1000;
 const DATE_MANAGED_EVENT_STATUSES: EventStatus[] = ['published', 'ongoing'];
 
 export function getEffectiveEventStatus(event: Pick<EventItem, 'status' | 'start_at' | 'end_at'>): EventStatus {
@@ -182,7 +250,7 @@ export function getEffectiveEventStatus(event: Pick<EventItem, 'status' | 'start
   if (!Number.isFinite(startAt) || !Number.isFinite(endAt)) {
     return event.status;
   }
-  if (now > endAt) return 'completed';
+  if (now > endAt + OVERRUN_MS) return 'completed';
   if (now >= startAt) return 'ongoing';
   return 'published';
 }
@@ -336,7 +404,7 @@ export async function closeCheckIn(token: string, eventId: string): Promise<{ ok
 export async function generateBracket(
   token: string,
   eventId: string,
-  options: { require_check_in?: boolean; force?: boolean } = {}
+  options: { require_check_in?: boolean; force?: boolean; shuffle?: boolean } = {}
 ): Promise<TournamentBracket> {
   return httpJson<TournamentBracket>(`${API_BASE}/api/vendor/events/${eventId}/bracket/generate`, {
     method: "POST",
@@ -379,7 +447,7 @@ export async function submitAdminMatchResult(
   token: string,
   eventId: string,
   matchId: string,
-  payload: { winner_team_id: string; team_a_score?: number; team_b_score?: number; screenshot_url?: string; notes?: string }
+  payload: { winner_team_id: string; team_a_score?: number; team_b_score?: number; screenshot_url?: string; notes?: string; force?: boolean }
 ): Promise<TournamentMatch> {
   return httpJson<TournamentMatch>(`${API_BASE}/api/vendor/events/${eventId}/matches/${matchId}/admin-result`, {
     method: "POST",
@@ -445,16 +513,60 @@ export async function publishResults(
   });
 }
 
+export async function getWinners(token: string, eventId: string): Promise<PublishedWinner[]> {
+  return httpJson<PublishedWinner[]>(`${API_BASE}/api/vendor/events/${eventId}/results/winners`, {
+    headers: { Authorization: `Bearer ${token}` },
+    timeoutMs: 10_000,
+    retries: 1,
+  });
+}
+
+// ─── Running the day ──────────────────────────────────────────────────────────
+
+function write<T>(token: string, path: string, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', body?: unknown): Promise<T> {
+  return httpJson<T>(`${API_BASE}/api/vendor/events/${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    timeoutMs: 15_000,
+    retries: 0,
+  });
+}
+
+/** Entered teams are told, and the public page shows the reason. */
+export const cancelEvent = (token: string, eventId: string, reason: string) =>
+  write<{ ok: boolean }>(token, `${eventId}/cancel`, 'POST', { reason });
+
+export const deleteDraftEvent = (token: string, eventId: string) =>
+  write<{ ok: boolean }>(token, eventId, 'DELETE');
+
+export const addWalkIn = (token: string, eventId: string, entry: EntryInput) =>
+  write<{ id: string }>(token, `${eventId}/registrations/`, 'POST', entry);
+
+export const updateEntry = (token: string, eventId: string, registrationId: string, patch: EntryInput) =>
+  write<unknown>(token, `${eventId}/registrations/${registrationId}`, 'PATCH', patch);
+
+export const setEntryPayment = (token: string, eventId: string, registrationId: string, paymentStatus: PaymentStatus) =>
+  write<unknown>(token, `${eventId}/registrations/${registrationId}/payment`, 'PATCH', { payment_status: paymentStatus });
+
+export const savePoints = (token: string, eventId: string, scores: { registration_id: string; points: number | null }[]) =>
+  write<{ standings: Standing[] }>(token, `${eventId}/points`, 'PUT', { scores });
+
+export const clearBracket = (token: string, eventId: string) =>
+  write<{ ok: boolean }>(token, `${eventId}/bracket`, 'DELETE');
+
 // ─── Banner (Cloudinary) ──────────────────────────────────────────────────────
 
 export async function uploadEventBanner(
   token: string,
   imageFile: File,
-  eventTitle: string
+  eventTitle: string,
+  kind?: 'sponsor_logo'
 ): Promise<BannerUploadResult> {
   const formData = new FormData();
   formData.append('image', imageFile);
   formData.append('event_title', eventTitle);
+  if (kind) formData.append('kind', kind);
 
   // ⚠️ No Content-Type header — browser sets multipart boundary automatically
   return httpJson<BannerUploadResult>(`${API_BASE}/api/vendor/events/upload-banner`, {

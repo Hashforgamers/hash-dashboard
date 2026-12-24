@@ -25,7 +25,7 @@ import {
 } from "@/lib/booking-poster";
 
 /** Registered name from the login payload, used until the Settings display name loads. */
-function readCafeName(vendorId: number | string | null): string {
+export function readCafeName(vendorId: number | string | null): string {
   if (!vendorId) return "";
   try {
     const cafes = JSON.parse(localStorage.getItem("vendors") || "[]");

@@ -30,9 +30,14 @@ function harness() {
     '@/hooks/useEventsToken': { useEventsToken: () => ({ token, loading: !token, error: null, refresh() {} }) },
     '@/app/(layout)/dashboard-layout': { DashboardLayout: 'layout' },
     '@/components/ui/button': { Button: 'button', buttonVariants: () => '' },
+    '@/components/ui/button-variants': { buttonVariants: () => '' },
+    '@/components/ui/hash-loader': { HashLoader: 'loader' },
+    '@/components/ui/badge': { Badge: 'badge' },
+    '@/app/components/smart-insights': { SmartInsights: 'insights' },
+    '@/lib/cafe-id': { cafeIdFromToken: () => 1 },
     '@/app/components/page-header': { PageHeader: 'header' },
     '@/lib/event-api': { withEffectiveEventStatus: e => e, listEvents: async () => {
-      requests++; if (fail) throw Error('Offline'); return [{ id: '1', title: 'Cup', status: 'draft', starts_at: '2026-10-01', ends_at: '2026-10-02' }];
+      requests++; if (fail) throw Error('Offline'); return [{ id: '1', title: 'Cup', status: 'draft', start_at: '2026-10-01', end_at: '2026-10-02' }];
     } },
   };
   function load(file) {
@@ -42,6 +47,7 @@ function harness() {
     return exports;
   }
   modules['@/app/hooks/useModuleCache'] = load('app/hooks/useModuleCache.ts');
+  modules['@/lib/tournament-setup'] = load('lib/tournament-setup.ts');
   const Page = load('app/(features)/tournaments/page.tsx').default;
   async function settle() {
     for (let round = 0; round < 20; round++) {

@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  Plus, Search, MoreHorizontal, Trophy,
+  Plus, Search, Trophy,
   ChevronLeft, ChevronRight, RefreshCw,
 } from 'lucide-react';
 import { useEventsToken } from '@/hooks/useEventsToken';
@@ -17,31 +17,13 @@ import { listEvents, EventItem, EventStatus, withEffectiveEventStatus } from '@/
 import { DashboardLayout } from '@/app/(layout)/dashboard-layout';
 import { useModuleCache } from '@/app/hooks/useModuleCache';
 import { useDashboardData } from '@/app/context/DashboardDataContext';
+import { Badge } from '@/components/ui/badge';
+import { STATUS_LABEL, STATUS_TONE, gameLabel, rupees } from '@/lib/tournament-setup';
 
-// TODO: swap with your real auth context
+const PER_PAGE = 10;
 
-
-const PER_PAGE  = 5;
-
-const STATUS_BADGE: Record<EventStatus, string> = {
-  draft:     'bg-muted/20 text-muted-foreground',
-  published: 'bg-primary/20 text-primary',
-  ongoing:   'bg-emerald-500/20 text-emerald-400',
-  completed: 'bg-purple-500/20 text-purple-400',
-  canceled:  'bg-red-500/20 text-red-400',
-};
-
-const STATUS_LABEL: Record<EventStatus, string> = {
-  draft:     'Draft',
-  published: 'Published',
-  ongoing:   'Live',
-  completed: 'Completed',
-  canceled:  'Canceled',
-};
-
-const ALL_STATUSES: EventStatus[] = [
-  'draft', 'published', 'ongoing', 'completed', 'canceled',
-];
+// Live first, then what comes next, drafts and the past.
+const ORDER: EventStatus[] = ['ongoing', 'published', 'draft', 'completed', 'canceled'];
 
 export default function TournamentsPage() {
   const router = useRouter();
@@ -52,8 +34,7 @@ export default function TournamentsPage() {
   const [search,       setSearch]       = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [page,         setPage]         = useState(1);
-  const [openMenuId,   setOpenMenuId]   = useState<string | null>(null);
-  
+
   useEffect(() => {
     if (cachedVendorId) {
       setVendorId(cachedVendorId);
@@ -90,9 +71,13 @@ export default function TournamentsPage() {
     void refreshEventsCache(true).catch(() => undefined);
   };
 
-  const filtered   = events.filter((e) =>
-    e.title.toLowerCase().includes(search.toLowerCase())
-  );
+  const filtered = events
+    .filter((e) => `${e.title} ${gameLabel(e.game)}`.toLowerCase().includes(search.trim().toLowerCase()))
+    .sort((a, b) => {
+      const group = ORDER.indexOf(a.status) - ORDER.indexOf(b.status);
+      const time = new Date(a.start_at).getTime() - new Date(b.start_at).getTime();
+      return group || (a.status === 'completed' || a.status === 'canceled' ? -time : time);
+    });
   const totalPages = Math.max(1, Math.ceil(filtered.length / PER_PAGE));
   const paginated  = filtered.slice((page - 1) * PER_PAGE, page * PER_PAGE);
 
@@ -116,7 +101,7 @@ export default function TournamentsPage() {
 
   return (
     <DashboardLayout contentScroll="contained">
-    <div className="dashboard-module dashboard-page-shell h-full" onClick={() => setOpenMenuId(null)}>
+    <div className="dashboard-module dashboard-page-shell h-full">
 
       <PageHeader title="Tournaments" actions={
         <Button size="sm" onClick={() => router.push('/tournaments/create')}>
@@ -142,8 +127,8 @@ export default function TournamentsPage() {
             value={statusFilter}
             onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
           >
-            <option value="">All Statuses</option>
-            {ALL_STATUSES.map((s) => (
+            <option value="">All</option>
+            {ORDER.map((s) => (
               <option key={s} value={s}>{STATUS_LABEL[s]}</option>
             ))}
           </select>
@@ -169,125 +154,57 @@ export default function TournamentsPage() {
             <table className="dashboard-table">
             <thead className="bg-card">
               <tr>
-                <th className="table-cell text-left text-xs font-semibold uppercase tracking-wider text-foreground sm:text-xs">Tournament</th>
-                <th className="table-cell text-left text-xs font-semibold uppercase tracking-wider text-foreground sm:text-xs">Start Date</th>
-                <th className="table-cell text-left text-xs font-semibold uppercase tracking-wider text-foreground sm:text-xs">End Date</th>
-                <th className="table-cell text-left text-xs font-semibold uppercase tracking-wider text-foreground sm:text-xs">Status</th>
-                <th className="table-cell text-right text-xs font-semibold uppercase tracking-wider text-foreground sm:text-xs">Actions</th>
+                {['Tournament', 'Starts', 'Entries', 'Status'].map((head) => (
+                  <th key={head} className="table-cell text-left text-xs font-semibold uppercase tracking-wider text-foreground">{head}</th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {loadingData ? (
-                [...Array(PER_PAGE)].map((_, i) => (
+              {loadingData && !cachedEvents ? (
+                [...Array(4)].map((_, i) => (
                   <tr key={i} className="table-row animate-pulse">
-                    {[...Array(5)].map((_, j) => (
-                      <td key={j} className="table-cell">
-                        <div className="h-4 w-full max-w-[180px] rounded bg-muted/80" />
-                      </td>
+                    {[...Array(4)].map((_, j) => (
+                      <td key={j} className="table-cell"><div className="h-4 w-full max-w-[180px] rounded bg-muted/80" /></td>
                     ))}
                   </tr>
                 ))
               ) : paginated.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="table-cell text-center py-8">
+                  <td colSpan={4} className="table-cell py-10 text-center">
                     <div className="flex flex-col items-center gap-3">
-                      <Trophy className="w-10 h-10 text-muted-foreground/30" />
+                      <Trophy className="h-10 w-10 text-muted-foreground/30" />
                       <p className="body-text-muted">
-                        {search || statusFilter
-                          ? 'No tournaments match your filters.'
-                          : loadingData
-                            ? 'Checking latest tournaments…'
-                            : 'No tournaments returned for this cafe.'}
+                        {search || statusFilter ? 'No tournaments match your filters.' : 'Host your first tournament. Players find it on the Hash website and enter from their phone.'}
                       </p>
-                      {!search && !statusFilter && !loadingData && (
-                        <p className="max-w-md text-xs text-muted-foreground">
-                          If you just created one, use Refresh. If it still does not appear, the tournament may belong to another selected cafe/vendor.
-                        </p>
-                      )}
-                      {!search && !statusFilter && !loadingData && (
-                        <button
-                          className="btn-primary"
-                          onClick={() => router.push('/tournaments/create')}
-                        >
-                          <Plus className="icon-sm" /> Create your first one
-                        </button>
+                      {!search && !statusFilter && (
+                        <Button onClick={() => router.push('/tournaments/create')}><Plus className="h-4 w-4" /> Create tournament</Button>
                       )}
                     </div>
                   </td>
                 </tr>
               ) : (
                 paginated.map((ev) => (
-                  <tr
-                    key={ev.id}
-                    className="table-row cursor-pointer"
-                    onClick={() => router.push(`/tournaments/${ev.id}`)}
-                  >
-                    {/* Tournament name + banner thumbnail */}
+                  <tr key={ev.id} className="table-row cursor-pointer" onClick={() => router.push(`/tournaments/${ev.id}`)}>
                     <td className="table-cell">
                       <div className="flex items-center gap-3">
                         {ev.banner_image_url ? (
-                          <img
-                            src={ev.banner_image_url}
-                            alt={ev.title}
-                            className="h-10 w-10 flex-shrink-0 rounded-lg border border-border object-cover"
-                          />
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={ev.banner_image_url} alt="" className="h-10 w-10 flex-shrink-0 rounded-lg border border-border object-cover" />
                         ) : (
-                          <div className="icon-blue flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg">
-                            <Trophy className="icon-md text-primary" />
-                          </div>
+                          <div className="icon-blue flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg"><Trophy className="icon-md text-primary" /></div>
                         )}
-                        <span className="table-cell-text font-medium">{ev.title}</span>
+                        <div className="min-w-0">
+                          <a href={`/tournaments/${ev.id}`} className="table-cell-text font-medium hover:underline"
+                            onClick={(e) => { e.preventDefault(); e.stopPropagation(); router.push(`/tournaments/${ev.id}`); }}>{ev.title}</a>
+                          <p className="text-xs text-muted-foreground">{gameLabel(ev.game)}, {ev.registration_fee ? `${rupees(ev.registration_fee)} entry` : 'free entry'}</p>
+                        </div>
                       </div>
                     </td>
-                    {/* Start */}
                     <td className="table-cell body-text-muted">
-                      {new Date(ev.start_at).toLocaleDateString('en-US', {
-                        month: 'short', day: 'numeric', year: 'numeric',
-                      })}
+                      {new Date(ev.start_at).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
                     </td>
-                    {/* End */}
-                    <td className="table-cell body-text-muted">
-                      {new Date(ev.end_at).toLocaleDateString('en-US', {
-                        month: 'short', day: 'numeric', year: 'numeric',
-                      })}
-                    </td>
-                    {/* Status */}
-                    <td className="table-cell">
-                      <span className={`text-xs font-semibold px-3 py-1 rounded-full ${STATUS_BADGE[ev.status]}`}>
-                        {STATUS_LABEL[ev.status]}
-                      </span>
-                    </td>
-                    {/* Actions */}
-                    <td className="table-cell text-right relative">
-                      <button
-                        className="btn-icon"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenMenuId(openMenuId === ev.id ? null : ev.id);
-                        }}
-                      >
-                        <MoreHorizontal className="icon-md" />
-                      </button>
-                      {openMenuId === ev.id && (
-                        <div
-                          className="absolute right-4 top-10 z-20 w-44 rounded-lg border border-border bg-card py-1 shadow-xl"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            className="w-full px-4 py-2 text-left text-sm text-foreground transition-colors hover:bg-muted"
-                            onClick={() => router.push(`/tournaments/${ev.id}`)}
-                          >
-                            View Details
-                          </button>
-                          <button
-                            className="w-full px-4 py-2 text-left text-sm text-foreground transition-colors hover:bg-muted"
-                            onClick={() => router.push(`/tournaments/${ev.id}?tab=registrations`)}
-                          >
-                            View Registrations
-                          </button>
-                        </div>
-                      )}
-                    </td>
+                    <td className="table-cell body-text-muted tabular-nums">{ev.entries_count ?? 0}{ev.capacity_team ? ` of ${ev.capacity_team}` : ''}</td>
+                    <td className="table-cell"><Badge variant={STATUS_TONE[ev.status]}>{STATUS_LABEL[ev.status]}</Badge></td>
                   </tr>
                 ))
               )}

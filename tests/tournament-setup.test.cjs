@@ -30,3 +30,78 @@ test('datetime input retains local hours and handles cleared values',()=>{
  assert.equal(localDateTime(new Date(2026,8,19,18,30)),'2026-09-19T18:30');
  assert.equal(localDateTime(null),'');assert.equal(localDateTime(new Date('bad')),'');
 });
+
+// ── Create / edit form ──
+const {emptyForm,formErrors,formPayload,formFromEvent,feeWithPrize,nextStep,roundName,csvCell,entriesCsv}=output;
+const now=new Date(2026,11,20,12);
+const ready=(over={})=>({...emptyForm(),title:'Friday Cup',start:new Date(2026,11,25,18),end:new Date(2026,11,25,23),deadline:new Date(2026,11,25,17),...over});
+const keys=(form)=>Object.keys(formErrors(form,now));
+const plain=(value)=>JSON.parse(JSON.stringify(value));
+
+test('the default form is free, has no prize and only needs a name and a time',()=>{
+ assert.deepEqual(keys(emptyForm()),['title','start','end']);
+ const form=ready();assert.deepEqual(keys(form),[]);
+ const body=plain(formPayload(form));
+ assert.equal(body.registration_fee,0);assert.equal(body.prize_pool,0);assert.equal(body.accept_fee_with_prize,false);
+ assert.equal(body.team_size,5);assert.equal(body.capacity_player,40);assert.equal(body.allow_individual,false);
+ assert.equal(new Date(body.start_at)-new Date(body.check_in_starts_at),3600000);
+});
+test('a fee with a prize must be accepted by the cafe; either one alone needs nothing',()=>{
+ const prizes=[{amount:'2000',label:''},{amount:'',label:'Gaming mouse'},{amount:'',label:' '}];
+ assert.deepEqual(keys(ready({prizes})),[]);
+ assert.deepEqual(keys(ready({charge:true,fee:'200'})),[]);
+ const both=ready({prizes,charge:true,fee:'200'});
+ assert.equal(feeWithPrize(both),true);assert.deepEqual(keys(both),['acceptFeeWithPrize']);
+ const body=plain(formPayload({...both,acceptFeeWithPrize:true}));
+ assert.equal(body.accept_fee_with_prize,true);assert.equal(body.prize_pool,2000);
+ assert.deepEqual(body.prize_breakdown,[{rank:1,label:'',amount:2000},{rank:2,label:'Gaming mouse',amount:0}]);
+});
+test('sponsors are saved, copied to the next cup and checked',()=>{
+ const sponsors=[{name:' Big Mouse ',url:'bigmouse.in/cup',logo:'https://cdn/x.png',main:true},{name:'Pizza',url:'',logo:'',main:false}];
+ const body=plain(formPayload(ready({sponsors})));
+ assert.deepEqual(body.sponsors[0],{name:'Big Mouse',url:'bigmouse.in/cup',logo_url:'https://cdn/x.png',presenter:true});
+ assert.deepEqual(plain(formFromEvent({title:'x',start_at:body.start_at,end_at:body.end_at,sponsors:body.sponsors},true).sponsors),[{...sponsors[0],name:'Big Mouse'},sponsors[1]]);
+ for(const bad of [{name:' '},{name:'pizza'},{name:'X',url:'not a site'},{name:'X',url:'javascript:alert(1)'}])
+  assert.deepEqual(keys(ready({sponsors:[sponsors[1],{url:'',logo:'',main:false,...bad}]})),['sponsors']);
+});
+test('wrong values are named on their own field',()=>{
+ assert.deepEqual(keys(ready({teams:'1'})),['teams']);
+ assert.deepEqual(keys(ready({teamSize:'0'})),['teamSize']);
+ assert.deepEqual(keys(ready({game:'other'})),['otherGame']);
+ assert.deepEqual(keys(ready({charge:true,fee:'0'})),['fee']);
+ assert.deepEqual(keys(ready({prizes:[{amount:'abc',label:''}]})),['prizes']);
+ assert.deepEqual(keys(ready({prizeSource:'sponsor',prizes:[{amount:'5',label:''}]})),['sponsor']);
+ assert.deepEqual(keys(ready({end:new Date(2026,11,25,17,30)})),['end']);
+ assert.deepEqual(keys(ready({deadline:new Date(2026,11,25,19)})),['deadline']);
+});
+test('a saved tournament opens in the form unchanged, and a copy asks for new dates',()=>{
+ const form=ready({game:'other',otherGame:'Rocket League',substitutes:'1',teamSize:'3',maps:'A, B',prizes:[{amount:'500',label:''}],charge:true,fee:'100',acceptFeeWithPrize:true});
+ const saved={...plain(formPayload(form)),fee_prize_ack_at:'2026-12-20T00:00:00Z'};
+ assert.deepEqual(plain(formFromEvent(saved)),plain(form));
+ const copy=formFromEvent(saved,true);
+ assert.equal(copy.start,null);assert.equal(copy.acceptFeeWithPrize,false);assert.equal(copy.title,'Friday Cup');
+ // From the old form: only a total, "custom" as the game.
+ const old=formFromEvent({title:'Old',game:'custom',start_at:'2026-12-25T12:00:00Z',end_at:'2026-12-25T17:00:00Z',prize_pool:5000});
+ assert.equal(old.game,'other');assert.deepEqual(plain(old.prizes),[{amount:'5000',label:''}]);
+});
+test('the next step follows the day',()=>{
+ const event=(status,format)=>({status,format:format||'single_elimination',start_at:new Date(2026,11,20,13).toISOString()});
+ const entry=(here)=>({status:'confirmed',payment_status:'paid',checked_in_at:here?'x':null});
+ const step=(event,registrations=[],matches=[],standings=[],published=false)=>nextStep({event,registrations,matches,standings},published,now);
+ assert.equal(step(event('draft')).action,'publish');
+ assert.equal(step(event('published')).tab,'share');
+ assert.equal(step(event('published'),[entry(),entry()]).action,'Check in');
+ assert.equal(step(event('ongoing'),[entry(1),entry(1)]).action,'Make bracket');
+ assert.equal(step(event('ongoing'),[entry(1),entry(1)],[{winner_team_id:null}]).title,'1 match to play');
+ assert.equal(step(event('ongoing'),[entry(1),entry(1)],[{winner_team_id:'a'}],[{}]).tab,'results');
+ assert.equal(step(event('ongoing','points_table'),[entry(1),entry(1)],[],[{}]).tab,'play');
+ assert.equal(step(event('completed'),[entry(1),entry(1)],[],[],true).title,'The results are public');
+ assert.match(step({...event('canceled'),registration_fee:100},[entry()]).hint,/1 paid/);
+});
+test('rounds are named from the final',()=>{
+ assert.equal(roundName(3,3),'Final');assert.equal(roundName(1,3),'Quarter-finals');assert.equal(roundName(1,5),'Round 1');
+});
+test('the entries file quotes commas and does not run formulas',()=>{
+ assert.equal(csvCell('a "b", c'),'"a ""b"", c"');assert.equal(csvCell('=HYPERLINK("x")'),'"\'=HYPERLINK(""x"")"');assert.equal(csvCell('+919876512345'),'"+919876512345"');
+ assert.match(entriesCsv([{team_name:'A, B',contact_name:null,contact_phone:null,contact_email:null,status:'confirmed',payment_status:'paid',created_at:'',notes:null}]),/\r\n"A, B","",/);
+});
