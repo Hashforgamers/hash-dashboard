@@ -5,7 +5,7 @@ import { HashLoader } from "@/components/ui/hash-loader";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { cn } from "@/lib/utils";
 import React, { useState, useEffect } from 'react'
-import { jwtDecode } from 'jwt-decode'
+import { cafeIdFromToken } from "@/lib/cafe-id"
 import { Loader2 } from 'lucide-react'
 
 import { useSlotData } from '../hooks/useSlotData'
@@ -28,8 +28,7 @@ export default function SlotManagement() {
     const token = localStorage.getItem('jwtToken')
     if (token) {
       try {
-        const decoded = jwtDecode<{ sub: { id: number } }>(token)
-        setVendorId(decoded.sub.id)
+        setVendorId(cafeIdFromToken(token))
       } catch (error) {
         console.error('❌ Error decoding token:', error)
       }

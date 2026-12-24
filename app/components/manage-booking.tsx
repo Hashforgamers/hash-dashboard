@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { jwtDecode } from "jwt-decode";
+import { cafeIdFromToken } from "@/lib/cafe-id";
 import React from "react";
 import {
   Select,
@@ -162,8 +162,7 @@ export function ManageBooking() {
   useEffect(() => {
     const token = localStorage.getItem("jwtToken");
     if (token) {
-      const decoded_token = jwtDecode<{ sub: { id: number } }>(token);
-      setVendorId(decoded_token.sub.id);
+      setVendorId(cafeIdFromToken(token));
     }
   }, []); // empty dependency, runs once on mount
 
@@ -295,8 +294,7 @@ function ChangeBookingForm() {
     const token = localStorage.getItem("jwtToken");
 
     if (token) {
-      const decoded_token = jwtDecode<{ sub: { id: number } }>(token);
-      setVendorId(decoded_token.sub.id);
+      setVendorId(cafeIdFromToken(token));
     }
   }, []); // empty dependency, runs once on mount
 
@@ -551,8 +549,7 @@ function RejectBookingForm() {
     const token = localStorage.getItem("jwtToken");
 
     if (token) {
-      const decoded_token = jwtDecode<{ sub: { id: number } }>(token);
-      setVendorId(decoded_token.sub.id);
+      setVendorId(cafeIdFromToken(token));
     }
   }, []); // empty dependency, runs once on mount
 
@@ -881,8 +878,7 @@ function ListBooking() {
   useEffect(() => {
     const token = localStorage.getItem("jwtToken");
     if (token) {
-      const decoded_token = jwtDecode<{ sub: { id: number } }>(token);
-      setVendorId(decoded_token.sub.id);
+      setVendorId(cafeIdFromToken(token));
     }
   }, []);
 

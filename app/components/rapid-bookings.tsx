@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/select";
 import { Card, CardContent } from "@/components/ui/card";
 import { decode } from "punycode";
-import { jwtDecode } from "jwt-decode";
+import { cafeIdFromToken } from "@/lib/cafe-id";
 import { RESPONSE_LIMIT_DEFAULT } from "next/dist/server/api-utils";
 import { Console } from "console";
 import { createEmptyCacheNode } from "next/dist/client/components/app-router";
@@ -142,8 +142,7 @@ function RapidBookings() {
   useEffect(() => {
     const token = localStorage.getItem("jwtToken");
     if (token) {
-      const decoded_token = jwtDecode<{ sub: { id: number } }>(token);
-      const vendor_id = decoded_token.sub.id;
+      const vendor_id = cafeIdFromToken(token);
       setVendorId(vendor_id);
     }
   }, []);
@@ -181,8 +180,8 @@ function RapidBookings() {
     if (!token) return;
 
     try {
-      const decoded = jwtDecode<{ sub: { id: number } }>(token);
-      const vendorIdFromToken = decoded.sub.id;
+      const vendorIdFromToken = cafeIdFromToken(token);
+      if (!vendorIdFromToken) return;
       setVendorId(vendorIdFromToken);
 
       const cachedData = localStorage.getItem("userList");

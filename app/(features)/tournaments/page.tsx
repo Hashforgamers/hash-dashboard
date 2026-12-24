@@ -12,7 +12,7 @@ import {
   ChevronLeft, ChevronRight, RefreshCw,
 } from 'lucide-react';
 import { useEventsToken } from '@/hooks/useEventsToken';
-import { jwtDecode } from "jwt-decode"
+import { cafeIdFromToken } from "@/lib/cafe-id"
 import { listEvents, EventItem, EventStatus, withEffectiveEventStatus } from '@/lib/event-api';
 import { DashboardLayout } from '@/app/(layout)/dashboard-layout';
 import { useModuleCache } from '@/app/hooks/useModuleCache';
@@ -62,8 +62,7 @@ export default function TournamentsPage() {
     const token = localStorage.getItem("jwtToken")
     if (token) {
       try {
-        const decoded_token = jwtDecode<{ sub: { id: number } }>(token)
-        setVendorId(decoded_token.sub.id)
+        setVendorId(cafeIdFromToken(token))
       } catch (error) {
         console.error('❌ Error decoding JWT token:', error)
       }

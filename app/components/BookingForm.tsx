@@ -7,7 +7,7 @@ import { approvePassBooking } from "@/lib/pass-booking-approval"
 import { creditAuthHeaders } from "@/lib/credit-auth"
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { jwtDecode } from 'jwt-decode';
+import { cafeIdFromToken } from "@/lib/cafe-id";
 import {
   X,
   User,
@@ -272,8 +272,7 @@ const [isPrivateMode, setIsPrivateMode] = useState<boolean>(false);
     if (!token) return;
 
     try {
-      const decoded = jwtDecode<{ sub: { id: number } }>(token);
-      const vendorIdFromToken = decoded.sub.id;
+      const vendorIdFromToken = cafeIdFromToken(token);
       setVendorId(vendorIdFromToken);
     } catch (error) {
       console.error('Error decoding token:', error);

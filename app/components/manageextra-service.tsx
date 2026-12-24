@@ -26,7 +26,7 @@ import {
   LayoutGrid, List, IndianRupee, FolderPlus, MoreHorizontal, Package, Layers, AlertTriangle, ImageOff, Pencil,
 } from 'lucide-react'
 import Image from "next/image"
-import { jwtDecode } from "jwt-decode"
+import { cafeIdFromToken } from "@/lib/cafe-id"
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
@@ -603,9 +603,9 @@ export default function ManageExtraServices() {
     try {
       const token = localStorage.getItem("jwtToken")
       if (!token) { setError('No authentication token found'); return }
-      const decoded = jwtDecode<{ sub: { id: number } }>(token)
-      if (!decoded?.sub?.id) throw new Error('Invalid token structure')
-      setVendorId(decoded.sub.id)
+      const cafeId = cafeIdFromToken(token)
+      if (!cafeId) throw new Error('Invalid token structure')
+      setVendorId(cafeId)
     } catch (error) {
       setError('Invalid authentication token')
     }

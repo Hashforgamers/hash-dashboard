@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useRouter } from "next/navigation";
-import { jwtDecode } from "jwt-decode";
+import { cafeIdFromToken } from "@/lib/cafe-id";
 import { Loader2 } from "lucide-react";
 import { DASHBOARD_URL } from "@/src/config/env";
 import {
@@ -109,8 +109,7 @@ export function AddConsoleForm({ consoleType }: AddConsoleFormProps) {
   useEffect(() => {
     const token = localStorage.getItem("jwtToken");
     if (token) {
-      const decoded_token = jwtDecode<{ sub: { id: number } }>(token);
-      const vendor_id = decoded_token.sub.id;
+      const vendor_id = cafeIdFromToken(token);
       setVendorId(vendor_id);
       setformdata((prev) => ({ ...prev, vendorId: vendor_id }));
     }

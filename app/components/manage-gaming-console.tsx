@@ -10,7 +10,7 @@ import { AddConsoleForm } from "./add-console-form";
 import { ConsoleList } from "./console-list";
 import { EditConsoleForm } from "./edit-console-form";
 import { motion, AnimatePresence } from "framer-motion";
-import { jwtDecode } from "jwt-decode";
+import { cafeIdFromToken } from "@/lib/cafe-id";
 import { DASHBOARD_URL } from "@/src/config/env";
 import { SmartInsights } from "@/app/components/smart-insights";
 import {
@@ -67,14 +67,7 @@ export function ManageGamingConsole() {
   useEffect(() => {
     const token = localStorage.getItem("jwtToken");
     if (!token) return;
-    let vendorId: number | null = null;
-    try {
-      const decoded = jwtDecode<{ sub?: { id?: number } | number }>(token);
-      if (typeof decoded?.sub === "number") vendorId = decoded.sub;
-      else vendorId = Number(decoded?.sub?.id || 0) || null;
-    } catch {
-      vendorId = null;
-    }
+    const vendorId = cafeIdFromToken(token);
     if (!vendorId) return;
 
     let isMounted = true;

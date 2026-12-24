@@ -1,6 +1,6 @@
 "use client"
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { jwtDecode } from "jwt-decode"
+import { cafeIdFromToken } from "@/lib/cafe-id"
 import { toast } from "sonner"
 import { DASHBOARD_URL } from "@/src/config/env"
 import { confirmDialog } from "@/app/components/confirm-dialog"
@@ -38,13 +38,10 @@ export function useGameLibrary() {
   useEffect(() => {
     const token = localStorage.getItem("jwtToken")
     if (!token) { setLoading(false); return }
-    try {
-      setVendorId(jwtDecode<{ sub: { id: number } }>(token).sub.id)
-    } catch (error) {
-      console.error("Error decoding JWT:", error)
-      setLoadError("Failed to authenticate. Please login again.")
-      setLoading(false)
-    }
+    const cafeId = cafeIdFromToken(token)
+    if (cafeId) { setVendorId(cafeId); return }
+    setLoadError("Failed to authenticate. Please login again.")
+    setLoading(false)
   }, [])
 
   const fetchPlatformTypes = useCallback(async () => {

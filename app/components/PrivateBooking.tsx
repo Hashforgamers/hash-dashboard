@@ -7,7 +7,7 @@ import { buttonVariants } from "@/components/ui/button-variants";
 import { toast } from "sonner";
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { jwtDecode } from 'jwt-decode';
+import { cafeIdFromToken } from "@/lib/cafe-id";
 import {
   X,
   User,
@@ -111,8 +111,7 @@ const PrivateBookingForm: React.FC<PrivateBookingFormProps> = ({ onBack }) => {
     const token = localStorage.getItem('jwtToken');
     if (token) {
       try {
-        const decoded = jwtDecode<{ sub: { id: number } }>(token);
-        setVendorId(decoded.sub.id);
+        setVendorId(cafeIdFromToken(token));
       } catch (error) {
         console.error('Error decoding token:', error);
       }

@@ -37,7 +37,7 @@ import { Badge, badgeVariants } from "@/components/ui/badge";
 import { User, MapPin, Calendar, Clock, Mail, Phone, Lock,  FileCheck, FileText, Camera, Building2, Sparkles, Shield, BellRing, Wallet, Settings, Globe, Coffee, ImageIcon, Save , Edit,  Ghost, X, Loader2, CreditCard , DollarSign, Download, Keyboard, Activity, Receipt, LifeBuoy, QrCode } from 'lucide-react';
 import { cn } from "@/lib/utils";
 import Link from "@/components/ui/app-link";
-import { jwtDecode } from "jwt-decode";
+import { cafeIdFromToken } from "@/lib/cafe-id";
 import { DASHBOARD_URL } from "@/src/config/env";
 import { VENDOR_ONBOARD_URL } from "@/src/config/env"
 import { BOOKING_URL } from "@/src/config/env"
@@ -918,8 +918,8 @@ const handleSaveSlot = async (day: string) => {
     const token = localStorage.getItem("jwtToken");
     if (!token) throw new Error('No authentication token found');
     
-    const decodedToken = jwtDecode<{ sub: { id: number } }>(token);
-    const currentVendorId = decodedToken.sub.id;
+    const currentVendorId = cafeIdFromToken(token);
+    if (!currentVendorId) throw new Error('Your session is unavailable. Sign in again.');
     
     const dayData = hoursData.find(entry => entry.day === day);
     
@@ -1067,8 +1067,7 @@ const handleCancelEdit = () => {
     const token = localStorage.getItem("jwtToken");
     if (token) {
       try {
-        const decoded_token = jwtDecode<{ sub: { id: number } }>(token);
-        setVendorId(decoded_token.sub.id);
+        setVendorId(cafeIdFromToken(token));
          
       } catch (error) {
         console.error('Error decoding token:', error);

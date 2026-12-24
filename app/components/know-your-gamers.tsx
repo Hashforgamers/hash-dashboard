@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { format } from "date-fns"
 import { Users, TrendingUp, Award, Clock, Search, Filter, Megaphone } from "lucide-react"
 import { DASHBOARD_URL } from "@/src/config/env"
-import { jwtDecode } from "jwt-decode"
+import { cafeIdFromToken } from "@/lib/cafe-id"
 import { MobileCompactCard } from "@/components/ui/mobile-compact-card"
 import { Button } from "@/components/ui/button"
 import { useAccess } from "@/app/context/AccessContext"
@@ -48,8 +48,7 @@ export function KnowYourGamers() {
   useEffect(() => {
     const token = localStorage.getItem("jwtToken")
     if (token) {
-      const decoded_token = jwtDecode<{ sub: { id: number } }>(token)
-      setVendorId(decoded_token.sub.id)
+      setVendorId(cafeIdFromToken(token))
     }
   }, [])
 

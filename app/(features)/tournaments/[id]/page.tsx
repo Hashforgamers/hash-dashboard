@@ -19,7 +19,7 @@ import {
   startMatch, submitAdminMatchResult, resolveMatchDispute, TournamentMatch,
   TournamentDetail, updateEvent, withEffectiveEventStatus,
 } from '@/lib/event-api';
-import { jwtDecode } from 'jwt-decode';
+import { cafeIdFromToken } from "@/lib/cafe-id";
 import { DashboardLayout } from '@/app/(layout)/dashboard-layout';
 import { useModuleCache } from '@/app/hooks/useModuleCache';
 import { useDashboardData } from '@/app/context/DashboardDataContext';
@@ -118,8 +118,7 @@ export default function TournamentDetailPage() {
       const token = localStorage.getItem("jwtToken")
       if (token) {
         try {
-          const decoded_token = jwtDecode<{ sub: { id: number } }>(token)
-          setVendorId(decoded_token.sub.id)
+          setVendorId(cafeIdFromToken(token))
         } catch (error) {
           console.error('❌ Error decoding JWT token:', error)
         }
