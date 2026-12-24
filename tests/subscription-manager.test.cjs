@@ -248,3 +248,10 @@ test('a new price for running autopay asks for approval',()=>{
  const t=setup({current:activePlan,purchases:[{...deal,state:'mandate_pending',period_start:'2027-01-20',reschedule:{kind:'price',approve_by:'2027-01-10'}}]});
  assert.ok(t.nodes.some(n=>t.text(n)==='Approve your new price: ₹192'));
 });
+
+test('a demo cafe sees no plans or prices',()=>{
+ const t=setup({current:{demo_access:true}});
+ const page=t.nodes.map(n=>typeof n.props?.children==='string'?n.props.children:'').join(' ');
+ assert.match(page,/This is a demo cafe/);assert.doesNotMatch(page,/₹/);
+ assert.equal(t.button('Get Pro'),undefined);
+});

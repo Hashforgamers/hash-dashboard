@@ -20,7 +20,7 @@ type Terms = {package_name: string; package_code: string; pc_limit: number; extr
 type Discount = {label: string; package_code?: string | null; billing_cycle?: Cycle | null; payments_left: number | null};
 type Autopay = {status: string; live: boolean; kind?: string; billing_cycle: Cycle; amount_paise: number; upfront_paise?: number; package_name?: string; pc_limit?: number; payment_method?: string | null; next_charge_at?: string | null; paid_through?: string | null; message?: string | null; short_url?: string | null; cancelled_at?: string | null};
 type Purchase = {id: string; state: string; action?: string; terms: Terms; amount_paise: number; period_start: string; period_end: string; dropped_features?: string[]; cycle_changed?: boolean; description: string; tax_note: string; list_amount_paise?: number; reschedule?: {approve_by: string; kind?: "date" | "price"}; key_id?: string; order_id?: string; razorpay_subscription_id?: string; prefill?: {name?: string; email?: string; contact?: string}; autopay?: Autopay | null; invoice_number?: string; activation_error?: string; created_at?: string; paid_at?: string};
-type Current = {status?: string; pc_limit?: number; period_end?: string; paid_through?: string; active_links?: number; commercial_terms?: Terms; package?: {code?: string; name?: string}; autopay?: Autopay | null; legacy_plan?: Plan | null; next_amount_paise?: number; discount?: Discount | null};
+type Current = {demo_access?: boolean; status?: string; pc_limit?: number; period_end?: string; paid_through?: string; active_links?: number; commercial_terms?: Terms; package?: {code?: string; name?: string}; autopay?: Autopay | null; legacy_plan?: Plan | null; next_amount_paise?: number; discount?: Discount | null};
 type Tab = "plans" | "licences" | "billing";
 
 const money = (paise: number) => new Intl.NumberFormat("en-IN", {style: "currency", currency: "INR", maximumFractionDigits: paise % 100 ? 2 : 0}).format(paise / 100);
@@ -97,7 +97,7 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
           yearly: plan.price === 0 ? 0 : catalog.dev_mode ? plan.price : Number(plan.features.yearly_price_inr ?? plan.price * 12),
         },
       })));
-      setCurrent(subscription.status === "none" ? (subscription.autopay || kept ? {autopay: subscription.autopay, legacy_plan: kept, discount: subscription.discount} : subscription.discount ? {discount: subscription.discount} : null) : subscription);
+      setCurrent(subscription.demo_access && !subscription.autopay?.live ? {demo_access: true} : subscription.status === "none" ? (subscription.autopay || kept ? {autopay: subscription.autopay, legacy_plan: kept, discount: subscription.discount} : subscription.discount ? {discount: subscription.discount} : null) : subscription);
       setPurchases(history.purchases || []);
       const terms = subscription.commercial_terms;
       if (terms) {
@@ -333,6 +333,16 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
   }
 
   const status: {label: string; tone: Tone} = autopay?.status === "pending" ? {label: "Payment retrying", tone: "warning"} : autopayOn ? {label: "Autopay on", tone: "success"} : {label: "Autopay off", tone: "info"};
+
+  // Demo cafes are always open, so there is nothing to buy or renew.
+  if (current?.demo_access) return (
+    <div className={`w-full min-w-0 text-sm ${embedded ? "" : "p-4 md:p-6"}`}>
+      <section aria-label="Demo cafe" className="flex gap-3 rounded-xl border border-border bg-card/60 p-4">
+        <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
+        <div><h1 className="!text-base font-semibold">This is a demo cafe</h1><p className="mt-1 text-muted-foreground">It needs no plan. Every feature is open and there is nothing to pay.</p></div>
+      </section>
+    </div>
+  );
 
   return (
     <div className={`w-full min-w-0 space-y-5 text-sm ${embedded ? "" : "p-4 md:p-6"}`}>
