@@ -217,3 +217,27 @@ export const loadDiscard = (vendorId: number, ids: number[]) => discardCall(vend
 
 export const discardBill = (vendorId: number, bill: DiscardBill, reason: string) =>
   discardCall(vendorId, "", { method: "POST", body: JSON.stringify({ transaction_ids: bill.transaction_ids, expected_amount: bill.amount, reason }) })
+
+export type DiscardedEntry = {
+  id: number; discarded_at: string; discarded_by: string; reason: string | null; booking_id: number | null; customer: string | null
+  amount: number; taken_at: string | null; staff: string | null
+  items: { name: string; quantity: number }[]
+  charges: { id: number; type: string; amount: number; mode: string; use_case: string; status: string; source: string; part: boolean }[]
+}
+export type DiscardedPage = { items: DiscardedEntry[]; total: number; total_amount: number; page: number; page_size: number }
+
+export async function loadDiscarded(vendorId: number, page: number, search: string, signal?: AbortSignal): Promise<DiscardedPage> {
+  const query = new URLSearchParams({ page: String(page), ...(search ? { q: search } : {}) })
+  const response = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/desk-payments/discarded?${query}`, { headers: creditAuthHeaders(), cache: "no-store", signal })
+  const data = await response.json().catch(() => null)
+  if (response.ok && Array.isArray(data?.items)) return data as DiscardedPage
+  if (response.status === 405 || (response.status === 404 && !data?.error)) throw new Error("This list needs the latest booking service. Ask Hash support to update it.")
+  throw new Error(data?.error || "Could not load the discarded entries. Please retry.")
+}
+
+/** The bill's charges as Transactions rows, so they read the same as they did there. */
+export const discardedCharges = (entry: DiscardedEntry) => entry.charges.map((c) => ({
+  id: c.id, slotDate: "", slotTime: "", userId: 0, userName: entry.customer || "", bookingId: entry.booking_id,
+  amount: c.amount, bookingType: c.type || "", settlementStatus: c.status || "", modeOfPayment: c.mode || "", paymentUseCase: c.use_case || "",
+  sourceChannel: c.source || "", splitOf: c.part ? 1 : null,
+}))

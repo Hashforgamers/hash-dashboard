@@ -44,6 +44,7 @@ import { discardableIds, editableIds } from "@/lib/split-payment";
 import { billKey, groupBills, type Bill } from "@/lib/transaction-bills";
 import BookingBillDialog from "./booking-bill-dialog";
 import EditPaymentDialog from "./edit-payment-dialog";
+import DiscardedEntries from "./discarded-entries";
 import DiscardTransactionDialog from "./discard-transaction-dialog";
 
 // Socket events after which the money on this page may have changed.
@@ -204,7 +205,7 @@ export function TransactionTable() {
   const getTodayISODate = () => istDate();
   const getMonthStartISODate = () => `${istDate().slice(0, 8)}01`;
 
-  const [reportView,setReportView]=useState<'bookings'|'settlement'|'ledger'|'shifts'|'family'>('bookings');
+  const [reportView,setReportView]=useState<'bookings'|'settlement'|'ledger'|'shifts'|'family'|'discarded'>('bookings');
   const api = useApiClient();
   const [downloading, setDownloading] = useState(false);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -804,9 +805,10 @@ export function TransactionTable() {
     return <SectionSkeleton variant="table" rows={8} label="Loading transactions…" />;
   }
 
-  const reportTabs=<nav className="flex flex-wrap gap-2 border-b pb-2" aria-label="Transaction report views"><Button variant={reportView==='bookings'?'secondary':'ghost'} onClick={()=>setReportView('bookings')}>Booking transactions</Button><Button variant={reportView==='settlement'?'secondary':'ghost'} onClick={()=>setReportView('settlement')}>Settlement</Button><Button variant={reportView==='ledger'?'secondary':'ghost'} onClick={()=>setReportView('ledger')}>Money & wallet ledger</Button><Button variant={reportView==='shifts'?'secondary':'ghost'} onClick={()=>setReportView('shifts')}>Shifts & cash drawer</Button><Button variant={reportView==='family'?'secondary':'ghost'} onClick={()=>setReportView('family')}>Staff family</Button>{vendorId && <HistoryImport key={vendorId} vendor={vendorId} />}</nav>;
+  const reportTabs=<nav className="flex flex-wrap gap-2 border-b pb-2" aria-label="Transaction report views"><Button variant={reportView==='bookings'?'secondary':'ghost'} onClick={()=>setReportView('bookings')}>Booking transactions</Button><Button variant={reportView==='settlement'?'secondary':'ghost'} onClick={()=>setReportView('settlement')}>Settlement</Button><Button variant={reportView==='ledger'?'secondary':'ghost'} onClick={()=>setReportView('ledger')}>Money & wallet ledger</Button><Button variant={reportView==='shifts'?'secondary':'ghost'} onClick={()=>setReportView('shifts')}>Shifts & cash drawer</Button><Button variant={reportView==='family'?'secondary':'ghost'} onClick={()=>setReportView('family')}>Staff family</Button>{isOwner&&<Button variant={reportView==='discarded'?'secondary':'ghost'} onClick={()=>setReportView('discarded')}>Discarded</Button>}{vendorId && <HistoryImport key={vendorId} vendor={vendorId} />}</nav>;
   if(reportView==='settlement')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}<div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">Date-wise settlement for {appliedFromDate} to {appliedToDate}. Change the dates on Booking transactions.</p><Button variant="outline" onClick={()=>downloadFilteredData()} disabled={downloading}><Download className="h-4 w-4 mr-2" />{downloading?"Preparing...":"Download report"}</Button></div><SettlementSummaryPanel vendorId={vendorId} from={appliedFromDate} to={appliedToDate}/></div>;
   if(reportView==='family')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}<p className="text-sm text-muted-foreground">Family of the owner and staff, {appliedFromDate} to {appliedToDate}. Change the dates on Booking transactions.</p>{loadError&&<div role="alert" className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300"><span>{loadError}</span><Button size="sm" variant="outline" onClick={()=>setReloadKey(k=>k+1)}>Retry</Button></div>}{(!loadError||transactions.length>0)&&<StaffFamilyReport rows={transactions}/>}</div>;
+  if(reportView==='discarded'&&isOwner)return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}{vendorId&&<DiscardedEntries key={vendorId} vendorId={vendorId}/>}</div>;
   if(reportView==='shifts')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}{vendorId&&<ShiftReport key={vendorId} vendorId={vendorId}/>}</div>;
   if(reportView==='ledger')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}{vendorId&&<CafeAuditPanel key={vendorId} vendorId={vendorId}/>}</div>;
   return (
