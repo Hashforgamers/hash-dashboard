@@ -1,45 +1,70 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { CalendarDays, Gamepad2, Handshake, ImageIcon, Plus, ScrollText, Ticket, Trophy, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Plus, X } from "lucide-react";
 import { ApiError } from "@/lib/http-client";
 import { deleteEventBanner, uploadEventBanner, type EventPayload } from "@/lib/event-api";
 import {
-  FIELD_OF, FORMAT_LABEL, GAMES, MAX_SPONSORS, cleanPrizes, feeWithPrize, formErrors, formPayload, gameLabel, localDateTime, prizeText,
-  quickTournamentStart, rupees, suggestedSchedule, type Format, type SponsorInput, type TournamentForm as FormValues,
+  FIELD_OF, FORMAT_LABEL, GAMES, MAX_SPONSORS, atTime, cleanPrizes, feeWithPrize, formErrors, formPayload, gameLabel, localDateTime,
+  nextDays, quickTournamentStart, rupees, sameDay, suggestedSchedule, suggestedTitle,
+  type Format, type SponsorInput, type TournamentForm as FormValues,
 } from "@/lib/tournament-setup";
 import { Button } from "@/components/ui/button";
 import { FieldError, invalidProps } from "@/components/ui/field-error";
 import { cn } from "@/lib/utils";
 
-type Errors = Partial<Record<keyof FormValues, string>>;
+type Key = keyof FormValues;
+type Errors = Partial<Record<Key, string>>;
+type Group = "play" | "times" | "rules" | "sponsors" | "banner";
 
-const input = "h-[34px] w-full rounded-lg border border-border bg-card px-3 text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/60 disabled:opacity-60";
+const input = "h-10 w-full rounded-lg border border-border bg-card px-3 text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/60 disabled:opacity-60";
 const area = "w-full rounded-lg border border-border bg-card px-3 py-2 text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/60";
 const label = "mb-1 block text-xs font-medium text-muted-foreground";
 
-function Section({ icon: Icon, title, children }: { icon: typeof Trophy; title: string; children: React.ReactNode }) {
+const STEPS = ["Game", "Date and teams", "Entry and prizes"];
+/** Where each field is, so an error opens the right step and group. Fields not listed are in the last step. */
+const STEP_OF: Partial<Record<Key, number>> = { game: 0, otherGame: 0, start: 1, teams: 1, teamSize: 1 };
+const GROUP_OF: Partial<Record<Key, Group>> = {
+  format: "play", substitutes: "play", end: "times", deadline: "times", checkInLead: "times", rules: "rules", description: "rules",
+  server: "rules", maps: "rules", sponsor: "sponsors", sponsors: "sponsors",
+};
+const TIMES = [[11, 0], [15, 0], [18, 0], [20, 0]];
+const LEADS = ["", "30", "60", "120"];
+
+const place = (i: number) => ["1st", "2nd", "3rd"][i] || `${i + 1}th`;
+const clock = (date: Date) => date.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+const versus = (size: number) => (size === 1 ? "Solo" : `${size} v ${size}`);
+
+/** One choice out of a few, as large buttons. */
+function Pill({ on, className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { on: boolean }) {
   return (
-    <section className="gaming-panel rounded-xl border border-border bg-muted/10 p-4">
-      <h2 className="section-title mb-3 flex items-center gap-2"><Icon className="h-4 w-4 text-primary" />{title}</h2>
+    <button type="button" aria-pressed={on} {...props}
+      className={cn("min-h-10 rounded-lg border px-3.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:cursor-not-allowed disabled:opacity-40",
+        on ? "border-primary bg-primary/15 text-foreground" : "border-border bg-card text-foreground/80 hover:border-primary/50 hover:text-foreground", className)} />
+  );
+}
+
+function Block({ title, hint, children }: { title: string; hint?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section>
+      <h3 className="mb-2 text-[13px] font-semibold text-foreground">{title}</h3>
       {children}
+      {hint && <p className="mt-2 text-xs text-muted-foreground">{hint}</p>}
     </section>
   );
 }
 
-function Choice<T extends string>({ value, options, onChange, name, disabled }: {
-  value: T; options: { id: T; title: string; hint: string }[]; onChange: (v: T) => void; name: string; disabled?: boolean;
-}) {
+/** A closed row that says what is set now, so most hosts never open it. */
+function More({ title, now, open, onToggle, children }: { title: string; now: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
   return (
-    <div role="radiogroup" aria-label={name} className="grid gap-2 sm:grid-cols-2">
-      {options.map((o) => (
-        <button key={o.id} type="button" role="radio" aria-checked={value === o.id} disabled={disabled} onClick={() => onChange(o.id)}
-          className={cn("rounded-lg border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60",
-            value === o.id ? "border-primary bg-primary/10" : "border-border bg-card hover:border-primary/40")}>
-          <span className="block text-[13px] font-semibold text-foreground">{o.title}</span>
-          <span className="block text-xs text-muted-foreground">{o.hint}</span>
-        </button>
-      ))}
+    <div>
+      <button type="button" aria-expanded={open} onClick={onToggle}
+        className="flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60">
+        <span className="shrink-0 text-[13px] font-medium text-foreground">{title}</span>
+        <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">{now}</span>
+        <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
+      </button>
+      {open && <div className="space-y-3 px-4 pb-4 pt-1">{children}</div>}
     </div>
   );
 }
@@ -112,9 +137,17 @@ export function TournamentForm({ initial, banner, token, mode, hasEntries = fals
   onSave: (payload: Partial<EventPayload>, status?: "draft" | "published") => Promise<void>;
   onCancel: () => void;
 }) {
-  const [form, setForm] = useState(initial);
+  const creating = mode === "create";
+  // A new tournament starts on the next Saturday evening, the date most cafes pick.
+  const [form, setForm] = useState<FormValues>(() => {
+    if (initial.start) return initial;
+    const start = quickTournamentStart("weekend"), { end, deadline } = suggestedSchedule(start);
+    return { ...initial, start, end, deadline, title: initial.title || suggestedTitle(gameLabel(initial.game), start) };
+  });
+  const [step, setStep] = useState(creating && initial.title ? 1 : 0); // a copied tournament has its game already
+  const [reached, setReached] = useState(step);
+  const [open, setOpen] = useState<Group[]>([]);
   const [touched, setTouched] = useState<Partial<Record<keyof FormValues, boolean>>>({});
-  const [showAll, setShowAll] = useState(false);
   const [serverErrors, setServerErrors] = useState<Errors>({});
   const [error, setError] = useState("");
   const [saving, setSaving] = useState<"draft" | "published" | "edit" | null>(null);
@@ -122,15 +155,18 @@ export function TournamentForm({ initial, banner, token, mode, hasEntries = fals
   const [preview, setPreview] = useState<string | null>(banner?.url || null);
   // A banner uploaded by a save that then failed: reused by the next try instead of uploading again.
   const uploaded = useRef<{ file: File; url: string; public_id: string } | null>(null);
+  const titleEdited = useRef(Boolean(initial.title));
   const endEdited = useRef(Boolean(initial.end));
-  const deadlineEdited = useRef(mode === "edit");
+  const deadlineEdited = useRef(!creating);
   const fileInput = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const days = useMemo(() => nextDays(7), []);
 
   useEffect(() => () => { if (preview?.startsWith("blob:")) URL.revokeObjectURL(preview); }, [preview]);
 
-  const errors: Errors = { ...formErrors(form), ...serverErrors };
-  const shown = (key: keyof FormValues) => (showAll || touched[key] || serverErrors[key] ? errors[key] : undefined);
+  const errors: Errors = { ...formErrors(form, new Date(), creating), ...serverErrors };
+  const shown = (key: keyof FormValues) => (touched[key] || serverErrors[key] ? errors[key] : undefined);
   const patch = (values: Partial<FormValues>) => {
     setForm((f) => ({ ...f, ...values }));
     setServerErrors((e) => {
@@ -139,7 +175,10 @@ export function TournamentForm({ initial, banner, token, mode, hasEntries = fals
       return next;
     });
   };
-  const touch = (key: keyof FormValues) => () => setTouched((t) => ({ ...t, [key]: true }));
+  /** An empty field is only named on Next or Publish: an error on leaving it would move the button being pressed. */
+  const touch = (key: keyof FormValues) => (e?: React.FocusEvent<HTMLInputElement>) => {
+    if (!e || e.target.value) setTouched((t) => ({ ...t, [key]: true }));
+  };
   const bind = (key: keyof FormValues) => ({
     id: `t-${key}`, className: input, value: form[key] as string, onBlur: touch(key),
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => patch({ [key]: e.target.value }),
@@ -147,28 +186,53 @@ export function TournamentForm({ initial, banner, token, mode, hasEntries = fals
   });
   const message = (key: keyof FormValues) => <FieldError id={`t-${key}-error`} message={shown(key)} className="mt-1" />;
 
+  const name = (f: FormValues) => (f.game === "other" ? f.otherGame.trim() || "Gaming" : gameLabel(f.game));
+  /** The suggested name follows the game and the date until the host types one. */
+  const patchNamed = (values: Partial<FormValues>) =>
+    patch({ ...values, ...(titleEdited.current ? {} : { title: suggestedTitle(name({ ...form, ...values }), values.start ?? form.start) }) });
+
+  const go = (to: number) => {
+    setStep(to);
+    setReached((r) => Math.max(r, to));
+    setError("");
+    requestAnimationFrame(() => { heading.current?.focus({ preventScroll: true }); heading.current?.scrollIntoView({ block: "center" }); });
+  };
   const pickGame = (slug: string) => {
     const game = GAMES.find((g) => g.slug === slug);
-    patch({
+    patchNamed({
       game: slug,
-      ...(game && !hasEntries ? { teamSize: String(game.teamSize), substitutes: "0" } : {}),
-      ...(game && !hasBracket ? { format: game.format } : {}),
+      ...(game && slug !== form.game && !hasEntries ? { teamSize: String(game.teamSize), substitutes: "0" } : {}),
+      ...(game && slug !== form.game && !hasBracket ? { format: game.format } : {}),
     });
+    if (creating && game) go(1);
   };
   const setStart = (start: Date | null) => {
-    if (!start) return patch({ start });
+    if (!start || Number.isNaN(start.getTime())) return patch({ start: null });
     const suggested = suggestedSchedule(start);
-    patch({ start, ...(endEdited.current ? {} : { end: suggested.end }), ...(deadlineEdited.current ? {} : { deadline: suggested.deadline }) });
+    patchNamed({ start, ...(endEdited.current ? {} : { end: suggested.end }), ...(deadlineEdited.current ? {} : { deadline: suggested.deadline }) });
+  };
+  /** Shows the first problem among `keys`: its step, its group, and the cursor in the field. */
+  const reveal = (found: Errors) => {
+    const keys = Object.keys(found) as Key[];
+    const first = [...keys].sort((a, b) => (STEP_OF[a] ?? 2) - (STEP_OF[b] ?? 2))[0];
+    setTouched((t) => ({ ...t, ...Object.fromEntries(keys.map((key) => [key, true])) }));
+    setOpen((all) => [...new Set([...all, ...keys.flatMap((key) => GROUP_OF[key] || [])])]);
+    if (creating) setStep(STEP_OF[first] ?? 2);
+    setTimeout(() => root.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 50);
+  };
+  const next = () => {
+    const found = Object.fromEntries(Object.entries(errors).filter(([key]) => (STEP_OF[key as Key] ?? 2) === step)) as Errors;
+    if (Object.keys(found).length) reveal(found);
+    else go(step + 1);
   };
 
   const save = async (status?: "draft" | "published") => {
     if (saving || !token) return;
     setError("");
-    if (Object.keys(formErrors(form)).length) {
-      setShowAll(true);
+    const found = formErrors(form, new Date(), creating);
+    if (Object.keys(found).length) {
       setError("Check the fields marked in red.");
-      requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
-      return;
+      return reveal(found);
     }
     setSaving(status || "edit");
     setServerErrors({});
@@ -195,150 +259,221 @@ export function TournamentForm({ initial, banner, token, mode, hasEntries = fals
       const details = cause instanceof ApiError ? (cause.details as { field?: string } | null) : null;
       const field = details?.field ? FIELD_OF[details.field] : undefined;
       const text = cause instanceof Error ? cause.message : "Something went wrong. Try again.";
-      if (field) setServerErrors({ [field]: text });
       setError(text);
+      if (field) {
+        setServerErrors({ [field]: text });
+        reveal({ [field]: text });
+      }
     } finally {
       setSaving(null);
     }
   };
 
-  const prizes = cleanPrizes(form);
   const needsNotice = feeWithPrize(form);
-  const game = form.game === "other" ? form.otherGame || "Other game" : gameLabel(form.game);
   const size = Number(form.teamSize) || 1;
-  const leads = ["", "30", "60", "120"];
+  const unit = size === 1 ? "players" : "teams";
+  const hasPrizes = cleanPrizes(form).length > 0;
+  const all = !creating;
+  const toggle = (group: Group) => () => setOpen((list) => (list.includes(group) ? list.filter((g) => g !== group) : [...list, group]));
+  const more = (group: Group) => ({ open: open.includes(group), onToggle: toggle(group) });
 
-  return (
-    <div ref={root} className="tournament-create grid items-start gap-4 pb-4 lg:grid-cols-[minmax(0,1fr)_300px]">
-      <div className="min-w-0 space-y-4">
-        <Section icon={Gamepad2} title="Game">
-          <div className="space-y-3">
-            <div>
-              <label className={label} htmlFor="t-title">Tournament name</label>
-              <input {...bind("title")} maxLength={100} placeholder="Friday Night Valorant Cup" />
-              {message("title")}
+  const gameStep = (
+    <div className="space-y-4">
+      <div role="group" aria-label="Game" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-5">
+        {[...GAMES, null].map((g) => {
+          const slug = g?.slug || "other", on = form.game === slug && (all || reached > 0 || slug === "other");
+          return (
+            <button key={slug} type="button" aria-pressed={on} onClick={() => pickGame(slug)}
+              className={cn("group relative flex flex-col overflow-hidden rounded-xl border bg-card text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70",
+                on ? "border-primary" : "border-border hover:border-primary/60")}>
+              <span aria-hidden className="flex h-16 items-center justify-center text-xl font-black italic tracking-tight text-white"
+                style={{ background: g ? `linear-gradient(135deg, ${g.color}, color-mix(in srgb, ${g.color} 45%, #0b0d12))` : "hsl(var(--muted))" }}>{g ? g.short : <Plus className="h-6 w-6" />}</span>
+              <span className="px-3 pt-2 text-[13px] font-semibold text-foreground">{g ? g.label : "Other game"}</span>
+              <span className="px-3 pb-2.5 text-xs text-muted-foreground">{g ? `${versus(g.teamSize)}, ${FORMAT_LABEL[g.format].toLowerCase()}` : "Type its name"}</span>
+              {on && <span className="absolute right-2 top-2 rounded-full bg-primary p-0.5 text-primary-foreground"><Check className="h-3 w-3" /></span>}
+            </button>
+          );
+        })}
+      </div>
+      {form.game === "other" && (
+        <div className="max-w-sm">
+          <label className={label} htmlFor="t-otherGame">Name of the game</label>
+          <input {...bind("otherGame")} autoFocus={creating} maxLength={60} placeholder="Rocket League" onChange={(e) => patchNamed({ otherGame: e.target.value })} />
+          {message("otherGame")}
+        </div>
+      )}
+    </div>
+  );
+
+  const otherDay = form.start && !days.some((d) => sameDay(form.start, d));
+  const hours = form.start ? [form.start.getHours(), form.start.getMinutes()] : [18, 0];
+  const dateValue = form.start ? localDateTime(form.start).slice(0, 10) : "";
+  const whenStep = (
+    <div className="space-y-6">
+      <Block title="Which day?">
+        <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
+          {days.map((day, i) => (
+            <Pill key={i} on={sameDay(form.start, day)} className="flex h-14 flex-col items-center justify-center px-1 leading-tight"
+              onClick={() => setStart(atTime(day, hours[0], hours[1]))}>
+              <span className="text-[11px] font-normal text-muted-foreground">{i === 0 ? "Today" : day.toLocaleDateString("en-IN", { weekday: "short" })}</span>
+              <span>{day.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>
+            </Pill>
+          ))}
+          <label className={cn("relative flex h-14 cursor-pointer flex-col items-center justify-center rounded-lg border px-1 text-center text-[13px] font-medium leading-tight focus-within:ring-2 focus-within:ring-primary/60",
+            otherDay ? "border-primary bg-primary/15" : "border-border bg-card text-foreground/80 hover:border-primary/50")}>
+            {otherDay ? <><span className="text-[11px] font-normal text-muted-foreground">{form.start!.toLocaleDateString("en-IN", { weekday: "short" })}</span>{form.start!.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</> : "Other day"}
+            <input type="date" aria-label="Other day" value={dateValue} className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* older browsers open it themselves */ } }}
+              onChange={(e) => { if (e.target.value) setStart(atTime(new Date(`${e.target.value}T12:00`), hours[0], hours[1])); }} />
+          </label>
+        </div>
+      </Block>
+      <Block title="What time does it start?">
+        <div className="flex flex-wrap gap-2">
+          {TIMES.map(([h, m]) => {
+            const at = atTime(form.start || days[0], h, m);
+            return <Pill key={h} on={hours[0] === h && hours[1] === m && Boolean(form.start)} disabled={creating && at <= new Date()} onClick={() => setStart(at)}>{clock(at)}</Pill>;
+          })}
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">or <input id="t-start" type="time" aria-label="Start time" className={cn(input, "w-32")} value={form.start ? localDateTime(form.start).slice(11) : ""}
+            {...invalidProps(shown("start"), "t-start-error")} onBlur={touch("start")}
+            onChange={(e) => { const [h, m] = e.target.value.split(":").map(Number); if (e.target.value) setStart(atTime(form.start || days[0], h, m)); }} /></span>
+        </div>
+        {message("start")}
+      </Block>
+      <Block title="How do they play?">
+        <div className="flex flex-wrap items-center gap-2">
+          {[1, 2, 3, 4, 5].map((n) => <Pill key={n} on={size === n} disabled={hasEntries} onClick={() => patch({ teamSize: String(n) })}>{versus(n)}</Pill>)}
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">or <input {...bind("teamSize")} type="number" min={1} max={20} aria-label="Players in a team" disabled={hasEntries} className={cn(input, "w-20")} /></span>
+        </div>
+        {message("teamSize")}
+        {hasEntries && <p className="mt-2 text-xs text-muted-foreground">Teams have entered, so this and the entry fee can no longer change.</p>}
+      </Block>
+      <Block title={`How many ${unit}?`} hint="This is the most that can enter. You can start with fewer.">
+        <div className="flex flex-wrap items-center gap-2">
+          {["4", "8", "16", "32"].map((n) => <Pill key={n} on={form.teams === n} className="min-w-14" onClick={() => patch({ teams: n })}>{n}</Pill>)}
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">or <input {...bind("teams")} type="number" min={2} max={128} aria-label={`Number of ${unit}`} className={cn(input, "w-20")} /></span>
+        </div>
+        {message("teams")}
+      </Block>
+    </div>
+  );
+
+  const entryStep = (
+    <div className="space-y-6">
+      <Block title="Name">
+        <input {...bind("title")} aria-label="Tournament name" maxLength={100} className={cn(input, "font-semibold")}
+          onChange={(e) => { titleEdited.current = true; patch({ title: e.target.value }); }} />
+        {message("title")}
+      </Block>
+      <Block title="Entry">
+        <div className="flex flex-wrap items-center gap-2">
+          <Pill on={!form.charge} disabled={hasEntries} onClick={() => patch({ charge: false })}>Free</Pill>
+          <Pill on={form.charge} disabled={hasEntries} onClick={() => patch({ charge: true })}>Entry fee</Pill>
+          {form.charge && (
+            <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
+              ₹<input {...bind("fee")} aria-label={size === 1 ? "Fee for each player" : "Fee for each team"} autoFocus={creating && !form.fee} inputMode="decimal" disabled={hasEntries} placeholder="200" className={cn(input, "w-24")} />
+              {size === 1 ? "a player" : "a team"}, paid at your counter
+            </label>
+          )}
+        </div>
+        {message("fee")}
+      </Block>
+      <Block title="Prizes" hint={form.prizes.length ? "Type an amount like 5000, or anything else, like 5 free hours." : undefined}>
+        <div className="space-y-2">
+          {form.prizes.map((p, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <span className="w-8 shrink-0 text-xs font-semibold text-foreground">{place(i)}</span>
+              <input aria-label={`Prize for ${place(i)} place`} className={cn(input, "max-w-sm")} maxLength={130} placeholder={["5000", "2000", "5 free hours"][i] || "Prize"} value={p}
+                onChange={(e) => patch({ prizes: form.prizes.map((row, n) => (n === i ? e.target.value : row)) })} onBlur={touch("prizes")} {...invalidProps(shown("prizes"), "t-prizes-error")} />
+              <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${place(i)} prize`} onClick={() => patch({ prizes: form.prizes.filter((_, n) => n !== i) })}><X /></Button>
             </div>
+          ))}
+          {!form.prizes.length ? (
+            <div className="flex flex-wrap gap-2">
+              <Pill on disabled className="disabled:opacity-100">No prize</Pill>
+              <Pill on={false} onClick={() => patch({ prizes: ["", "", ""] })}>Add prizes</Pill>
+            </div>
+          ) : form.prizes.length < 10 && (
+            <Button type="button" size="sm" variant="ghost" onClick={() => patch({ prizes: [...form.prizes, ""] })}><Plus />{place(form.prizes.length)} place</Button>
+          )}
+        </div>
+        {message("prizes")}
+      </Block>
+
+      {needsNotice && (
+        <div className="rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-100">
+          <p className="font-semibold">Before you charge a fee and give a prize</p>
+          <p className="mt-1">
+            {"India's online gaming law can treat a paid tournament with a prize as an online money game. Under the 2026 rules a fee may only cover the cost of taking part. It must not fund the prize, and the event may need to be a recognised e-sport. Check with your advisor. Free entry or no prize avoids this."}
+          </p>
+          <label className="mt-2 flex items-start gap-2 font-medium text-foreground">
+            <input type="checkbox" className="mt-0.5" checked={form.acceptFeeWithPrize} onChange={(e) => patch({ acceptFeeWithPrize: e.target.checked })}
+              {...invalidProps(shown("acceptFeeWithPrize"), "t-acceptFeeWithPrize-error")} />
+            I understand. The fee only covers our costs, and our cafe is responsible for this event.
+          </label>
+          {message("acceptFeeWithPrize")}
+        </div>
+      )}
+
+      <Block title="Already set for you">
+        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+          <More title="Format" now={`${FORMAT_LABEL[form.format]}, ${Number(form.substitutes) ? `${form.substitutes} substitutes` : "no substitutes"}`} {...more("play")}>
+            <div className="flex flex-wrap gap-2">
+              {(["single_elimination", "points_table"] as Format[]).map((id) => <Pill key={id} on={form.format === id} disabled={hasBracket} onClick={() => patch({ format: id })}>{FORMAT_LABEL[id]}</Pill>)}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {hasBracket ? "The bracket is made, so this can no longer change." : form.format === "points_table" ? "Everyone plays and you enter points." : "The loser goes out. Hash makes the bracket."}
+            </p>
+            {message("format")}
+            <div className="max-w-[160px]"><label className={label} htmlFor="t-substitutes">Substitutes in a team</label><input {...bind("substitutes")} type="number" min={0} max={19} />{message("substitutes")}</div>
+          </More>
+          <More title="End, entries and check-in" now={[form.end && `Ends ${clock(form.end)}`, form.deadline && `entries close ${clock(form.deadline)}`].filter(Boolean).join(", ")} {...more("times")}>
             <div className="grid gap-3 sm:grid-cols-2">
+              {([["end", "Ends (about)"], ["deadline", "Online entries close"]] as const).map(([key, text]) => (
+                <div key={key}>
+                  <label className={label} htmlFor={`t-${key}`}>{text}</label>
+                  <input id={`t-${key}`} type="datetime-local" className={input} value={localDateTime(form[key])} onBlur={touch(key)}
+                    {...invalidProps(shown(key), `t-${key}-error`)}
+                    onChange={(e) => {
+                      (key === "end" ? endEdited : deadlineEdited).current = true;
+                      patch({ [key]: e.target.value ? new Date(e.target.value) : null });
+                    }} />
+                  {message(key)}
+                </div>
+              ))}
               <div>
-                <label className={label} htmlFor="t-game">Game</label>
-                <select id="t-game" className={input} value={form.game} onChange={(e) => pickGame(e.target.value)}>
-                  {GAMES.map((g) => <option key={g.slug} value={g.slug}>{g.label}</option>)}
-                  <option value="other">Other game</option>
+                <label className={label} htmlFor="t-checkInLead">Players check in on their phone</label>
+                <select id="t-checkInLead" className={input} value={form.checkInLead} onChange={(e) => patch({ checkInLead: e.target.value })}>
+                  {(LEADS.includes(form.checkInLead) ? LEADS : [...LEADS, form.checkInLead]).map((m) => (
+                    <option key={m} value={m}>{!m ? "No, staff check them in" : m === "60" ? "From 1 hour before" : m === "120" ? "From 2 hours before" : `From ${m} minutes before`}</option>
+                  ))}
                 </select>
               </div>
-              {form.game === "other" && (
-                <div>
-                  <label className={label} htmlFor="t-otherGame">Name of the game</label>
-                  <input {...bind("otherGame")} maxLength={60} placeholder="Rocket League" />
-                  {message("otherGame")}
-                </div>
-              )}
+            </div>
+            <p className="text-xs text-muted-foreground">You can add walk-ins at the counter until play starts.</p>
+          </More>
+          <More title="Rules and details" now={form.rules.trim() || "No rules"} {...more("rules")}>
+            <div>
+              <label className={label} htmlFor="t-rules">Rules players see before they enter</label>
+              <textarea id="t-rules" className={area} rows={4} maxLength={10000} value={form.rules} onChange={(e) => patch({ rules: e.target.value })} />
+              {message("rules")}
             </div>
             <div>
-              <span className={label}>How it is played</span>
-              <Choice<Format> name="How it is played" value={form.format} disabled={hasBracket} onChange={(format) => patch({ format })} options={[
-                { id: "single_elimination", title: "Knockout", hint: "One match at a time, the loser goes out. Hash makes the bracket." },
-                { id: "points_table", title: "Points table", hint: "Everyone plays and you enter points. For battle royale and time trials." },
-              ]} />
-              {hasBracket && <p className="mt-1 text-xs text-muted-foreground">The bracket is made, so this can no longer change.</p>}
+              <label className={label} htmlFor="t-description">About the event (optional)</label>
+              <textarea id="t-description" className={area} rows={2} maxLength={5000} value={form.description} onChange={(e) => patch({ description: e.target.value })} />
+              {message("description")}
             </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div>
-                <label className={label} htmlFor="t-teamSize">Players in a team</label>
-                <input {...bind("teamSize")} type="number" min={1} max={20} disabled={hasEntries} />
-                {message("teamSize")}
-              </div>
-              <div>
-                <label className={label} htmlFor="t-substitutes">Substitutes allowed</label>
-                <input {...bind("substitutes")} type="number" min={0} max={19} />
-                {message("substitutes")}
-              </div>
-              <div>
-                <label className={label} htmlFor="t-teams">{size === 1 ? "Places for players" : "Places for teams"}</label>
-                <input {...bind("teams")} type="number" min={2} max={128} />
-                {message("teams")}
-              </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div><label className={label} htmlFor="t-server">Server (optional)</label><input {...bind("server")} maxLength={80} placeholder="Mumbai" />{message("server")}</div>
+              <div><label className={label} htmlFor="t-maps">Maps, separated by commas (optional)</label><input {...bind("maps")} placeholder="Ascent, Bind, Haven" />{message("maps")}</div>
             </div>
-            {hasEntries && <p className="text-xs text-muted-foreground">Teams have entered, so the team size and entry fee can no longer change.</p>}
-          </div>
-        </Section>
-
-        <Section icon={CalendarDays} title="When">
-          {mode === "create" && (
-            <div className="mb-3 flex flex-wrap gap-2">
-              {([["today", "Today"], ["tomorrow", "Tomorrow, 6 PM"], ["weekend", "Saturday, 6 PM"]] as const).map(([id, text]) => (
-                <Button key={id} type="button" size="sm" variant="outline"
-                  onClick={() => { endEdited.current = false; deadlineEdited.current = false; setStart(quickTournamentStart(id)); }}>{text}</Button>
-              ))}
-            </div>
-          )}
-          <div className="grid gap-3 sm:grid-cols-2">
-            {([["start", "Starts"], ["end", "Ends (about)"], ["deadline", "Online entries close"]] as const).map(([key, text]) => (
-              <div key={key}>
-                <label className={label} htmlFor={`t-${key}`}>{text}</label>
-                <input id={`t-${key}`} type="datetime-local" className={input} value={localDateTime(form[key])} onBlur={touch(key)}
-                  {...invalidProps(shown(key), `t-${key}-error`)}
-                  onChange={(e) => {
-                    const date = e.target.value ? new Date(e.target.value) : null;
-                    if (key === "start") return setStart(date);
-                    (key === "end" ? endEdited : deadlineEdited).current = true;
-                    patch({ [key]: date });
-                  }} />
-                {message(key)}
-              </div>
-            ))}
-            <div>
-              <label className={label} htmlFor="t-checkInLead">Players check in on their phone</label>
-              <select id="t-checkInLead" className={input} value={form.checkInLead} onChange={(e) => patch({ checkInLead: e.target.value })}>
-                {(leads.includes(form.checkInLead) ? leads : [...leads, form.checkInLead]).map((m) => (
-                  <option key={m} value={m}>{!m ? "No, staff check them in" : m === "60" ? "From 1 hour before" : m === "120" ? "From 2 hours before" : `From ${m} minutes before`}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <p className="mt-2 text-xs text-muted-foreground">You can add walk-in teams at the counter until the bracket is made, also after online entries close.</p>
-        </Section>
-
-        <Section icon={Ticket} title="Entry and prizes">
-          <div className="space-y-3">
-            <Choice name="Entry" value={form.charge ? "fee" : "free"} disabled={hasEntries} onChange={(v) => patch({ charge: v === "fee" })} options={[
-              { id: "free", title: "Free entry", hint: "Fills fastest. Players still pay for food and extra play time." },
-              { id: "fee", title: "Entry fee", hint: "Players pay you at the cafe. Hash does not collect it." },
-            ]} />
-            {form.charge && (
-              <div className="sm:max-w-[50%]">
-                <label className={label} htmlFor="t-fee">{size === 1 ? "Fee for each player (₹)" : "Fee for each team (₹)"}</label>
-                <input {...bind("fee")} inputMode="decimal" disabled={hasEntries} placeholder="200" />
-                {message("fee")}
-              </div>
-            )}
-
-            <div className="border-t border-border pt-3">
-              <span className={label}>Prizes</span>
-              {form.prizes.length === 0 && <p className="mb-2 text-xs text-muted-foreground">No prizes yet. A trophy, free hours or a gaming mouse count too.</p>}
-              <div className="space-y-2">
-                {form.prizes.map((p, i) => {
-                  const change = (values: Partial<typeof p>) => patch({ prizes: form.prizes.map((row, n) => (n === i ? { ...row, ...values } : row)) });
-                  return (
-                    <div key={i} className="flex items-center gap-2">
-                      <span className="w-8 shrink-0 text-center text-xs font-semibold text-foreground">{["1st", "2nd", "3rd"][i] || `${i + 1}th`}</span>
-                      <input aria-label={`Cash for position ${i + 1}`} className={cn(input, "w-28 shrink-0")} inputMode="decimal" placeholder="₹ cash"
-                        value={p.amount} onChange={(e) => change({ amount: e.target.value })} onBlur={touch("prizes")} {...invalidProps(shown("prizes"), "t-prizes-error")} />
-                      <input aria-label={`Other prize for position ${i + 1}`} className={input} maxLength={120} placeholder="or something else, like 10 free hours"
-                        value={p.label} onChange={(e) => change({ label: e.target.value })} />
-                      <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove prize ${i + 1}`}
-                        onClick={() => patch({ prizes: form.prizes.filter((_, n) => n !== i) })}><X /></Button>
-                    </div>
-                  );
-                })}
-              </div>
-              {message("prizes")}
-              {form.prizes.length < 10 && (
-                <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => patch({ prizes: [...form.prizes, { amount: "", label: "" }] })}><Plus />Add prize</Button>
-              )}
-            </div>
-
-            {form.prizes.length > 0 && (
+          </More>
+          <More title="Sponsors" now={form.sponsors.map((s) => s.name.trim()).filter(Boolean).join(", ") || "None"} {...more("sponsors")}>
+            <p className="text-xs text-muted-foreground">Their logos and links show on the tournament page and the poster. Betting, alcohol and tobacco brands are not allowed.</p>
+            <Sponsors rows={form.sponsors} token={token} title={form.title} onBlur={touch("sponsors")} invalid={invalidProps(shown("sponsors"), "t-sponsors-error")}
+              onChange={(update) => { setForm((f) => ({ ...f, sponsors: update(f.sponsors) })); setServerErrors(({ sponsors: _, ...rest }) => rest); }} />
+            {message("sponsors")}
+            {hasPrizes && (
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className={label} htmlFor="t-prizeSource">Who gives the prizes?</label>
@@ -351,114 +486,82 @@ export function TournamentForm({ initial, banner, token, mode, hasEntries = fals
                   </select>
                 </div>
                 {form.prizeSource === "sponsor" && (
-                  <div>
-                    <label className={label} htmlFor="t-sponsor">{"Sponsor's name"}</label>
-                    <input {...bind("sponsor")} maxLength={120} />
-                    {message("sponsor")}
-                  </div>
+                  <div><label className={label} htmlFor="t-sponsor">{"Sponsor's name"}</label><input {...bind("sponsor")} maxLength={120} />{message("sponsor")}</div>
                 )}
               </div>
             )}
-
-            {needsNotice && (
-              <div className="rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-100">
-                <p className="font-semibold">Before you charge a fee and give a prize</p>
-                <p className="mt-1">
-                  {"India's online gaming law can treat a paid tournament with a prize as an online money game. Under the 2026 rules a fee may only cover the cost of taking part. It must not fund the prize, and the event may need to be a recognised e-sport. Check with your advisor. Free entry or no prize avoids this."}
-                </p>
-                <label className="mt-2 flex items-start gap-2 font-medium text-foreground">
-                  <input type="checkbox" className="mt-0.5" checked={form.acceptFeeWithPrize} onChange={(e) => patch({ acceptFeeWithPrize: e.target.checked })}
-                    {...invalidProps(shown("acceptFeeWithPrize"), "t-acceptFeeWithPrize-error")} />
-                  I understand. The fee only covers our costs, and our cafe is responsible for this event.
-                </label>
-                {message("acceptFeeWithPrize")}
-              </div>
-            )}
-          </div>
-        </Section>
-
-        <Section icon={Handshake} title="Sponsors (optional)">
-          <p className="mb-2 text-xs text-muted-foreground">Their logos and links show on the tournament page and the poster. Betting, alcohol and tobacco brands are not allowed.</p>
-          <Sponsors rows={form.sponsors} token={token} title={form.title} onBlur={touch("sponsors")} invalid={invalidProps(shown("sponsors"), "t-sponsors-error")}
-            onChange={(update) => { setForm((f) => ({ ...f, sponsors: update(f.sponsors) })); setServerErrors(({ sponsors: _, ...rest }) => rest); }} />
-          {message("sponsors")}
-        </Section>
-
-        <Section icon={ScrollText} title="Rules and details">
-          <div className="space-y-3">
-            <div>
-              <label className={label} htmlFor="t-rules">Rules players see before they enter</label>
-              <textarea id="t-rules" className={area} rows={4} maxLength={10000} value={form.rules} onChange={(e) => patch({ rules: e.target.value })} />
-              {message("rules")}
+          </More>
+          <More title="Banner" now={preview ? "Your picture" : "None"} {...more("banner")}>
+            <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" aria-label="Banner image" onChange={(e) => {
+              const picked = e.target.files?.[0];
+              e.target.value = "";
+              if (!picked) return;
+              if (picked.size > 10 * 1024 * 1024) return setError("The banner can be at most 10 MB.");
+              setFile(picked);
+              setPreview(URL.createObjectURL(picked));
+            }} />
+            <div className="flex flex-wrap items-center gap-3">
+              {preview && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={preview} alt="Banner" className="h-20 rounded-lg border border-border object-cover" style={{ aspectRatio: "1200/630" }} />
+              )}
+              <Button type="button" size="sm" variant="outline" onClick={() => fileInput.current?.click()}>{preview ? "Change picture" : "Choose picture"}</Button>
+              {preview && <Button type="button" size="sm" variant="ghost" onClick={() => { setFile(null); setPreview(null); }}>Remove</Button>}
+              <span className="text-xs text-muted-foreground">1200 × 630, PNG, JPG or WEBP</span>
             </div>
-            <div>
-              <label className={label} htmlFor="t-description">About the event (optional)</label>
-              <textarea id="t-description" className={area} rows={2} maxLength={5000} value={form.description} onChange={(e) => patch({ description: e.target.value })} />
-              {message("description")}
-            </div>
-            <details className="rounded-lg border border-border p-3">
-              <summary className="cursor-pointer text-xs font-medium">Server and maps (optional)</summary>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <div><label className={label} htmlFor="t-server">Server</label><input {...bind("server")} maxLength={80} placeholder="Mumbai" />{message("server")}</div>
-                <div><label className={label} htmlFor="t-maps">Maps, separated by commas</label><input {...bind("maps")} placeholder="Ascent, Bind, Haven" />{message("maps")}</div>
-              </div>
-            </details>
-          </div>
-        </Section>
-
-        <Section icon={ImageIcon} title="Banner (optional)">
-          <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" aria-label="Banner image" onChange={(e) => {
-            const next = e.target.files?.[0];
-            e.target.value = "";
-            if (!next) return;
-            if (next.size > 10 * 1024 * 1024) return setError("The banner can be at most 10 MB.");
-            setFile(next);
-            setPreview(URL.createObjectURL(next));
-          }} />
-          <div className="flex flex-wrap items-center gap-3">
-            {preview && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={preview} alt="Banner" className="h-20 rounded-lg border border-border object-cover" style={{ aspectRatio: "1200/630" }} />
-            )}
-            <Button type="button" size="sm" variant="outline" onClick={() => fileInput.current?.click()}>{preview ? "Change picture" : "Choose picture"}</Button>
-            {preview && <Button type="button" size="sm" variant="ghost" onClick={() => { setFile(null); setPreview(null); }}>Remove</Button>}
-            <span className="text-xs text-muted-foreground">1200 × 630, PNG, JPG or WEBP</span>
-          </div>
-        </Section>
-      </div>
-
-      <aside className="space-y-3 lg:sticky lg:top-0">
-        <div className="gaming-panel overflow-hidden rounded-xl border border-border bg-muted/10">
-          {preview && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={preview} alt="" className="w-full object-cover" style={{ aspectRatio: "1200/630" }} />
-          )}
-          <div className="space-y-2 p-4 text-xs text-muted-foreground">
-            <p className="uppercase tracking-wider">What players see</p>
-            <p className="text-base font-semibold leading-snug text-foreground">{form.title.trim() || "Tournament name"}</p>
-            <p>{game}, {FORMAT_LABEL[form.format].toLowerCase()}, {size === 1 ? "solo" : `${size} v ${size}`}</p>
-            <p>{form.start ? form.start.toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "Date not set"}</p>
-            <p>{form.teams || "0"} places, {form.charge && Number(form.fee) ? `${rupees(Number(form.fee))} at the cafe` : "free entry"}</p>
-            {prizes.length > 0 && (
-              <ul className="space-y-0.5 border-t border-border pt-2 text-foreground">
-                {prizes.map((p) => <li key={p.rank}>{["1st", "2nd", "3rd"][p.rank - 1] || `${p.rank}th`}: {prizeText(p)}</li>)}
-              </ul>
-            )}
-          </div>
+          </More>
         </div>
-        {error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-[13px] font-medium text-red-300">{error}</p>}
-        <div className="flex flex-col gap-2">
-          {mode === "create" ? (
-            <>
-              <Button type="button" onClick={() => save("published")} disabled={!token || !!saving}>{saving === "published" ? "Publishing…" : "Publish and open entries"}</Button>
-              <Button type="button" variant="outline" onClick={() => save("draft")} disabled={!token || !!saving}>{saving === "draft" ? "Saving…" : "Save as draft"}</Button>
-            </>
-          ) : (
-            <Button type="button" onClick={() => save()} disabled={!token || !!saving}>{saving ? "Saving…" : "Save changes"}</Button>
-          )}
+      </Block>
+    </div>
+  );
+
+  const parts = [gameStep, whenStep, entryStep];
+  const alert = error && <p role="alert" className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-[13px] font-medium text-red-300">{error}</p>;
+  const bar = "sticky -bottom-4 z-10 -mx-1 mt-6 flex flex-wrap items-center gap-2 border-t border-border bg-background px-1 py-3 md:-bottom-6";
+  /** What is chosen so far, always in view above the buttons. */
+  const summary = [name(form), step > 0 && form.start && `${form.start.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}, ${clock(form.start)}`,
+    step > 0 && `${versus(size)}, ${form.teams || "0"} ${unit}`, step > 1 && (!form.charge ? "Free entry" : Number(form.fee) ? `${rupees(Number(form.fee))} entry` : "Entry fee")].filter(Boolean).join("  ·  ");
+
+  if (!creating) {
+    return (
+      <div ref={root} className="tournament-create mx-auto w-full max-w-[860px] pt-3">
+        <div className="space-y-6"><Block title="Game">{gameStep}</Block>{whenStep}{entryStep}</div>
+        <div className={bar}>
+          <div className="w-full empty:hidden">{alert}</div>
           <Button type="button" variant="ghost" onClick={onCancel} disabled={!!saving}>Back</Button>
+          <Button type="button" className="ml-auto" onClick={() => save()} disabled={!token || !!saving}>{saving ? "Saving…" : "Save changes"}</Button>
         </div>
-      </aside>
+      </div>
+    );
+  }
+  return (
+    <div ref={root} className="tournament-create mx-auto w-full max-w-[860px] pt-3">
+      <ol className="mb-6 grid grid-cols-3 gap-2" aria-label="Steps">
+        {STEPS.map((title, i) => (
+          <li key={title}>
+            <button type="button" disabled={i > reached || !!saving} aria-current={i === step ? "step" : undefined} onClick={() => (i > step ? next() : go(i))}
+              className={cn("w-full border-t-2 pt-2 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:cursor-default",
+                i <= step ? "border-primary" : "border-border", i === step ? "font-semibold text-foreground" : "text-muted-foreground")}>
+              {i + 1}. {title}
+            </button>
+          </li>
+        ))}
+      </ol>
+      <h2 ref={heading} tabIndex={-1} className="mb-4 text-lg font-semibold text-foreground outline-none">{["Which game?", "When, and how many?", "Entry, prizes and publish"][step]}</h2>
+      <form noValidate onSubmit={(e) => { e.preventDefault(); if (step < 2) next(); }}>
+        {parts[step]}
+        <div className={bar}>
+          <div className="w-full empty:hidden">{alert}</div>
+          <Button type="button" variant="ghost" onClick={() => (step ? go(step - 1) : onCancel())} disabled={!!saving}><ArrowLeft />{step ? "Back" : "Cancel"}</Button>
+          <p className="order-first w-full truncate text-xs text-muted-foreground sm:order-none sm:w-auto sm:flex-1 sm:text-center">{step || reached ? summary : ""}</p>
+          {step < 2 ? <Button type="submit" className="ml-auto sm:ml-0">Next<ArrowRight /></Button> : (
+            <div className="ml-auto flex gap-2 sm:ml-0">
+              <Button type="button" variant="outline" onClick={() => save("draft")} disabled={!token || !!saving}>{saving === "draft" ? "Saving…" : "Save draft"}</Button>
+              <Button type="button" onClick={() => save("published")} disabled={!token || !!saving}>{saving === "published" ? "Publishing…" : "Publish"}</Button>
+            </div>
+          )}
+        </div>
+      </form>
     </div>
   );
 }
