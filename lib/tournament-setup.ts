@@ -5,11 +5,26 @@ export function localDateTime(date: Date | null): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function suggestedSchedule(start: Date) {
-  return {
-    end: new Date(start.getTime() + 5 * 60 * 60 * 1000),
-    deadline: new Date(start.getTime() - 60 * 60 * 1000),
-  };
+/** Ends 5 hours later; online entries close an hour before the start, or at the start when that hour has begun. */
+export function suggestedSchedule(start: Date, now = new Date()) {
+  const deadline = new Date(start.getTime() - 60 * 60 * 1000);
+  return { end: new Date(start.getTime() + 5 * 60 * 60 * 1000), deadline: deadline > now ? deadline : new Date(start) };
+}
+
+/** The next `count` days, today first. */
+export const nextDays = (count: number, now = new Date()) =>
+  Array.from({ length: count }, (_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + i));
+
+export const sameDay = (a: Date | null, b: Date) => a?.toDateString() === b.toDateString();
+
+/** `day` at the clock time of `time`. */
+export const atTime = (day: Date, hours: number, minutes: number) =>
+  new Date(day.getFullYear(), day.getMonth(), day.getDate(), hours, minutes);
+
+/** "Saturday Night Valorant Cup", until the host types another name. */
+export function suggestedTitle(game: string, start: Date | null) {
+  const day = start ? `${start.toLocaleDateString('en-IN', { weekday: 'long' })} ${start.getHours() >= 17 ? 'Night ' : ''}` : '';
+  return `${day}${game} Cup`.slice(0, 100);
 }
 
 export function quickTournamentStart(choice: 'today' | 'tomorrow' | 'weekend', now = new Date()) {
@@ -35,16 +50,16 @@ export function playerCapacity(teams: string, teamSize: number): string {
 export type Format = 'single_elimination' | 'points_table';
 
 /** Defaults a cafe would pick anyway; every one can be changed. The slug is what the app and website read. */
-export const GAMES: { slug: string; label: string; teamSize: number; format: Format }[] = [
-  { slug: 'valorant', label: 'Valorant', teamSize: 5, format: 'single_elimination' },
-  { slug: 'cs2', label: 'Counter-Strike 2', teamSize: 5, format: 'single_elimination' },
-  { slug: 'bgmi', label: 'BGMI', teamSize: 4, format: 'points_table' },
-  { slug: 'freefire', label: 'Free Fire', teamSize: 4, format: 'points_table' },
-  { slug: 'fc26', label: 'EA FC 26', teamSize: 1, format: 'single_elimination' },
-  { slug: 'fc25', label: 'EA FC 25', teamSize: 1, format: 'single_elimination' },
-  { slug: 'tekken8', label: 'Tekken 8', teamSize: 1, format: 'single_elimination' },
-  { slug: 'dota2', label: 'Dota 2', teamSize: 5, format: 'single_elimination' },
-  { slug: 'gta5', label: 'GTA V', teamSize: 1, format: 'points_table' },
+export const GAMES: { slug: string; label: string; short: string; color: string; teamSize: number; format: Format }[] = [
+  { slug: 'valorant', label: 'Valorant', short: 'VAL', color: '#e5404d', teamSize: 5, format: 'single_elimination' },
+  { slug: 'cs2', label: 'Counter-Strike 2', short: 'CS2', color: '#c98216', teamSize: 5, format: 'single_elimination' },
+  { slug: 'bgmi', label: 'BGMI', short: 'BGMI', color: '#2f7f86', teamSize: 4, format: 'points_table' },
+  { slug: 'freefire', label: 'Free Fire', short: 'FF', color: '#d9541e', teamSize: 4, format: 'points_table' },
+  { slug: 'fc26', label: 'EA FC 26', short: 'FC26', color: '#188a52', teamSize: 1, format: 'single_elimination' },
+  { slug: 'fc25', label: 'EA FC 25', short: 'FC25', color: '#2b6cb0', teamSize: 1, format: 'single_elimination' },
+  { slug: 'tekken8', label: 'Tekken 8', short: 'TK8', color: '#7c4dcc', teamSize: 1, format: 'single_elimination' },
+  { slug: 'dota2', label: 'Dota 2', short: 'DOTA', color: '#a83232', teamSize: 5, format: 'single_elimination' },
+  { slug: 'gta5', label: 'GTA V', short: 'GTA', color: '#4d7c2a', teamSize: 1, format: 'points_table' },
 ];
 
 export const gameLabel = (slug?: string | null) =>
@@ -52,7 +67,11 @@ export const gameLabel = (slug?: string | null) =>
 
 export const FORMAT_LABEL: Record<Format, string> = { single_elimination: 'Knockout', points_table: 'Points table' };
 
-export interface PrizeInput { amount: string; label: string }
+/** "5000", "gaming mouse" or "5000 + gaming mouse" as the host typed it. */
+export function parsePrize(text: string) {
+  const [, cash = '', rest = ''] = text.trim().match(/^(?:₹|rs\.?)?\s*(\d[\d,]*(?:\.\d{1,2})?)\s*(?:$|(?:\/-)?\s*\+\s*(.*)$|\/-$)/i) || [];
+  return cash ? { amount: Number(cash.replace(/,/g, '')), label: rest.trim() } : { amount: 0, label: text.trim() };
+}
 
 /** A brand shown with the tournament. `main` is the one that presents it. */
 export interface SponsorInput { name: string; url: string; logo: string; main: boolean }
@@ -76,7 +95,8 @@ export interface TournamentForm {
   charge: boolean;
   fee: string;
   acceptFeeWithPrize: boolean;
-  prizes: PrizeInput[];
+  /** By position, first place first. */
+  prizes: string[];
   prizeSource: 'cafe' | 'sponsor';
   /** Who gives the prizes, when it is not the cafe. */
   sponsor: string;
@@ -117,8 +137,8 @@ export function formFromEvent(e: SavedEvent, copy = false): TournamentForm {
   const last = saved.reduce((max, p) => Math.max(max, p.rank), 0);
   // The form lists positions without gaps; a tournament from the old form only has a total.
   const prizes = last
-    ? Array.from({ length: last }, (_, i) => saved.find((p) => p.rank === i + 1)).map((p) => ({ amount: p?.amount ? String(p.amount) : '', label: p?.label || '' }))
-    : e.prize_pool ? [{ amount: String(e.prize_pool), label: '' }] : [];
+    ? Array.from({ length: last }, (_, i) => saved.find((p) => p.rank === i + 1)).map((p) => [p?.amount || '', p?.label].filter(Boolean).join(' + '))
+    : e.prize_pool ? [String(e.prize_pool)] : [];
   return {
     title: e.title,
     game: known ? e.game! : 'other',
@@ -146,7 +166,7 @@ export function formFromEvent(e: SavedEvent, copy = false): TournamentForm {
 }
 
 export const cleanPrizes = (f: TournamentForm) =>
-  f.prizes.map((p, i) => ({ rank: i + 1, label: p.label.trim(), amount: Number(p.amount) || 0 })).filter((p) => p.amount || p.label);
+  f.prizes.map((p, i) => ({ rank: i + 1, ...parsePrize(p) })).filter((p) => p.amount || p.label);
 
 export const feeWithPrize = (f: TournamentForm) => f.charge && Number(f.fee) > 0 && cleanPrizes(f).length > 0;
 
@@ -154,7 +174,7 @@ const whole = (value: string, low: number, high: number) => /^\d+$/.test(value.t
 const money = (value: string) => /^\d+(\.\d{1,2})?$/.test(value.trim()) && Number(value) <= 9999999;
 
 /** One message per input, keyed by the form field. Empty object = ready to save. */
-export function formErrors(f: TournamentForm, now = new Date()): Partial<Record<keyof TournamentForm, string>> {
+export function formErrors(f: TournamentForm, now = new Date(), creating = false): Partial<Record<keyof TournamentForm, string>> {
   const e: Partial<Record<keyof TournamentForm, string>> = {};
   if (f.title.trim().length < 3) e.title = 'Give the tournament a name of at least 3 letters';
   if (f.game === 'other' && !f.otherGame.trim()) e.otherGame = 'Type the name of the game';
@@ -162,12 +182,13 @@ export function formErrors(f: TournamentForm, now = new Date()): Partial<Record<
   if (!whole(f.substitutes || '0', 0, 20 - (Number(f.teamSize) || 0))) e.substitutes = 'A team can have at most 20 players in all';
   if (!whole(f.teams, 2, 128)) e.teams = 'Between 2 and 128';
   if (!f.start) e.start = 'Choose when it starts';
+  else if (creating && f.start <= now) e.start = 'This time has already passed';
   if (!f.end) e.end = 'Choose when it ends';
   else if (f.start && f.end <= f.start) e.end = 'The end must be after the start';
   else if (f.end <= now) e.end = 'This time has already passed';
   if (f.deadline && f.start && f.deadline > f.start) e.deadline = 'Entries must close before the start';
   if (f.charge && !(money(f.fee) && Number(f.fee) > 0)) e.fee = 'Enter the fee, or make it free';
-  if (f.prizes.some((p) => p.amount.trim() && !money(p.amount))) e.prizes = 'Prize amounts must be numbers';
+  if (cleanPrizes(f).some((p) => p.amount > 9999999)) e.prizes = 'A cash prize can be at most ₹99,99,999';
   if (f.prizeSource === 'sponsor' && cleanPrizes(f).length && !f.sponsor.trim()) e.sponsor = "Enter the sponsor's name";
   const names = f.sponsors.map((s) => s.name.trim().toLowerCase());
   if (names.some((n) => !n)) e.sponsors = 'Give each sponsor a name, or remove it';
