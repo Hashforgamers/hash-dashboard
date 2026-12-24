@@ -1,5 +1,5 @@
 "use client"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { ChevronLeft, ChevronRight, Eye, Info, Maximize2, MonitorOff, MonitorPlay, MoreHorizontal, Pause, Play, Sparkles, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useSocket } from "@/app/context/SocketContext"
@@ -37,12 +37,13 @@ const takenAt = (pc: Pc, shot?: Shot) => shot?.at || pc.screen_at || null
  * It is a view of the PC list, so selection, Details, Actions and Control work the same as on the cards.
  * PCs only send their screen while someone watches (the server refuses it otherwise) and show a small
  * "screen viewed by staff" mark meanwhile. */
-export function ScreenWall({ vendorId, pcs, focusId, onFocus, liveOpen, selected, onToggle, onDetails, onActions, onRemote }: {
+export function ScreenWall({ vendorId, pcs, focusId, onFocus, liveOpen, selected, onToggle, onDetails, onActions, onRemote, startOnPc }: {
   vendorId: number; pcs: Pc[]; focusId: number | null; onFocus: (id: number | null) => void
   /** A remote session is starting or open: the wall pauses so the PC isn't asked for both. */
   liveOpen: boolean
   selected: Set<number>; onToggle: (id: number) => void
   onDetails: (pc: Pc) => void; onActions: (pc: Pc) => void; onRemote: (pc: Pc, mode?: RemoteMode) => void
+  startOnPc?: (pc: Pc, className?: string) => ReactNode
 }) {
   const { socket } = useSocket()
   const [pausedByUser, setPaused] = useState(false)
@@ -162,6 +163,7 @@ export function ScreenWall({ vendorId, pcs, focusId, onFocus, liveOpen, selected
               <Button size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={() => onFocus(null)} aria-label="Close" title="Close (Esc)"><X className="h-4 w-4" /></Button>
             </div>
           </div>
+          {startOnPc?.(focus, "mb-2 px-1")}
           <Frame pc={focus} image={images[focus.console_id]} onBlack={markBlack} large />
         </div>
       )}
@@ -191,6 +193,7 @@ export function ScreenWall({ vendorId, pcs, focusId, onFocus, liveOpen, selected
                 )}
                 <Button size="sm" variant="ghost" className="h-7 w-7 shrink-0 p-0 text-muted-foreground" onClick={() => onActions(pc)} aria-label="Actions" title="Actions"><MoreHorizontal className="h-4 w-4" /></Button>
               </div>
+              {startOnPc?.(pc, "border-t border-white/[0.06] px-3 py-2")}
             </div>
           )
         })}

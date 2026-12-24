@@ -20,6 +20,7 @@ import {
 } from "@/lib/station-map"
 import { formatRupees } from "@/lib/desk-bill"
 import { istDate } from "@/lib/flex-booking"
+import { StartOnPc, usePcStarts } from "../pc-start"
 import { WholePcSwitch, useWholePc } from "../whole-pc"
 import { bookingWindowOf, dropValidity, extensionStart, type WindowBooking } from "@/lib/schedule-map"
 import { BookingDetailsDialog } from "../dashboard/booking-card"
@@ -111,6 +112,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   const [openId, setOpenId] = useState<number | null>(null)
   const [arranging, setArranging] = useState(false)
   const wholePc = useWholePc(!arranging)
+  const pcStarts = usePcStarts(!arranging)
   const [draftCells, setDraftCells] = useState<Map<number, Cell>>(new Map())
   const [draftZones, setDraftZones] = useState<Zone[]>([])
   const [dragging, setDragging] = useState<{ kind: "station" | "zone"; id: number } | null>(null)
@@ -583,7 +585,10 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
                       <Popover open={openId === s.id} onOpenChange={open => setOpenId(open ? s.id : null)}>
                         <PopoverTrigger asChild>{tile}</PopoverTrigger>
                         <PopoverContent side="right" align="start" sideOffset={8} collisionPadding={12} className="max-h-[var(--radix-popover-content-available-height)] w-[320px] overflow-y-auto bg-popover p-0">
-                          <StationPopover station={s} pcAccess={isLiveState(s.state) ? <WholePcSwitch consoleId={s.id} overview={wholePc.overview} onChanged={() => { void wholePc.refresh() }} className="border-b border-border px-4 py-3" /> : null}
+                          <StationPopover station={s} pcAccess={isLiveState(s.state) ? <>
+                              <StartOnPc consoleId={s.id} starts={pcStarts.starts} onChanged={() => { void pcStarts.refresh() }} className="border-b border-border px-4 py-3" />
+                              <WholePcSwitch consoleId={s.id} overview={wholePc.overview} onChanged={() => { void wholePc.refresh() }} className="border-b border-border px-4 py-3" />
+                            </> : null}
                             now={now} showClock={showClock} canBook={canBook}
                             onStart={() => startSession(s)} onCheckIn={() => checkInBooking(s)} onExtend={m => extend(s, m)} onEnd={() => endSession(s)}
                             onAddPlayers={() => { setOpenId(null); if (s.bookingId) setAddingPlayers({ bookingId: s.bookingId, code: s.code }) }}
