@@ -9,7 +9,8 @@ import { billFormatter, chargeUnmetered, collectLabel, kioskDueWithUnmetered, lo
 import { useState, useEffect, useRef } from "react";
 import { BOOKING_URL } from "@/src/config/env";
 import SplitPaymentInput from "./split-payment-input";
-import { splitState, takeParts, type PaymentPart, type SplitDraft, type SplitMode } from "@/lib/split-payment";
+import { draftUsesCredit, rosterPlayers, splitState, takeParts, type PaymentPart, type SplitDraft, type SplitMode, type SplitPlayer } from "@/lib/split-payment";
+import { playersUrl } from "@/lib/session-players";
 import CreditAccountModal, { type MonthlyCreditAccountSummary } from "./credit-account-modal";
 import { UpiQrPanel, cancelUpiQr, createUpiQr, useUpiQrPolling, type UpiQrState } from "./upi-qr-collect";
 import { useTimeFormat } from "@/app/hooks/useTimeFormat";
@@ -149,6 +150,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const [paymentMode, setPaymentMode] = useState("cash");
   const [loading, setLoading] = useState(false);
   const [splitDraft, setSplitDraft] = useState<SplitDraft>({});
+  const [squad, setSquad] = useState<SplitPlayer[]>([]);
   const [waiveOffAmount, setWaiveOffAmount] = useState<string>("");
   const [waiveOffError, setWaiveOffError] = useState("");
   const [settlementError,setSettlementError] = useState("");
@@ -235,6 +237,20 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showOverlay, selectedSlot, vendorId]);
+
+  // Who is playing, so a squad can be billed player by player. Without the list, Split works by method.
+  useEffect(() => {
+    const bookingId = resolveBookingId(selectedSlot);
+    setSquad([]); setSplitDraft({});
+    if (!showOverlay || !vendorId || !bookingId) return;
+    const abort = new AbortController();
+    fetch(playersUrl(BOOKING_URL, vendorId, bookingId), { headers: creditAuthHeaders(), cache: "no-store", signal: abort.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => { if (!abort.signal.aborted && Array.isArray(data?.players)) setSquad(rosterPlayers(data.players)); })
+      .catch(() => {});
+    return () => abort.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showOverlay, resolveBookingId(selectedSlot), vendorId]);
 
   const isExtraType = (type?: string) => {
     const normalized = normalizeBookingType(type);
@@ -478,7 +494,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     }
   };
 
-  const usesCredit = paymentMode === "credit" || (paymentMode === "split" && Number(splitDraft.monthly_credit || 0) > 0);
+  const usesCredit = paymentMode === "credit" || (paymentMode === "split" && draftUsesCredit(splitDraft, squad));
   useEffect(() => {
     if (!showOverlay || !selectedSlot || !vendorId || !usesCredit) return;
 
@@ -723,7 +739,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       return;
     }
     if (paymentMode === "split" && payableAmount > 0 && !split.ok) {
-      setSettlementError("Enter how much was paid each way, adding up to the bill.");
+      setSettlementError("Enter amounts that add up to the bill.");
       return;
     }
     setSettlementError("");
@@ -914,10 +930,10 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const kioskOnBill = kioskDuePaise > 0 && (parsedWaiveOff > 0 || familyMode || KIOSK_METHODS[paymentMode] === "booking_bill");
   const bookingPayable = Math.max(dueBeforeWaive + (kioskOnBill ? kioskDue : 0) - parsedWaiveOff, 0);
   const payableAmount = bookingPayable + (kioskOnBill ? 0 : kioskDue);
-  const split = splitState(splitDraft, payableAmount, SPLIT_MODES);
+  const split = splitState(splitDraft, payableAmount, SPLIT_MODES, squad);
   // What would go on the gamer's credit account.
   const creditCharge = paymentMode === "credit" ? bookingPayable
-    : split.parts.find((part) => part.mode === "monthly_credit")?.amount || 0;
+    : split.parts.reduce((sum, part) => sum + (part.mode === "monthly_credit" ? part.amount : 0), 0);
   // Confirm needs a known PC figure, and a desk method the session engine records.
   const kioskBlocker = !meteredByKiosk ? ""
     : runtimeBill?.billing.requires_reconciliation ? (runtimeBill.billing.pricing_error || "PC extra time could not be priced yet.")
@@ -1203,7 +1219,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                   )}
 
                   {!upiQr && paymentMode === "split" && payableAmount > 0 && (
-                    <div className="mt-2"><SplitPaymentInput total={payableAmount} value={splitDraft} onChange={setSplitDraft} modes={SPLIT_MODES} disabled={loading} format={fmt} /></div>
+                    <div className="mt-2"><SplitPaymentInput total={payableAmount} value={splitDraft} onChange={setSplitDraft} modes={SPLIT_MODES} players={squad} disabled={loading} format={fmt} /></div>
                   )}
 
                   {usesCredit && payableAmount > 0 && !(familyMode && !family) && (

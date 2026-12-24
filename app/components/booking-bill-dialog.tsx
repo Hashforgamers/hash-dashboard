@@ -7,7 +7,7 @@ import { InlineSkeleton } from "@/components/ui/section-skeleton";
 import { BOOKING_URL } from "@/src/config/env";
 import { creditAuthHeaders } from "@/lib/credit-auth";
 import { billLines, billPayments, type ChargeRow } from "@/lib/transaction-bills";
-import { rupeeText } from "@/lib/split-payment";
+import { rupeeText, type PlayerPayment } from "@/lib/split-payment";
 import type { SessionPlayer } from "@/lib/session-players";
 import type { StaffFamilyCharge } from "@/lib/staff-family";
 
@@ -18,6 +18,7 @@ type Details = {
   meals?: { name: string; quantity: number; total: number }[];
   players?: SessionPlayer[];
   squad_players?: number;
+  player_payments?: PlayerPayment[];
 };
 
 const money = (value: number) => `${value < 0 ? "− " : ""}${rupeeText(Math.abs(value))}`;
@@ -82,7 +83,7 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
                         <li key={player.position} className="flex items-baseline justify-between gap-3">
                           <span className={player.name ? "text-foreground" : "text-muted-foreground"}>
                             {player.name || `Player ${player.position}, name not added`}
-                            {player.position === 1 && <span className="ml-2 text-xs text-muted-foreground">{family ? `${family.staffName} pays` : "Main person, pays"}</span>}
+                            {player.position === 1 && <span className="ml-2 text-xs text-muted-foreground">{family ? `${family.staffName} pays` : details.player_payments?.length ? "Main person" : "Main person, pays"}</span>}
                           </span>
                           {player.phone && <span className="shrink-0 tabular-nums text-muted-foreground">{player.phone}</span>}
                         </li>
@@ -112,6 +113,16 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
                   </div>
                 ))}
               </dl>
+              {!!details?.player_payments?.length && (
+                <ul aria-label="Paid by" className="space-y-1 rounded-md border border-border bg-muted/20 px-2.5 py-2 text-xs tabular-nums">
+                  {details.player_payments.map((paid) => (
+                    <li key={`${paid.player}-${paid.mode}`} className="flex justify-between gap-3">
+                      <span className="min-w-0 truncate text-foreground">{paid.name}</span>
+                      <span className="shrink-0 text-muted-foreground">{paid.label} <span className="text-foreground">{money(paid.amount)}</span></span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {(first.staffName || details?.created_by?.name) && <p className="text-xs text-muted-foreground">Recorded by {first.staffName || details?.created_by?.name}</p>}
             </Section>
             {action && <div className="flex justify-end gap-2 border-t border-border pt-3 empty:hidden">{action}</div>}
