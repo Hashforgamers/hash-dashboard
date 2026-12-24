@@ -122,3 +122,10 @@ test('the discarded list searches on the server and explains an old service',asy
   const [row]=lib.discardedCharges({customer:'A',booking_id:3,charges:[{id:1,type:'direct',amount:5,mode:'cash',use_case:'cash',status:'completed',source:'dashboard',part:true}]})
   assert.deepEqual([row.bookingId,row.amount,row.modeOfPayment,row.splitOf],[3,5,'cash',1])
 })
+
+test('adding a discarded entry back passes on why it was refused',async()=>{
+  let seen;await load(async(u,o)=>{seen=[u,o.method];return{ok:true,status:200,json:async()=>({success:true})}}).restoreDiscarded(1,7)
+  assert.deepEqual(seen,['https://b/api/vendor/1/desk-payments/discarded/7/restore','POST'])
+  await assert.rejects(load(async()=>({ok:false,status:404,json:async()=>null})).restoreDiscarded(1,7),/latest booking service/)
+  await assert.rejects(load(async()=>({ok:false,status:409,json:async()=>({error:'has a newer payment'})})).restoreDiscarded(1,7),/newer payment/)
+})
