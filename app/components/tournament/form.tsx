@@ -273,7 +273,6 @@ export function TournamentForm({ initial, banner, token, mode, hasEntries = fals
   const size = Number(form.teamSize) || 1;
   const unit = size === 1 ? "players" : "teams";
   const hasPrizes = cleanPrizes(form).length > 0;
-  const all = !creating;
   const toggle = (group: Group) => () => setOpen((list) => (list.includes(group) ? list.filter((g) => g !== group) : [...list, group]));
   const more = (group: Group) => ({ open: open.includes(group), onToggle: toggle(group) });
 
@@ -281,7 +280,7 @@ export function TournamentForm({ initial, banner, token, mode, hasEntries = fals
     <div className="space-y-4">
       <div role="group" aria-label="Game" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-5">
         {[...GAMES, null].map((g) => {
-          const slug = g?.slug || "other", on = form.game === slug && (all || reached > 0 || slug === "other");
+          const slug = g?.slug || "other", on = form.game === slug && (!creating || reached > 0 || slug === "other");
           return (
             <button key={slug} type="button" aria-pressed={on} onClick={() => pickGame(slug)}
               className={cn("group relative flex flex-col overflow-hidden rounded-xl border bg-card text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70",
@@ -340,54 +339,59 @@ export function TournamentForm({ initial, banner, token, mode, hasEntries = fals
         </div>
         {message("start")}
       </Block>
-      <Block title="How do they play?">
-        <div className="flex flex-wrap items-center gap-2">
-          {[1, 2, 3, 4, 5].map((n) => <Pill key={n} on={size === n} disabled={hasEntries} onClick={() => patch({ teamSize: String(n) })}>{versus(n)}</Pill>)}
-          <span className="flex items-center gap-2 text-xs text-muted-foreground">or <input {...bind("teamSize")} type="number" min={1} max={20} aria-label="Players in a team" disabled={hasEntries} className={cn(input, "w-20")} /></span>
-        </div>
-        {message("teamSize")}
-        {hasEntries && <p className="mt-2 text-xs text-muted-foreground">Teams have entered, so this and the entry fee can no longer change.</p>}
-      </Block>
-      <Block title={`How many ${unit}?`} hint="This is the most that can enter. You can start with fewer.">
-        <div className="flex flex-wrap items-center gap-2">
-          {["4", "8", "16", "32"].map((n) => <Pill key={n} on={form.teams === n} className="min-w-14" onClick={() => patch({ teams: n })}>{n}</Pill>)}
-          <span className="flex items-center gap-2 text-xs text-muted-foreground">or <input {...bind("teams")} type="number" min={2} max={128} aria-label={`Number of ${unit}`} className={cn(input, "w-20")} /></span>
-        </div>
-        {message("teams")}
-      </Block>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Block title="How do they play?">
+          <div className="flex flex-wrap items-center gap-2">
+            {[1, 2, 3, 4, 5].map((n) => <Pill key={n} on={size === n} disabled={hasEntries} onClick={() => patch({ teamSize: String(n) })}>{versus(n)}</Pill>)}
+            <span className="flex items-center gap-2 text-xs text-muted-foreground">or <input {...bind("teamSize")} type="number" min={1} max={20} aria-label="Players in a team" disabled={hasEntries} className={cn(input, "w-20")} /></span>
+          </div>
+          {message("teamSize")}
+          {hasEntries && <p className="mt-2 text-xs text-muted-foreground">Teams have entered, so this and the entry fee can no longer change.</p>}
+        </Block>
+        <Block title={`How many ${unit}?`} hint="This is the most that can enter. You can start with fewer.">
+          <div className="flex flex-wrap items-center gap-2">
+            {["4", "8", "16", "32"].map((n) => <Pill key={n} on={form.teams === n} className="min-w-14" onClick={() => patch({ teams: n })}>{n}</Pill>)}
+            <span className="flex items-center gap-2 text-xs text-muted-foreground">or <input {...bind("teams")} type="number" min={2} max={128} aria-label={`Number of ${unit}`} className={cn(input, "w-20")} /></span>
+          </div>
+          {message("teams")}
+        </Block>
+      </div>
     </div>
   );
 
   const entryStep = (
     <div className="space-y-6">
-      <Block title="Name">
-        <input {...bind("title")} aria-label="Tournament name" maxLength={100} className={cn(input, "font-semibold")}
-          onChange={(e) => { titleEdited.current = true; patch({ title: e.target.value }); }} />
-        {message("title")}
-      </Block>
-      <Block title="Entry">
-        <div className="flex flex-wrap items-center gap-2">
-          <Pill on={!form.charge} disabled={hasEntries} onClick={() => patch({ charge: false })}>Free</Pill>
-          <Pill on={form.charge} disabled={hasEntries} onClick={() => patch({ charge: true })}>Entry fee</Pill>
-          {form.charge && (
-            <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
-              ₹<input {...bind("fee")} aria-label={size === 1 ? "Fee for each player" : "Fee for each team"} autoFocus={creating && !form.fee} inputMode="decimal" disabled={hasEntries} placeholder="200" className={cn(input, "w-24")} />
-              {size === 1 ? "a player" : "a team"}, paid at your counter
-            </label>
-          )}
-        </div>
-        {message("fee")}
-      </Block>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Block title="Name">
+          <input {...bind("title")} aria-label="Tournament name" maxLength={100} className={cn(input, "font-semibold")}
+            onChange={(e) => { titleEdited.current = true; patch({ title: e.target.value }); }} />
+          {message("title")}
+        </Block>
+        <Block title="Entry">
+          <div className="flex flex-wrap items-center gap-2">
+            <Pill on={!form.charge} disabled={hasEntries} onClick={() => patch({ charge: false })}>Free</Pill>
+            <Pill on={form.charge} disabled={hasEntries} onClick={() => patch({ charge: true })}>Entry fee</Pill>
+            {form.charge && (
+              <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                ₹<input {...bind("fee")} aria-label={size === 1 ? "Fee for each player" : "Fee for each team"} autoFocus={creating && !form.fee} inputMode="decimal" disabled={hasEntries} placeholder="200" className={cn(input, "w-24")} />
+                {size === 1 ? "a player" : "a team"}, paid at your counter
+              </label>
+            )}
+          </div>
+          {message("fee")}
+        </Block>
+      </div>
       <Block title="Prizes" hint={form.prizes.length ? "Type an amount like 5000, or anything else, like 5 free hours." : undefined}>
-        <div className="space-y-2">
+        {form.prizes.length > 0 && <div className="mb-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {form.prizes.map((p, i) => (
             <div key={i} className="flex items-center gap-2">
               <span className="w-8 shrink-0 text-xs font-semibold text-foreground">{place(i)}</span>
-              <input aria-label={`Prize for ${place(i)} place`} className={cn(input, "max-w-sm")} maxLength={130} placeholder={["5000", "2000", "5 free hours"][i] || "Prize"} value={p}
+              <input aria-label={`Prize for ${place(i)} place`} className={input} maxLength={130} placeholder={["5000", "2000", "5 free hours"][i] || "Prize"} value={p}
                 onChange={(e) => patch({ prizes: form.prizes.map((row, n) => (n === i ? e.target.value : row)) })} onBlur={touch("prizes")} {...invalidProps(shown("prizes"), "t-prizes-error")} />
               <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${place(i)} prize`} onClick={() => patch({ prizes: form.prizes.filter((_, n) => n !== i) })}><X /></Button>
             </div>
           ))}
+        </div>}
           {!form.prizes.length ? (
             <div className="flex flex-wrap gap-2">
               <Pill on disabled className="disabled:opacity-100">No prize</Pill>
@@ -396,7 +400,6 @@ export function TournamentForm({ initial, banner, token, mode, hasEntries = fals
           ) : form.prizes.length < 10 && (
             <Button type="button" size="sm" variant="ghost" onClick={() => patch({ prizes: [...form.prizes, ""] })}><Plus />{place(form.prizes.length)} place</Button>
           )}
-        </div>
         {message("prizes")}
       </Block>
 
@@ -515,53 +518,80 @@ export function TournamentForm({ initial, banner, token, mode, hasEntries = fals
     </div>
   );
 
-  const parts = [gameStep, whenStep, entryStep];
-  const alert = error && <p role="alert" className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-[13px] font-medium text-red-300">{error}</p>;
-  const bar = "sticky -bottom-4 z-10 -mx-1 mt-6 flex flex-wrap items-center gap-2 border-t border-border bg-background px-1 py-3 md:-bottom-6";
-  /** What is chosen so far, always in view above the buttons. */
-  const summary = [name(form), step > 0 && form.start && `${form.start.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}, ${clock(form.start)}`,
-    step > 0 && `${versus(size)}, ${form.teams || "0"} ${unit}`, step > 1 && (!form.charge ? "Free entry" : Number(form.fee) ? `${rupees(Number(form.fee))} entry` : "Entry fee")].filter(Boolean).join("  ·  ");
+  const picked = !creating || reached > 0 || form.game === "other";
+  const day = (date: Date) => date.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+  const when = (date: Date | null) => (date ? `${day(date)}, ${clock(date)}` : "Not set");
+  const entry = !form.charge ? "Free" : Number(form.fee) ? `${rupees(Number(form.fee))} a ${size === 1 ? "player" : "team"}` : "Fee not set";
+  const facts = [
+    ["Game", picked ? name(form) : "Not picked yet"],
+    ["Starts", when(form.start)],
+    ["Ends", when(form.end)],
+    ["Entries close", when(form.deadline)],
+    [size === 1 ? "Players" : "Teams", `Up to ${form.teams || 0}, ${versus(size)}`],
+    ["Format", FORMAT_LABEL[form.format]],
+    ["Entry", entry],
+    ["Prizes", form.prizes.map((p, i) => p.trim() && `${place(i)}: ${/^\d+$/.test(p.trim()) ? rupees(Number(p)) : p.trim()}`).filter(Boolean).join(", ") || "None"],
+  ];
 
-  if (!creating) {
-    return (
-      <div ref={root} className="tournament-create mx-auto w-full max-w-[860px] pt-3">
-        <div className="space-y-6"><Block title="Game">{gameStep}</Block>{whenStep}{entryStep}</div>
-        <div className={bar}>
-          <div className="w-full empty:hidden">{alert}</div>
-          <Button type="button" variant="ghost" onClick={onCancel} disabled={!!saving}>Back</Button>
-          <Button type="button" className="ml-auto" onClick={() => save()} disabled={!token || !!saving}>{saving ? "Saving…" : "Save changes"}</Button>
-        </div>
-      </div>
-    );
-  }
   return (
-    <div ref={root} className="tournament-create mx-auto w-full max-w-[860px] pt-3">
-      <ol className="mb-6 grid grid-cols-3 gap-2" aria-label="Steps">
-        {STEPS.map((title, i) => (
-          <li key={title}>
-            <button type="button" disabled={i > reached || !!saving} aria-current={i === step ? "step" : undefined} onClick={() => (i > step ? next() : go(i))}
-              className={cn("w-full border-t-2 pt-2 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:cursor-default",
-                i <= step ? "border-primary" : "border-border", i === step ? "font-semibold text-foreground" : "text-muted-foreground")}>
-              {i + 1}. {title}
-            </button>
-          </li>
-        ))}
-      </ol>
-      <h2 ref={heading} tabIndex={-1} className="mb-4 text-lg font-semibold text-foreground outline-none">{["Which game?", "When, and how many?", "Entry, prizes and publish"][step]}</h2>
-      <form noValidate onSubmit={(e) => { e.preventDefault(); if (step < 2) next(); }}>
-        {parts[step]}
-        <div className={bar}>
-          <div className="w-full empty:hidden">{alert}</div>
-          <Button type="button" variant="ghost" onClick={() => (step ? go(step - 1) : onCancel())} disabled={!!saving}><ArrowLeft />{step ? "Back" : "Cancel"}</Button>
-          <p className="order-first w-full truncate text-xs text-muted-foreground sm:order-none sm:w-auto sm:flex-1 sm:text-center">{step || reached ? summary : ""}</p>
-          {step < 2 ? <Button type="submit" className="ml-auto sm:ml-0">Next<ArrowRight /></Button> : (
-            <div className="ml-auto flex gap-2 sm:ml-0">
-              <Button type="button" variant="outline" onClick={() => save("draft")} disabled={!token || !!saving}>{saving === "draft" ? "Saving…" : "Save draft"}</Button>
-              <Button type="button" onClick={() => save("published")} disabled={!token || !!saving}>{saving === "published" ? "Publishing…" : "Publish"}</Button>
+    <div ref={root} className="tournament-create w-full">
+      {creating && (
+        <nav aria-label="Steps" className="mb-3 flex">
+          <ol className="flex max-w-full gap-0.5 overflow-x-auto rounded-xl border border-white/[0.07] bg-white/[0.025] p-1 [scrollbar-width:none]">
+            {STEPS.map((title, i) => (
+              <li key={title} className="shrink-0">
+                <button type="button" disabled={i > reached || !!saving} aria-current={i === step ? "step" : undefined} onClick={() => (i > step ? next() : go(i))}
+                  className={cn("inline-flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:cursor-default sm:px-3.5",
+                    i === step ? "bg-white/[0.09] text-foreground ring-1 ring-white/[0.08]" : "text-muted-foreground enabled:hover:bg-white/[0.04] enabled:hover:text-foreground")}>
+                  <span className={cn("hidden h-5 w-5 place-items-center rounded-full text-[11px] font-semibold tabular-nums sm:grid",
+                    i === step ? "bg-primary text-primary-foreground" : i < step ? "bg-primary/20 text-primary" : "bg-white/[0.07]")}>{i < step ? <Check className="h-3 w-3" /> : i + 1}</span>
+                  {title}
+                </button>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      )}
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <form noValidate className="gaming-panel min-w-0 rounded-xl border border-border" onSubmit={(e) => { e.preventDefault(); if (creating && step < 2) next(); }}>
+          <div className="p-4">
+            {creating ? (
+              <>
+                <h2 ref={heading} tabIndex={-1} className="mb-4 text-base font-semibold text-foreground outline-none">{["Which game?", "When, and how many?", "Entry, prizes and publish"][step]}</h2>
+                {[gameStep, whenStep, entryStep][step]}
+              </>
+            ) : <div className="space-y-6"><Block title="Game">{gameStep}</Block>{whenStep}{entryStep}</div>}
+          </div>
+          {/* The offsets cover the page's own bottom padding, so nothing shows below the buttons. */}
+          <div className="sticky -bottom-4 z-10 rounded-b-xl border-t border-border bg-card px-4 py-3 md:-bottom-5">
+            {error && <p role="alert" className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-[13px] font-medium text-red-300">{error}</p>}
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="ghost" onClick={() => (creating && step ? go(step - 1) : onCancel())} disabled={!!saving}><ArrowLeft />{creating && !step ? "Cancel" : "Back"}</Button>
+              <div className="ml-auto flex gap-2">
+                {!creating ? <Button type="button" onClick={() => save()} disabled={!token || !!saving}>{saving ? "Saving…" : "Save changes"}</Button>
+                  : step < 2 ? <Button type="submit">Next<ArrowRight /></Button> : (
+                    <>
+                      <Button type="button" variant="outline" onClick={() => save("draft")} disabled={!token || !!saving}>{saving === "draft" ? "Saving…" : "Save draft"}</Button>
+                      <Button type="button" onClick={() => save("published")} disabled={!token || !!saving}>{saving === "published" ? "Publishing…" : "Publish"}</Button>
+                    </>
+                  )}
+              </div>
             </div>
-          )}
-        </div>
-      </form>
+          </div>
+        </form>
+        <aside aria-label="Your tournament" className={cn("gaming-panel rounded-xl border border-border p-4 xl:sticky xl:top-0", creating && step < 2 && "hidden xl:block")}>
+          <p className="text-xs text-muted-foreground">Your tournament</p>
+          <p className="mt-0.5 break-words text-base font-semibold text-foreground">{picked ? form.title.trim() || "No name yet" : "New tournament"}</p>
+          <dl className="mt-3 divide-y divide-border border-t border-border text-[13px]">
+            {facts.map(([term, value]) => (
+              <div key={term} className="flex justify-between gap-4 py-2">
+                <dt className="shrink-0 text-muted-foreground">{term}</dt>
+                <dd className="min-w-0 break-words text-right font-medium text-foreground">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </aside>
+      </div>
     </div>
   );
 }
