@@ -77,7 +77,7 @@ export default function DiscardTransactionDialog({ vendorId, transactionIds, kep
               <Input value={note} maxLength={150} disabled={saving} onChange={(e) => setNote(e.target.value)} placeholder="Add details for your records" className="mt-1 h-9" />
             </label>
             <ul className="space-y-1 text-xs text-muted-foreground">
-              <li>This removes the whole bill. Your name, the reason and a copy stay in Activity history.</li>
+              <li>This removes the whole bill. Your name, the reason and a copy stay in the Discarded tab.</li>
               {bill.notes.map((line) => <li key={line}>{line}</li>)}
               {kept !== 0 && <li>{rupeeText(kept)} recorded in the cafe wallet stays, because wallet records can&apos;t be removed.</li>}
             </ul>

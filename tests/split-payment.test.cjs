@@ -3,7 +3,7 @@ const load=(fetch)=>{
   const mod={exports:{}},source=fs.readFileSync(path.join(__dirname,'../lib/split-payment.ts'),'utf8')
   const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
   const stubs={'@/src/config/env':{BOOKING_URL:'https://b'},'@/lib/credit-auth':{creditAuthHeaders:()=>({})}}
-  vm.runInNewContext(js,{module:mod,exports:mod.exports,require:n=>stubs[n],fetch,console})
+  vm.runInNewContext(js,{module:mod,exports:mod.exports,require:n=>stubs[n],fetch,console,URLSearchParams})
   return mod.exports
 }
 const plain=v=>JSON.parse(JSON.stringify(v)),lib=load()
@@ -112,4 +112,13 @@ test('saved shares open again for editing',()=>{
   assert.equal(lib.savedShares(paid,squad,480),null)
   assert.equal(lib.savedShares([],squad,500),null)
   assert.equal(lib.savedShares([{player:9,mode:'cash',amount:500}],squad,500),null)
+})
+
+test('the discarded list searches on the server and explains an old service',async()=>{
+  let url;const ok=load(async u=>{url=u;return{ok:true,status:200,json:async()=>({items:[],total:0})}})
+  await ok.loadDiscarded(1,2,'#12 a');assert.equal(url,'https://b/api/vendor/1/desk-payments/discarded?page=2&q=%2312+a')
+  await assert.rejects(load(async()=>({ok:false,status:404,json:async()=>null})).loadDiscarded(1,1,''),/latest booking service/)
+  await assert.rejects(load(async()=>({ok:false,status:403,json:async()=>({error:'Only the owner'})})).loadDiscarded(1,1,''),/Only the owner/)
+  const [row]=lib.discardedCharges({customer:'A',booking_id:3,charges:[{id:1,type:'direct',amount:5,mode:'cash',use_case:'cash',status:'completed',source:'dashboard',part:true}]})
+  assert.deepEqual([row.bookingId,row.amount,row.modeOfPayment,row.splitOf],[3,5,'cash',1])
 })
