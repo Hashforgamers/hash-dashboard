@@ -66,7 +66,7 @@ export function KnockoutPanel({ detail, run, busy, base }: PanelProps) {
                 <p key={i} className="text-muted-foreground"><span className="text-foreground">{r.team_name}</span> says {name(m, r.winner_team_id)} won{r.team_a_score != null && r.team_b_score != null ? ` ${r.team_a_score}:${r.team_b_score}` : ""}, {shortTime(r.created_at)}.
                   {r.notes ? ` “${r.notes}”` : ""}{safeLink(r.screenshot_url) && <a href={safeLink(r.screenshot_url)!} target="_blank" rel="noopener noreferrer nofollow" className="ml-1.5 inline-flex items-center gap-1 text-primary hover:underline">Proof<ExternalLink className="h-3 w-3" /></a>}</p>
               ))}
-              {m.disputes.map((d, i) => <p key={`d${i}`} className="text-amber-100"><span className="font-semibold">{d.team_name}</span> disputes it: {d.reason || "no reason given"}</p>)}
+              {m.disputes.filter((d) => d.reason !== "Captain result mismatch").map((d, i) => <p key={`d${i}`} className="text-amber-100"><span className="font-semibold">{d.team_name}</span> disputes it: {d.reason || "no reason given"}</p>)}
             </div>
           ))}
         </section>

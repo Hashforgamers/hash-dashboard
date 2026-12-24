@@ -15,6 +15,7 @@ import { errorField, hostApi, type Me, type Organizer } from "@/lib/organizer-ap
 import { KINDS } from "@/lib/organizer-setup";
 import { GAMES } from "@/lib/tournament-setup";
 import { sanitizePhoneInput } from "@/lib/validation";
+import { cn } from "@/lib/utils";
 
 type TextKey = "name" | "contact_name" | "phone" | "city" | "about" | "logo_url" | "website_url" | "instagram_url" | "discord_url" | "youtube_url" | "experience" | "registration_number";
 const TEXTS: TextKey[] = ["name", "contact_name", "phone", "city", "about", "logo_url", "website_url", "instagram_url", "discord_url", "youtube_url", "experience", "registration_number"];
@@ -95,7 +96,7 @@ export default function ProfilePage() {
           <span className={caption}>Games you run</span>
           <div className="flex flex-wrap gap-2">{GAMES.map((g) => <Pill key={g.slug} on={form.games.includes(g.slug)} disabled={locked}
             onClick={() => patch({ games: form.games.includes(g.slug) ? form.games.filter((x) => x !== g.slug) : [...form.games, g.slug] })}>{g.label}</Pill>)}</div>
-          <input aria-label="Other games" className={`${input} mt-2 max-w-sm`} maxLength={200} disabled={locked} placeholder="Other games, with a comma between them" value={form.other} onChange={(e) => patch({ other: e.target.value })} />
+          <input aria-label="Other games" className={cn(input, "mt-2 max-w-sm")} maxLength={200} disabled={locked} placeholder="Other games, with a comma between them" value={form.other} onChange={(e) => patch({ other: e.target.value })} />
           <FieldError message={errors.games} className="mt-1" />
         </div>
         <div className="grid gap-3 sm:grid-cols-2">

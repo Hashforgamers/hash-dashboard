@@ -13,6 +13,7 @@ import { hostApi, type HostEvent } from "@/lib/organizer-api";
 import { STATUS_LABEL, STATUS_TONE, gameLabel, rupees } from "@/lib/tournament-setup";
 import { cn } from "@/lib/utils";
 
+const shown = (e: { status: keyof typeof STATUS_LABEL; attention?: { playing: boolean } }) => (e.status === "published" && e.attention?.playing ? "ongoing" : e.status);
 const ORDER = ["ongoing", "published", "draft", "completed", "canceled"];
 
 export default function OrganizerHome() {
@@ -23,7 +24,7 @@ export default function OrganizerHome() {
     try { setRows(await hostApi<HostEvent[]>("/tournaments")); setError(""); } catch (cause) { setError(problem(cause)); }
   }, []);
   useEffect(() => { void load(); }, [load]);
-  const sorted = [...(rows || [])].sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status)
+  const sorted = [...(rows || [])].sort((a, b) => ORDER.indexOf(shown(a)) - ORDER.indexOf(shown(b))
     || (["completed", "canceled"].includes(a.status) ? -1 : 1) * (Date.parse(a.start_at) - Date.parse(b.start_at)));
 
   return (
@@ -40,7 +41,7 @@ export default function OrganizerHome() {
               <li key={e.id}>
                 <Link href={`/organizer/tournaments/${e.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3 hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60">
                   <span className="min-w-[220px] flex-1">
-                    <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">{e.title}<Badge variant={STATUS_TONE[e.status]}>{STATUS_LABEL[e.status]}</Badge></span>
+                    <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">{e.title}<Badge variant={STATUS_TONE[shown(e)]}>{STATUS_LABEL[shown(e)]}</Badge></span>
                     <span className="mt-0.5 block text-xs text-muted-foreground">
                       {[gameLabel(e.game), shortTime(e.start_at), e.venue_type === "venue" ? e.venue : "Online", e.prize_pool ? `${rupees(e.prize_pool)} in prizes` : null].filter(Boolean).join(" · ")}
                     </span>

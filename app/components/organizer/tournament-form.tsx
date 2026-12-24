@@ -10,6 +10,7 @@ import { FieldError, invalidProps } from "@/components/ui/field-error";
 import { errorField, uploadHostImage, type HostStatus } from "@/lib/organizer-api";
 import { HOST_FIELD_OF, POINT_PRESETS, ROOM_SIZE, defaultPoints, hostErrors, hostPayload, type HostErrors, type HostForm } from "@/lib/organizer-setup";
 import { FORMAT_LABEL, GAMES, cleanPrizes, localDateTime, suggestedSchedule, type Format } from "@/lib/tournament-setup";
+import { cn } from "@/lib/utils";
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -109,7 +110,7 @@ export function OrganizerTournamentForm({ initial, status, hostStatus, hasEntrie
             <span className={caption}>Team size</span>
             <div className="flex flex-wrap items-center gap-2">
               {TEAM_SIZES.map(([n, label]) => <Pill key={n} on={form.teamSize === n} disabled={hasEntries} onClick={() => patch({ teamSize: n })}>{label}</Pill>)}
-              <input aria-label="Players in a team" type="number" min={1} max={20} className={`${input} w-20`} disabled={hasEntries} value={form.teamSize} onChange={(e) => patch({ teamSize: e.target.value })} {...invalidProps(errors.teamSize, "t-teamSize-error")} />
+              <input aria-label="Players in a team" type="number" min={1} max={20} className={cn(input, "w-20")} disabled={hasEntries} value={form.teamSize} onChange={(e) => patch({ teamSize: e.target.value })} {...invalidProps(errors.teamSize, "t-teamSize-error")} />
             </div>
             <FieldError id="t-teamSize-error" message={errors.teamSize} className="mt-1" />
             {hasEntries && <p className="mt-1 text-xs text-muted-foreground">Teams have entered, so the team size and the fee can no longer change.</p>}
@@ -175,7 +176,7 @@ export function OrganizerTournamentForm({ initial, status, hostStatus, hasEntrie
           <div className="flex flex-wrap items-center gap-2">
             <Pill on={!form.charge} disabled={hasEntries} onClick={() => patch({ charge: false })}>Free</Pill>
             <Pill on={form.charge} disabled={hasEntries || (hasPrizes && !form.charge)} onClick={() => patch({ charge: true })}>Entry fee</Pill>
-            {form.charge && <span className="flex items-center gap-2 text-[13px] text-muted-foreground">₹<input aria-label="Fee for each team" inputMode="decimal" disabled={hasEntries} className={`${input} w-24`} value={form.fee} onChange={(e) => patch({ fee: e.target.value })} {...invalidProps(errors.fee, "t-fee-error")} />a team</span>}
+            {form.charge && <span className="flex items-center gap-2 text-[13px] text-muted-foreground">₹<input aria-label="Fee for each team" inputMode="decimal" disabled={hasEntries} className={cn(input, "w-24")} value={form.fee} onChange={(e) => patch({ fee: e.target.value })} {...invalidProps(errors.fee, "t-fee-error")} />a team</span>}
           </div>
           <FieldError id="t-fee-error" message={errors.fee} className="mt-1" />
           <p className="mt-1.5 text-xs text-muted-foreground">

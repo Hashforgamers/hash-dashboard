@@ -22,7 +22,7 @@ export interface HostEvent extends Omit<EventItem, "prize_source" | "payment_mod
   prize_source?: string; payment_mode?: string; qr_code_url?: string | null;
   venue_type: "online" | "venue"; venue: string | null; stream_url: string | null; discord_url: string | null;
   entry_approval: boolean; points_system: PointsSystem | null;
-  attention?: { pending: number; disputes: number; prizes_due: number };
+  attention?: { pending: number; disputes: number; prizes_due: number; playing: boolean };
 }
 export interface CaptainReport {
   team_id: string; team_name: string | null; winner_team_id: string | null; team_a_score: number | null; team_b_score: number | null;

@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { hostApi, type PrizeWinner } from "@/lib/organizer-api";
 import { prizeText } from "@/lib/tournament-setup";
+import { cn } from "@/lib/utils";
 
 /** Publish who won, then keep track of every prize until the team has it. */
 export function PrizesPanel({ detail, run, busy, base }: PanelProps) {
@@ -42,7 +43,7 @@ export function PrizesPanel({ detail, run, busy, base }: PanelProps) {
           ))}
         </ol>
         <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
-          <span>The result is public. The team is asked to confirm each prize you mark as paid, and both show on your page.</span>
+          <span>The result is public.{!!event.prize_breakdown?.length && " The team is asked to confirm each prize you mark as paid, and both show on your page."}</span>
           {can("manager") && !winners.some((w) => w.prize_paid_at) && <Button type="button" size="sm" variant="outline" onClick={() => setEditing(true)}>Correct the results</Button>}
         </div>
         {paying && <PayDialog winner={paying} onClose={() => setPaying(null)} onPaid={async (reference) => { if (await run("pay", () => hostApi(`${base}/prizes/${paying.rank}`, "PATCH", { paid: true, reference }), "Prize marked as paid")) setPaying(null); }} />}
@@ -72,7 +73,7 @@ export function PrizesPanel({ detail, run, busy, base }: PanelProps) {
         return (
           <label key={i} className="flex items-center gap-3">
             <span className="w-28 shrink-0 text-[13px]">{place(i + 1)}{prize && <span className="block truncate text-xs text-muted-foreground">{prizeText(prize)}</span>}</span>
-            <select className={`${input} min-w-0 flex-1`} value={current[i] || ""} aria-label={`${place(i + 1)} place`} onChange={(e) => setPicks(Array.from({ length: rows }, (_, n) => (n === i ? e.target.value : current[n] || "")))}>
+            <select className={cn(input, "min-w-0 flex-1")} value={current[i] || ""} aria-label={`${place(i + 1)} place`} onChange={(e) => setPicks(Array.from({ length: rows }, (_, n) => (n === i ? e.target.value : current[n] || "")))}>
               <option value="">{i === 0 ? "Choose a team" : "Nobody"}</option>
               {teams.map((t) => <option key={t.team_id} value={t.team_id}>{t.team_name || t.contact_name}</option>)}
             </select>

@@ -13,6 +13,7 @@ import type { Registration } from "@/lib/event-api";
 import { hostApi, type HostDetail } from "@/lib/organizer-api";
 import { parseTeamLines } from "@/lib/organizer-setup";
 import { entriesCsv } from "@/lib/tournament-setup";
+import { cn } from "@/lib/utils";
 
 export interface PanelProps { detail: HostDetail; run: Run; busy: string | null; base: string }
 
@@ -59,7 +60,7 @@ export function TeamsPanel({ detail, run, busy, base }: PanelProps) {
           <Search aria-hidden className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input aria-label="Search teams" className={`${input} pl-9`} placeholder="Search team, player or phone" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        <select aria-label="Show" className={`${input} w-40`} value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>{FILTERS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+        <select aria-label="Show" className={cn(input, "w-40")} value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>{FILTERS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
         {manager && registrations.length > 0 && <Button type="button" variant="outline" onClick={downloadCsv}><Download />CSV</Button>}
         {manager && open && !drawn && <Button type="button" onClick={() => setAdding(true)}><Plus />Add teams</Button>}
       </div>
@@ -150,6 +151,8 @@ function AddTeams({ base, left, onClose }: { base: string; left: number; onClose
   const [text, setText] = useState("");
   const [progress, setProgress] = useState<string | null>(null);
   const [failed, setFailed] = useState<string[]>([]);
+  const [added, setAdded] = useState(0);
+  const free = left - added;
   const teams = parseTeamLines(text);
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,6 +168,7 @@ function AddTeams({ base, left, onClose }: { base: string; left: number; onClose
       }
     }
     setProgress(null);
+    setAdded((n) => n + teams.length - bad.length);
     if (!bad.length) return onClose();
     setFailed(bad);
     setText(rest.join("\n"));
@@ -177,12 +181,12 @@ function AddTeams({ base, left, onClose }: { base: string; left: number; onClose
           <div>
             <label className={caption} htmlFor="add-teams">One team on each line. A phone number after a comma is optional.</label>
             <textarea id="add-teams" autoFocus rows={8} className={area} placeholder={"Team Alpha, 98XXXXXX10\nTeam Bravo"} value={text} onChange={(e) => setText(e.target.value)} />
-            <p className="mt-1 text-xs text-muted-foreground">{left} places left. You can paste two columns from a sheet.</p>
+            <p className="mt-1 text-xs text-muted-foreground">{free} {free === 1 ? "place" : "places"} left. You can paste two columns from a sheet.</p>
           </div>
           {failed.length > 0 && <div role="alert" className="space-y-0.5 text-xs text-red-400">{failed.map((line) => <p key={line}>{line}</p>)}</div>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={!!progress} onClick={onClose}>Close</Button>
-            <Button type="submit" disabled={!teams.length || !!progress || teams.length > left}>{progress || (teams.length > left ? `Only ${left} places left` : `Add ${teams.length || ""} ${teams.length === 1 ? "team" : "teams"}`)}</Button>
+            <Button type="submit" disabled={!teams.length || !!progress || teams.length > free}>{progress || (teams.length > free ? `Only ${free} left` : `Add ${teams.length || ""} ${teams.length === 1 ? "team" : "teams"}`)}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

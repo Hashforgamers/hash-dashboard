@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HashLoader } from "@/components/ui/hash-loader";
 import { clearHostToken, errorField, hostApi, type Activity, type HostMember, type HostRole } from "@/lib/organizer-api";
+import { cn } from "@/lib/utils";
 
 const ROLES: [HostRole, string, string][] = [
   ["owner", "Owner", "Everything, also the team and the organization details."],
@@ -61,12 +62,12 @@ export default function TeamPage() {
       )}
       <ul className="divide-y divide-border rounded-xl border border-border">
         {team.map((m) => (
-          <li key={m.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
-            <span className="min-w-[200px] flex-1">
+          <li key={m.id} className="flex items-center gap-3 px-4 py-2.5">
+            <span className="min-w-0 flex-1 break-words">
               <span className="block text-[13px] font-semibold">{m.name || m.email}{m.id === me.member.id && <span className="font-normal text-muted-foreground"> (you)</span>}</span>
               <span className="text-xs text-muted-foreground">{m.name ? `${m.email} · ` : ""}{m.last_login_at ? `last here ${shortTime(m.last_login_at)}` : "has not signed in yet"}</span>
             </span>
-            {owner ? <select aria-label={`Role of ${m.name || m.email}`} className={`${input} w-32`} value={m.role} disabled={!!busy}
+            {owner ? <select aria-label={`Role of ${m.name || m.email}`} className={cn(input, "w-32")} value={m.role} disabled={!!busy}
               onChange={(e) => run(`role-${m.id}`, () => hostApi(`/team/${m.id}`, "PATCH", { role: e.target.value }), "Role changed")}>{ROLES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
               : <Badge variant="neutral">{ROLES.find(([id]) => id === m.role)?.[1]}</Badge>}
             {owner && m.id !== me.member.id && <Button type="button" size="icon-sm" variant="ghost" aria-label={`Remove ${m.name || m.email}`} disabled={!!busy}

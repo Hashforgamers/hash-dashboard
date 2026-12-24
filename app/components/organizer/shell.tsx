@@ -74,7 +74,8 @@ export function OrganizerShell({ children }: { children: React.ReactNode }) {
           {organizer.status === "suspended" && (
             <div role="status" className="rounded-xl border border-red-400/40 bg-red-500/10 px-4 py-3 text-[13px] text-red-100">
               <p className="font-semibold">Hash has suspended this account</p>
-              <p className="mt-0.5">{organizer.review_note || "Contact Hash support."} You can still see everything, cancel tournaments and mark prizes as paid.</p>
+              <p className="mt-0.5">{organizer.review_note || "Contact Hash support."}</p>
+              <p className="mt-0.5 text-red-100/80">You can still see everything, cancel tournaments and mark prizes as paid.</p>
             </div>
           )}
           {children}

@@ -97,7 +97,7 @@ export function hostNextStep(d: Pick<HostDetail, "event" | "registrations" | "ma
     const left = points ? last.groups.flatMap((g) => g.lobbies).filter((m) => !m.results_at).length : matches.filter((m) => !m.winner_team_id && !m.is_bye).length;
     if (left) return { title: `${left} ${left === 1 ? "match" : "matches"} to play`, hint: "Open the room for the teams, then enter the result.", tab: "play", action: points ? "Open groups" : "Open bracket" };
     return points && last.group_count > 1
-      ? { title: `${last.name} is finished`, hint: "Choose the teams that go through, or publish the results.", tab: "play", action: "Next stage" }
+      ? { title: `${last.name}: all matches are played`, hint: "Choose the teams that go through, or publish the results.", tab: "play", action: "Next stage" }
       : { title: "All matches are played", hint: "Check the winners and publish them.", tab: "results", action: "Publish results" };
   }
   if (waiting) return { title: `${waiting} ${waiting === 1 ? "team is" : "teams are"} waiting`, hint: event.registration_fee ? "Mark the fee as paid, or accept them." : "Accept or refuse them.", tab: "teams", action: "Check entries" };

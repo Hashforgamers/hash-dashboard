@@ -135,7 +135,7 @@ function FirstDraw({ event, confirmed, here, waiting, busy, onDraw }: { event: H
       <label className="flex items-start gap-2 text-[13px]"><input type="checkbox" className="mt-1" checked={onlyHere} onChange={(e) => setOnlyHere(e.target.checked)} /><span>Only teams that checked in <span className="text-muted-foreground">({here} of {confirmed})</span></span></label>
       <label className="flex items-start gap-2 text-[13px]"><input type="checkbox" className="mt-1" checked={shuffle} onChange={(e) => setShuffle(e.target.checked)} /><span>Random draw <span className="text-muted-foreground">(off: in the order they entered)</span></span></label>
       <Field id="g-count" label="Number of groups" hint={valid ? `${count} teams, ${n === 1 ? "all in one room" : `about ${Math.ceil(count / n)} in each group`}` : undefined}>
-        {(p) => <input {...p} type="number" min={1} max={64} className={`${input} max-w-[120px]`} value={groups} onChange={(e) => setTyped(e.target.value)} />}</Field>
+        {(p) => <input {...p} type="number" min={1} max={64} className={cn(input, "max-w-[120px]")} value={groups} onChange={(e) => setTyped(e.target.value)} />}</Field>
       {waiting > 0 && <p className="text-xs text-amber-200">{waiting} {waiting === 1 ? "team is" : "teams are"} still waiting and will be left out. Accept them under Teams first.</p>}
       <Button type="button" disabled={!!busy || !valid} onClick={() => onDraw({ name: n === 1 ? "Main stage" : "Groups", group_count: n, shuffle, require_check_in: onlyHere })}>{count < 2 ? "At least 2 teams are needed" : `Draw ${count} teams`}</Button>
     </div>
