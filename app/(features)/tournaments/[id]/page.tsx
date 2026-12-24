@@ -1,912 +1,201 @@
-'use client';
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { MoreHorizontal, Pencil, QrCode, Swords, Trophy, Users } from "lucide-react";
+import { toast } from "sonner";
+import { DashboardLayout } from "@/app/(layout)/dashboard-layout";
+import { confirmDialog } from "@/app/components/confirm-dialog";
+import { PageHeader } from "@/app/components/page-header";
+import { SectionTabs } from "@/app/components/section-tabs";
+import { BracketTab } from "@/app/components/tournament/bracket";
+import { EntriesTab, type Run } from "@/app/components/tournament/entries";
+import { PointsTab, ResultsTab } from "@/app/components/tournament/results";
+import { ShareTab } from "@/app/components/tournament/share";
+import { useDashboardData } from "@/app/context/DashboardDataContext";
+import { useModuleCache } from "@/app/hooks/useModuleCache";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { HashLoader } from "@/components/ui/hash-loader";
-import { buttonVariants } from "@/components/ui/button-variants";
-import { cn } from "@/lib/utils";
-
-import { useCallback, useState, useEffect } from 'react';
-import { useRouter, useParams } from 'next/navigation';
+import { useEventsToken } from "@/hooks/useEventsToken";
 import {
-  Home, Search, Trophy,
-  Users, Download, CheckCircle2, XCircle,
-  Clock, CreditCard, ImageIcon, Sparkles,
-} from 'lucide-react';
-import { useEventsToken } from '@/hooks/useEventsToken';
-import {
-  EventItem, Registration,
-  EventStatus, RegistrationStatus, PaymentStatus,
-  TeamItem, publishResults, WinnerInput,
-  getTournamentDetail, openCheckIn, closeCheckIn, generateBracket,
-  startMatch, submitAdminMatchResult, resolveMatchDispute, TournamentMatch,
-  TournamentDetail, updateEvent, withEffectiveEventStatus,
-} from '@/lib/event-api';
-import { cafeIdFromToken } from "@/lib/cafe-id";
-import { DashboardLayout } from '@/app/(layout)/dashboard-layout';
-import { useModuleCache } from '@/app/hooks/useModuleCache';
-import { useDashboardData } from '@/app/context/DashboardDataContext';
+  cancelEvent, deleteDraftEvent, getTournamentDetail, getWinners, updateEvent, type PublishedWinner, type TournamentDetail,
+} from "@/lib/event-api";
+import { STATUS_LABEL, STATUS_TONE, entriesCsv, gameLabel, nextStep, prizeText, rupees, type DetailTab } from "@/lib/tournament-setup";
 
+const REFRESH_MS = 20_000;
 
-
-import { InlineSkeleton } from "@/components/ui/section-skeleton"
-
-// ─── Badge maps ───────────────────────────────────────────────────────────────
-const EVENT_STATUS_BADGE: Record<EventStatus, string> = {
-  draft:     'bg-muted/20 text-muted-foreground border border-border',
-  published: 'bg-primary/20 text-primary border border-border',
-  ongoing:   'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30',
-  completed: 'bg-purple-500/20 text-purple-300 border border-purple-500/30',
-  canceled:  'bg-red-500/20 text-red-300 border border-red-500/30',
-};
-
-const EVENT_STATUS_LABEL: Record<EventStatus, string> = {
-  draft: 'Draft',
-  published: 'Published',
-  ongoing: 'Live',
-  completed: 'Completed',
-  canceled: 'Canceled',
-};
-
-const EVENT_STATUS_HELP: Record<EventStatus, string> = {
-  draft: 'Hidden from public registration until you publish.',
-  published: 'Visible to players and open for registration.',
-  ongoing: 'Tournament is live and ready for match operations.',
-  completed: 'Tournament is finished and results are final.',
-  canceled: 'Tournament is stopped and should not accept operations.',
-};
-
-const EVENT_STATUS_FLOW: EventStatus[] = ['draft', 'published', 'ongoing', 'completed', 'canceled'];
-
-const REG_BADGE: Record<RegistrationStatus, string> = {
-  confirmed: 'bg-emerald-500/20 text-emerald-400',
-  pending:   'bg-amber-500/20 text-amber-400',
-  rejected:  'bg-red-500/20 text-red-400',
-  canceled:  'bg-muted/20 text-muted-foreground',
-};
-
-const PAY_BADGE: Record<PaymentStatus, string> = {
-  paid:     'bg-emerald-500/20 text-emerald-400',
-  pending:  'bg-amber-500/20 text-amber-400',
-  failed:   'bg-red-500/20 text-red-400',
-  refunded: 'bg-purple-500/20 text-purple-400',
-};
-
-const REG_ICON: Record<RegistrationStatus, React.ReactNode> = {
-  confirmed: <CheckCircle2 className="w-3 h-3" />,
-  pending:   <Clock        className="w-3 h-3" />,
-  rejected:  <XCircle      className="w-3 h-3" />,
-  canceled:  <XCircle      className="w-3 h-3" />,
-};
-
-// ─── Page ─────────────────────────────────────────────────────────────────────
-export default function TournamentDetailPage() {
-  const router  = useRouter();
-  const params  = useParams();
-  const eventId = params.id as string;
- const [vendorId, setVendorId] = useState<number | null>(null)
-  const { vendorId: cachedVendorId } = useDashboardData();
-  const { token, loading: tokenLoading } = useEventsToken(vendorId);
-
-  const [event,         setEvent]         = useState<EventItem | null>(null);
-  const [registrations, setRegistrations] = useState<Registration[]>([]);
-  const [loadingEvent,  setLoadingEvent]  = useState(true);
-  const [loadingRegs,   setLoadingRegs]   = useState(true);
-  const [teams,         setTeams]         = useState<TeamItem[]>([]);
-  const [matches,       setMatches]       = useState<TournamentMatch[]>([]);
-  const [loadingTeams,  setLoadingTeams]  = useState(true);
-  const [loadingMatches,setLoadingMatches]= useState(true);
-  const [search,        setSearch]        = useState('');
-  const [regFilter,     setRegFilter]     = useState('');
-  const [publishError,  setPublishError]  = useState<string | null>(null);
-  const [engineError,   setEngineError]   = useState<string | null>(null);
-  const [engineBusy,    setEngineBusy]    = useState<string | null>(null);
-  const [statusBusy,    setStatusBusy]    = useState<EventStatus | null>(null);
-  const [statusError,   setStatusError]   = useState<string | null>(null);
-  const [requireCheckInForBracket, setRequireCheckInForBracket] = useState(false);
-  const [selectedWinners, setSelectedWinners] = useState<Record<string, string>>({});
-  const [publishing,    setPublishing]    = useState(false);
-  const [winners,       setWinners]       = useState<WinnerInput[]>([
-    { rank: 1, team_id: '', verified_snapshot: '' },
-    { rank: 2, team_id: '', verified_snapshot: '' },
-    { rank: 3, team_id: '', verified_snapshot: '' },
-  ]);
-
-  // Fetch event
-        useEffect(() => {
-      if (cachedVendorId) {
-        setVendorId(cachedVendorId);
-        return;
-      }
-      const token = localStorage.getItem("jwtToken")
-      if (token) {
-        try {
-          setVendorId(cafeIdFromToken(token))
-        } catch (error) {
-          console.error('❌ Error decoding JWT token:', error)
-        }
-      }
-    }, [cachedVendorId])
-
-  const detailKey = vendorId ? `tournament_detail:${vendorId}:${eventId}` : "tournament_detail:0";
-  const versionKey = vendorId ? `tournaments:${vendorId}` : "tournaments:0";
-
-  const { data: cachedDetail, loading: detailLoading, error: detailError, refresh: refreshDetailCache } = useModuleCache<TournamentDetail | null>(
-    detailKey,
-    async () => {
-      if (!token) return null;
-      return getTournamentDetail(token, eventId);
-    },
-    120000,
-    versionKey,
-    Boolean(token && vendorId)
-  );
-
-  const hydrateDetail = useCallback((detail: TournamentDetail | null | undefined) => {
-    if (!detail) return;
-    setEvent(detail.event ? withEffectiveEventStatus(detail.event) : null);
-    setRegistrations(detail.registrations || []);
-    setTeams(detail.teams || []);
-    setMatches(detail.matches || []);
-  }, []);
+export default function TournamentPage() {
+  const router = useRouter();
+  const id = useParams().id as string;
+  const { vendorId, bumpModuleVersion } = useDashboardData();
+  const { token, error: tokenError } = useEventsToken(vendorId);
+  const versionKey = `tournaments:${vendorId || 0}`;
+  const { data: detail, error, refresh } = useModuleCache<TournamentDetail>(
+    `tournament_detail:${vendorId || 0}:${id}`, () => getTournamentDetail(token!, id), 15_000, versionKey, Boolean(token && vendorId));
+  const [tab, setTab] = useState<DetailTab | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [winners, setWinners] = useState<PublishedWinner[] | null>(null);
+  const [canceling, setCanceling] = useState(false);
 
   useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("tab");
+    if (["entries", "play", "results", "share"].includes(wanted || "")) setTab(wanted as DetailTab);
+  }, []);
+
+  // Entries arrive from players' phones while staff watch this page.
+  useEffect(() => {
     if (!token) return;
-    hydrateDetail(cachedDetail);
-    const pending = detailLoading || (!cachedDetail && !detailError);
-    setLoadingEvent(pending);
-    setLoadingRegs(pending);
-    setLoadingTeams(pending);
-    setLoadingMatches(pending);
-  }, [token, cachedDetail, detailLoading, detailError, hydrateDetail]);
+    const timer = setInterval(() => { if (!document.hidden) void refresh(true).catch(() => undefined); }, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [token, refresh]);
 
-  // Helpers
-  const fmt = (iso: string) =>
-    new Date(iso).toLocaleDateString('en-US', {
-      month: 'long', day: 'numeric', year: 'numeric',
-    });
+  useEffect(() => {
+    if (!token || !detail) return;
+    let stale = false;
+    getWinners(token, id).then((w) => { if (!stale) setWinners(w); }).catch(() => undefined);
+    return () => { stale = true; };
+  }, [token, id, detail]);
 
-  const fmtShort = (iso: string) =>
-    new Date(iso).toLocaleDateString('en-CA'); // YYYY-MM-DD
-
-  const filteredRegs = registrations.filter((r) => {
-    const name        = (r.team_name ?? r.contact_name ?? '').toLowerCase();
-    const matchSearch = name.includes(search.toLowerCase());
-    const matchStatus = regFilter ? r.status === regFilter : true;
-    return matchSearch && matchStatus;
-  });
-
-  // Stats
-  const confirmed = registrations.filter((r) => r.status === 'confirmed').length;
-  const pending   = registrations.filter((r) => r.status === 'pending').length;
-  const paid      = registrations.filter((r) => r.payment_status === 'paid').length;
-  const checkedIn = registrations.filter((r) => r.checked_in_at).length;
-  const rounds = matches.reduce<Record<number, TournamentMatch[]>>((acc, match) => {
-    acc[match.round_number] = acc[match.round_number] || [];
-    acc[match.round_number].push(match);
-    return acc;
-  }, {});
-
-  const runEngineAction = async (key: string, action: () => Promise<unknown>) => {
-    if (!token) return;
-    setEngineError(null);
-    setEngineBusy(key);
+  const run: Run = useCallback(async (key, action, done) => {
+    setBusy(key);
     try {
       await action();
-      await refreshDetailCache(true).then(hydrateDetail).catch(() => null);
-    } catch (error: any) {
-      setEngineError(error?.message || 'Tournament engine action failed.');
+      if (done) toast.success(done);
+      return true;
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "Something went wrong. Try again.");
+      return false;
     } finally {
-      setEngineBusy(null);
+      // Also after an error: another desk may have changed it. A bump waits for a refresh already on its way.
+      bumpModuleVersion(versionKey);
+      setBusy(null);
     }
+  }, [bumpModuleVersion, versionKey]);
+
+  if (!detail || !token) {
+    const problem = tokenError || error?.message;
+    return (
+      <DashboardLayout>
+        <div className="flex flex-col items-center gap-3 py-20 text-center">
+          {problem ? (<><p className="text-[13px] text-red-300">{problem}</p><Button variant="outline" onClick={() => router.push("/tournaments")}>Back to tournaments</Button></>) : <HashLoader label="Opening tournament…" />}
+        </div>
+      </DashboardLayout>
+    );
+  }
+
+  const { event, registrations } = detail;
+  const active = registrations.filter((r) => r.status !== "canceled");
+  const here = active.filter((r) => r.checked_in_at).length;
+  const points = event.format === "points_table";
+  // Once the bracket is made no team can enter, even before the start time.
+  const badge = event.status === "published" && detail.matches.length ? "ongoing" : event.status;
+  const step = nextStep(detail, Boolean(winners?.length));
+  const current: DetailTab = tab || step.tab;
+  const paid = active.filter((r) => r.payment_status === "paid").length;
+  const fee = event.registration_fee || 0;
+  const props = { detail, token, run, busy };
+
+  const downloadCsv = () => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([entriesCsv(registrations)], { type: "text/csv" }));
+    link.download = `entries-${event.title.replace(/[^\w]+/g, "-").toLowerCase()}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   };
-
-  const handleStatusChange = async (nextStatus: EventStatus) => {
-    if (!token || !event || nextStatus === event.status) return;
-    setStatusError(null);
-    setStatusBusy(nextStatus);
-    try {
-      await updateEvent(token, eventId, { status: nextStatus });
-      setEvent((prev) => prev ? withEffectiveEventStatus({ ...prev, status: nextStatus }) : prev);
-      await refreshDetailCache(true).then(hydrateDetail).catch(() => null);
-    } catch (error: any) {
-      setStatusError(error?.message || 'Failed to update tournament status.');
-    } finally {
-      setStatusBusy(null);
-    }
-  };
-
-  const handleWinnerChange = (index: number, patch: Partial<WinnerInput>) => {
-    setWinners((prev) => {
-      const next = [...prev];
-      next[index] = { ...next[index], ...patch };
-      return next;
-    });
-  };
-
-  const handlePublishResults = async () => {
-    if (!token) return;
-    setPublishError(null);
-
-    const selected = winners
-      .map((w) => ({
-        ...w,
-        team_id: String(w.team_id || '').trim(),
-        verified_snapshot: String(w.verified_snapshot || '').trim(),
-      }))
-      .filter((w) => w.team_id);
-
-    if (selected.length === 0) {
-      setPublishError('Select at least one winner to publish.');
-      return;
-    }
-
-    const teamIds = selected.map((w) => w.team_id);
-    const dupes = teamIds.filter((id, idx) => teamIds.indexOf(id) !== idx);
-    if (dupes.length > 0) {
-      setPublishError('A team can only appear once in winners.');
-      return;
-    }
-
-    const payload = selected.map((w) => ({
-      team_id: w.team_id,
-      rank: Number(w.rank),
-      verified_snapshot: w.verified_snapshot || undefined,
-    }));
-
-    try {
-      setPublishing(true);
-      await publishResults(token, eventId, payload);
-      setEvent((prev) => prev ? { ...prev, status: 'completed' } : prev);
-    } catch (error: any) {
-      setPublishError(error?.message || 'Failed to publish results.');
-    } finally {
-      setPublishing(false);
-    }
-  };
-
-  // CSV export
-  const exportCSV = () => {
-    const headers = [
-      'Team/Player','Contact','Email','Phone',
-      'Registered','Status','Payment','Waiver',
-    ];
-    const rows = registrations.map((r) => [
-      r.team_name ?? r.contact_name ?? r.team_id,
-      r.contact_name  ?? '',
-      r.contact_email ?? '',
-      r.contact_phone ?? '',
-      fmtShort(r.created_at),
-      r.status,
-      r.payment_status,
-      r.waiver_signed ? 'Yes' : 'No',
-    ]);
-    const csv  = [headers, ...rows].map((row) => row.join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url  = URL.createObjectURL(blob);
-    const a    = document.createElement('a');
-    a.href     = url;
-    a.download = `registrations-${eventId.slice(0, 8)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  // ── Guards ────────────────────────────────────────
-  if (tokenLoading || loadingEvent) return (
-    <div className="page-container items-center justify-center">
-      <HashLoader label="Loading tournament…" />
-    </div>
-  );
-
-  if (!event) return (
-    <div className="page-container items-center justify-center">
-      <div className="content-card content-card-padding text-center max-w-sm">
-        <Trophy className="w-10 h-10 text-muted-foreground/30 mx-auto mb-3" />
-        <p className="body-text-muted mb-4">Tournament not found.</p>
-        <button
-          className="btn-primary"
-          onClick={() => router.push('/tournaments')}
-        >
-          Back to Tournaments
-        </button>
-      </div>
-    </div>
-  );
 
   return (
     <DashboardLayout>
-    <div className="tournament-detail flex-1 space-y-3 overflow-y-auto">
+      <div className="flex-1 space-y-4 pb-6">
+        <PageHeader
+          title={<span className="flex items-center gap-2">{event.title}<Badge variant={STATUS_TONE[badge]}>{STATUS_LABEL[badge]}</Badge></span>}
+          description={[
+            gameLabel(event.game),
+            new Date(event.start_at).toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }),
+            fee ? `${rupees(fee)} entry` : "Free entry",
+            event.prize_breakdown?.length ? `1st: ${prizeText(event.prize_breakdown[0])}` : null,
+          ].filter(Boolean).join(" · ")}
+          actions={<>
+            {event.status !== "canceled" && <Button variant="outline" onClick={() => router.push(`/tournaments/${id}/edit`)}><Pencil />Edit</Button>}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild><Button variant="outline" size="icon" aria-label="More"><MoreHorizontal /></Button></DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => router.push(`/tournaments/create?from=${id}`)}>Run it again</DropdownMenuItem>
+                {registrations.length > 0 && <DropdownMenuItem onSelect={downloadCsv}>Download entries (CSV)</DropdownMenuItem>}
+                {event.status === "draft" && !registrations.length ? (
+                  <DropdownMenuItem className="text-red-300" onSelect={async () => {
+                    if (!(await confirmDialog(`Delete the draft ${event.title}?`))) return;
+                    if (await run("delete", () => deleteDraftEvent(token, id), "Draft deleted")) router.push("/tournaments");
+                  }}>Delete draft</DropdownMenuItem>
+                ) : event.status !== "canceled" && !winners?.length && (
+                  <DropdownMenuItem className="text-red-300" onSelect={() => setCanceling(true)}>Cancel tournament</DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>}
+        />
 
-      {/* ── Page Header ───────────────────────────────── */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/[0.06] px-4 py-3">
           <div>
-          <h1 className="premium-heading !text-lg flex items-center gap-2">
-            {event.title}
-          </h1>
-        </div>
-          <button className={buttonVariants({ variant: "outline", size: "sm" })} onClick={exportCSV}>
-            <Download className="icon-sm" /> Export CSV
-          </button>
-        </div>
-      </div>
-
-      {/* ── Breadcrumb ────────────────────────────────── */}
-      <nav className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <button
-          onClick={() => router.push('/')}
-          className="hover:text-foreground transition-colors inline-flex items-center gap-1"
-        >
-          <Home className="icon-xs" /> Home
-        </button>
-        <span className="text-muted-foreground">|</span>
-        <button
-          onClick={() => router.push('/tournaments')}
-          className="hover:text-foreground transition-colors"
-        >
-          Tournaments
-        </button>
-        <span className="text-muted-foreground">|</span>
-        <span className="text-foreground truncate max-w-[260px]">{event.title}</span>
-      </nav>
-
-      {/* ── Tournament Details Card ───────────────────── */}
-      <div className="gaming-panel flex-shrink-0 rounded-lg p-3">
-        <div className="flex flex-col sm:flex-row gap-3">
-          {/* Banner / thumbnail */}
-          <div className="w-24 sm:w-32 h-20 rounded-lg flex-shrink-0 overflow-hidden border border-border bg-muted/30 flex items-center justify-center">
-            {event.banner_image_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={event.banner_image_url}
-                alt={event.title}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="flex flex-col items-center gap-2 text-muted-foreground/40">
-                <ImageIcon className="w-8 h-8" />
-                <span className="text-xs">No banner</span>
-              </div>
-            )}
+            <p className="text-[13px] font-semibold text-foreground">{step.title}</p>
+            <p className="text-xs text-muted-foreground">{step.hint}</p>
           </div>
-
-          {/* Info grid */}
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="section-title">Overview</h2>
-              <span
-                className={`text-xs font-semibold px-3 py-1 rounded-full
-                  ${EVENT_STATUS_BADGE[event.status]}`}
-              >
-                {event.status.charAt(0).toUpperCase() + event.status.slice(1)}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <p className="body-text-muted mb-1">Start</p>
-                <p className="body-text font-medium text-sm">{fmt(event.start_at)}</p>
-              </div>
-              <div>
-                <p className="body-text-muted mb-1">End</p>
-                <p className="body-text font-medium text-sm">{fmt(event.end_at)}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ── Status Control ───────────────────────────── */}
-      <div className="gaming-panel rounded-lg p-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 className="section-title">Tournament Status</h3>
-            <p className="premium-subtle mt-1 text-sm">
-              {EVENT_STATUS_HELP[event.status]}
-            </p>
-          </div>
-          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${EVENT_STATUS_BADGE[event.status]}`}>
-            {EVENT_STATUS_LABEL[event.status]}
-          </span>
-        </div>
-
-        <div className="mt-2 flex flex-wrap gap-2">
-          {EVENT_STATUS_FLOW.map((status) => {
-            const active = status === event.status;
-            const busy = statusBusy === status;
-            return (
-              <button
-                key={status}
-                type="button"
-                title={EVENT_STATUS_HELP[status]}
-                disabled={active || !!statusBusy}
-                onClick={() => handleStatusChange(status)}
-                className={`rounded-lg border px-3 py-2 text-left transition-all disabled:cursor-not-allowed ${
-                  active
-                    ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-100'
-                    : 'border-border bg-card text-muted-foreground hover:border-primary/45 hover:bg-muted/80 hover:text-foreground disabled:opacity-55'
-                }`}
-              >
-                <span className="block text-xs font-semibold uppercase tracking-wider">
-                  {busy ? 'Updating…' : EVENT_STATUS_LABEL[status]}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {statusError && (
-          <div className="mt-3 rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">
-            {statusError}
-          </div>
-        )}
-      </div>
-
-      {/* ── Stat Pills ────────────────────────────────── */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 flex-shrink-0">
-        {[
-          { label: 'Total',     value: registrations.length, color: 'icon-blue',    icon: <Users        className="icon-md text-primary"    /> },
-          { label: 'Confirmed', value: confirmed,            color: 'icon-green',   icon: <CheckCircle2 className="icon-md text-emerald-400"   /> },
-          { label: 'Pending',   value: pending,              color: 'icon-yellow',  icon: <Clock        className="icon-md text-amber-400"  /> },
-          { label: 'Checked In',value: checkedIn,            color: 'icon-emerald', icon: <CreditCard   className="icon-md text-emerald-400" /> },
-        ].map(({ label, value, color, icon }) => (
-          <div key={label} className="rounded-lg border border-border bg-muted/20 px-3 py-2">
-            <div className="flex items-center justify-between">
-              <div className="min-w-0">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
-                <p className="text-base font-semibold tabular-nums">{value}</p>
-              </div>
-              <div className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${color}`}>{icon}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Tournament Engine */}
-      <details className="gaming-panel rounded-lg p-3">
-        <summary className="cursor-pointer text-sm font-semibold">Match management · {matches.length} matches</summary>
-        <div className="mt-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 className="section-title">Bracket controls</h3>
-            <p className="premium-subtle text-sm">
-              {event.game || 'valorant'} | {event.format || 'single_elimination'} | Prize {event.currency || 'INR'} {event.prize_pool ?? 0}
-            </p>
-            <p className="premium-subtle text-sm">
-              Server {event.server || event.region || 'TBD'} | Veto {event.veto_mode || 'none'}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              className="dashboard-btn-primary inline-flex items-center justify-center gap-2 px-3 py-2 text-xs"
-              disabled={!!engineBusy}
-              onClick={() => runEngineAction('generate-bracket', () => generateBracket(token!, eventId, { require_check_in: requireCheckInForBracket, force: matches.length > 0 }))}
-            >
-              {engineBusy === 'generate-bracket' ? 'Generating…' : matches.length ? 'Regenerate Bracket' : 'Generate Bracket'}
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-4 rounded-lg border border-border bg-card p-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-sm font-semibold text-foreground">Bracket source</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Include confirmed registrations, or only checked-in teams.
-              </p>
-            </div>
-            <label className="flex cursor-pointer select-none items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground">
-              <input
-                type="checkbox"
-                checked={requireCheckInForBracket}
-                onChange={(e) => setRequireCheckInForBracket(e.target.checked)}
-                className="h-4 w-4 rounded border-border bg-card accent-primary"
-              />
-              Require check-in
-            </label>
-          </div>
-          {requireCheckInForBracket && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                className="dashboard-btn-secondary inline-flex items-center justify-center gap-2 px-3 py-2 text-xs"
-                disabled={!!engineBusy}
-                onClick={() => runEngineAction('open-check-in', () => openCheckIn(token!, eventId))}
-              >
-                {engineBusy === 'open-check-in' ? 'Opening…' : 'Open Check-in'}
-              </button>
-              <button
-                className="dashboard-btn-secondary inline-flex items-center justify-center gap-2 px-3 py-2 text-xs"
-                disabled={!!engineBusy}
-                onClick={() => runEngineAction('close-check-in', () => closeCheckIn(token!, eventId))}
-              >
-                {engineBusy === 'close-check-in' ? 'Closing…' : 'Close Check-in'}
-              </button>
-              <span className="inline-flex items-center rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground">
-                {checkedIn} checked-in teams
-              </span>
-            </div>
+          {step.action === "publish" ? (
+            <Button disabled={!!busy} onClick={async () => { if (await run("publish-event", () => updateEvent(token, id, { status: "published" }), "Entries are open")) setTab("share"); }}>Publish and open entries</Button>
+          ) : step.action && step.tab !== current && (
+            <Button onClick={() => setTab(step.tab)}>{step.action}</Button>
           )}
         </div>
 
-        {engineError && (
-          <div className="mt-3 rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">
-            {engineError}
-          </div>
-        )}
-
-        {event.match_rules && (
-          <div className="mt-4 rounded-lg border border-border bg-card p-3">
-            <p className="text-xs font-semibold uppercase tracking-wider text-foreground">Match Rules</p>
-            <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">{event.match_rules}</p>
-          </div>
-        )}
-
-        <div className="mt-4">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <h4 className="text-sm font-semibold text-foreground">Bracket & Matches</h4>
-            <span className="text-xs text-muted-foreground">{loadingMatches ? <InlineSkeleton className="w-20" label="Loading matches" /> : `${matches.length} matches`}</span>
-          </div>
-
-          {matches.length === 0 ? (
-            <div className="rounded-lg border border-border bg-muted/45 p-3 text-center text-sm text-muted-foreground">
-              Generate a bracket from confirmed registrations to create live match cards.
-            </div>
-          ) : (
-            <div className="flex gap-3 overflow-x-auto pb-2">
-              {Object.keys(rounds).map((roundKey) => {
-                const roundNumber = Number(roundKey);
-                return (
-                  <div key={roundKey} className="min-w-[290px] flex-1 space-y-3">
-                    <div className="rounded-lg border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground">
-                      Round {roundNumber}
-                    </div>
-                    {rounds[roundNumber].map((match) => {
-                      const winnerValue = selectedWinners[match.id] || match.winner_team_id || '';
-                      return (
-                        <div key={match.id} className="rounded-lg border border-border bg-card p-3">
-                          <div className="mb-2 flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold uppercase tracking-wider text-foreground">
-                              Match {match.match_number}
-                            </span>
-                            <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                              match.status === 'completed' ? 'bg-emerald-500/20 text-emerald-300' :
-                              match.status === 'disputed' ? 'bg-red-500/20 text-red-300' :
-                              match.status === 'in_progress' ? 'bg-primary/20 text-primary' :
-                              'bg-muted/80 text-foreground'
-                            }`}>
-                              {match.status.replaceAll('_', ' ')}
-                            </span>
-                          </div>
-                          <div className="space-y-2">
-                            {[{ id: match.team_a_id, name: match.team_a_name || 'TBD' }, { id: match.team_b_id, name: match.team_b_name || 'TBD' }].map((team, idx) => (
-                              <div
-                                key={`${match.id}-${idx}`}
-                                className={`rounded-md border px-3 py-2 text-sm ${
-                                  team.id && team.id === match.winner_team_id
-                                    ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-100'
-                                    : 'border-border bg-card text-foreground'
-                                }`}
-                              >
-                                {team.name}
-                              </div>
-                            ))}
-                          </div>
-                          <div className="mt-3 space-y-2 text-xs text-muted-foreground">
-                            <p>Map: {match.map_name || 'Pending veto/admin'}</p>
-                            <p>Server: {match.server_region || event.server || event.region || 'TBD'}</p>
-                            {match.lobby_instructions && <p className="line-clamp-3">{match.lobby_instructions}</p>}
-                          </div>
-                          <div className="mt-3 space-y-2">
-                            <select
-                              className="dashboard-module-input h-9 w-full px-3 text-xs"
-                              value={winnerValue}
-                              onChange={(e) => setSelectedWinners((prev) => ({ ...prev, [match.id]: e.target.value }))}
-                              disabled={!match.team_a_id || !match.team_b_id || match.status === 'completed'}
-                            >
-                              <option value="">Select winner</option>
-                              {match.team_a_id && <option value={match.team_a_id}>{match.team_a_name}</option>}
-                              {match.team_b_id && <option value={match.team_b_id}>{match.team_b_name}</option>}
-                            </select>
-                            <div className="grid grid-cols-2 gap-2">
-                              <button
-                                className="dashboard-btn-secondary inline-flex items-center justify-center px-3 py-2 text-xs"
-                                disabled={!!engineBusy || !match.team_a_id || !match.team_b_id || match.status === 'completed'}
-                                onClick={() => runEngineAction(`start-${match.id}`, () => startMatch(token!, eventId, match.id))}
-                              >
-                                {engineBusy === `start-${match.id}` ? 'Starting…' : 'Start'}
-                              </button>
-                              <button
-                                className="dashboard-btn-primary inline-flex items-center justify-center px-3 py-2 text-xs"
-                                disabled={!!engineBusy || !winnerValue || match.status === 'completed'}
-                                onClick={() => runEngineAction(`result-${match.id}`, () => submitAdminMatchResult(token!, eventId, match.id, { winner_team_id: winnerValue }))}
-                              >
-                                {engineBusy === `result-${match.id}` ? 'Saving…' : 'Admin Result'}
-                              </button>
-                            </div>
-                            {match.status === 'disputed' && (
-                              <button
-                                className={cn(buttonVariants({ variant: "soft-danger", size: "sm" }), "w-full")}
-                                disabled={!!engineBusy || !winnerValue}
-                                onClick={() => runEngineAction(`resolve-${match.id}`, () => resolveMatchDispute(token!, eventId, match.id, { winner_team_id: winnerValue, resolution: 'Resolved by cafe admin from dashboard.' }))}
-                              >
-                                {engineBusy === `resolve-${match.id}` ? 'Resolving...' : 'Resolve Dispute'}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-        </div>
-      </details>
-
-      {/* ── Registrations Table ───────────────────────── */}
-      <div className="gaming-panel flex flex-col overflow-hidden rounded-lg border border-border bg-muted/45">
-        {/* Table toolbar */}
-        <div className="dashboard-toolbar justify-between gap-3 p-3 border-b border-border flex-shrink-0">
-          <div className="flex items-center gap-2">
-            <Users className="icon-md text-muted-foreground" />
-            <h3 className="section-title">Registrations</h3>
-            {!loadingRegs && (
-              <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
-                {filteredRegs.length}
-              </span>
-            )}
-          </div>
-          <div className="dashboard-action-bar">
-            <div className="relative min-w-[180px]">
-              <Search data-search-icon="" aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 icon-sm text-muted-foreground" />
-              <input data-search-input=""
-                className="dashboard-module-input h-9 w-full pl-10 pr-3"
-                placeholder="Search teams..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-            <select
-              className="dashboard-module-input h-9 w-36 px-3"
-              value={regFilter}
-              onChange={(e) => setRegFilter(e.target.value)}
-            >
-              <option value="">All Status</option>
-              <option value="pending">Pending</option>
-              <option value="confirmed">Confirmed</option>
-              <option value="rejected">Rejected</option>
-              <option value="canceled">Canceled</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Table */}
-        <div className="dashboard-table-shell flex-1">
-          <div className="dashboard-table-wrap">
-            <table className="dashboard-table">
-            <thead className="sticky top-0 bg-card">
-              <tr>
-                <th className="table-cell text-left text-xs font-semibold uppercase tracking-wider text-foreground sm:text-xs">Team / Player</th>
-                <th className="table-cell text-left text-xs font-semibold uppercase tracking-wider text-foreground sm:text-xs">Contact</th>
-                <th className="table-cell text-left text-xs font-semibold uppercase tracking-wider text-foreground sm:text-xs">Registered</th>
-                <th className="table-cell text-left text-xs font-semibold uppercase tracking-wider text-foreground sm:text-xs">Status</th>
-                <th className="table-cell text-left text-xs font-semibold uppercase tracking-wider text-foreground sm:text-xs">Payment</th>
-                <th className="table-cell text-center text-xs font-semibold uppercase tracking-wider text-foreground sm:text-xs">Waiver</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loadingRegs ? (
-                [...Array(4)].map((_, i) => (
-                  <tr key={i} className="table-row animate-pulse">
-                    {[...Array(6)].map((_, j) => (
-                      <td key={j} className="table-cell">
-                        <div className="h-4 w-full max-w-[120px] rounded bg-muted/80" />
-                      </td>
-                    ))}
-                  </tr>
-                ))
-              ) : filteredRegs.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="table-cell text-center py-8">
-                    <div className="flex flex-col items-center gap-2">
-                      <Users className="w-10 h-10 text-muted-foreground/20" />
-                      <p className="body-text-muted">
-                        {registrations.length === 0
-                          ? 'No registrations yet for this tournament.'
-                          : 'No registrations match your filters.'}
-                      </p>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                filteredRegs.map((reg) => (
-                  <tr key={reg.id} className="table-row border-b border-border last:border-0 hover:bg-primary/5">
-                    {/* Team / Player */}
-                    <td className="table-cell">
-                      <p className="table-cell-text font-medium">
-                        {reg.team_name ?? reg.contact_name ?? '—'}
-                      </p>
-                      {reg.team_name && reg.contact_name && (
-                        <p className="text-xs text-muted-foreground">
-                          {reg.contact_name}
-                        </p>
-                      )}
-                    </td>
-                    {/* Contact */}
-                    <td className="table-cell">
-                      {reg.contact_email && (
-                        <p className="text-xs text-muted-foreground">{reg.contact_email}</p>
-                      )}
-                      {reg.contact_phone && (
-                        <p className="text-xs text-muted-foreground">{reg.contact_phone}</p>
-                      )}
-                      {!reg.contact_email && !reg.contact_phone && (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      )}
-                    </td>
-                    {/* Registered date */}
-                    <td className="table-cell body-text-muted text-sm">
-                      {fmtShort(reg.created_at)}
-                    </td>
-                    {/* Registration status */}
-                    <td className="table-cell">
-                      <span
-                        className={`inline-flex items-center gap-1.5 text-xs font-semibold
-                          px-2.5 py-1 rounded-full ${REG_BADGE[reg.status]}`}
-                      >
-                        {REG_ICON[reg.status]}
-                        {reg.status.charAt(0).toUpperCase() + reg.status.slice(1)}
-                      </span>
-                    </td>
-                    {/* Payment status */}
-                    <td className="table-cell">
-                      <span
-                        className={`text-xs font-semibold px-2.5 py-1 rounded-full
-                          ${PAY_BADGE[reg.payment_status]}`}
-                      >
-                        {reg.payment_status.charAt(0).toUpperCase() +
-                          reg.payment_status.slice(1)}
-                      </span>
-                    </td>
-                    {/* Waiver */}
-                    <td className="table-cell text-center">
-                      {reg.waiver_signed
-                        ? <CheckCircle2 className="w-4 h-4 text-emerald-400 mx-auto" />
-                        : <XCircle      className="w-4 h-4 text-red-400/50 mx-auto"  />
-                      }
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      {/* ── Teams ─────────────────────────────────────── */}
-      <div className="gaming-panel flex flex-col overflow-hidden rounded-lg border border-border bg-muted/45">
-        <div className="flex items-center justify-between gap-3 p-3 border-b border-border">
-          <div className="flex items-center gap-2">
-            <Trophy className="icon-md text-muted-foreground" />
-            <h3 className="section-title">Teams</h3>
-            {!loadingTeams && (
-              <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
-                {teams.length}
-              </span>
-            )}
-          </div>
-        </div>
-        <div className="dashboard-table-wrap flex-1">
-          <table className="dashboard-table">
-            <thead className="sticky top-0 bg-card">
-              <tr>
-                <th className="table-cell text-left text-xs font-semibold uppercase tracking-wider text-foreground sm:text-xs">Team</th>
-                <th className="table-cell text-left text-xs font-semibold uppercase tracking-wider text-foreground sm:text-xs">Type</th>
-                <th className="table-cell text-left text-xs font-semibold uppercase tracking-wider text-foreground sm:text-xs">Members</th>
-                <th className="table-cell text-left text-xs font-semibold uppercase tracking-wider text-foreground sm:text-xs">Created</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loadingTeams ? (
-                [...Array(3)].map((_, i) => (
-                  <tr key={i} className="table-row animate-pulse">
-                    {[...Array(4)].map((_, j) => (
-                      <td key={j} className="table-cell">
-                        <div className="h-4 w-full max-w-[140px] rounded bg-muted/80" />
-                      </td>
-                    ))}
-                  </tr>
-                ))
-              ) : teams.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="table-cell text-center py-8">
-                    <div className="flex flex-col items-center gap-2">
-                      <Users className="w-10 h-10 text-muted-foreground/20" />
-                      <p className="body-text-muted">No teams yet for this tournament.</p>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                teams.map((team) => (
-                  <tr key={team.id} className="table-row border-b border-border last:border-0 hover:bg-primary/5">
-                    <td className="table-cell">
-                      <p className="table-cell-text font-medium">{team.name}</p>
-                    </td>
-                    <td className="table-cell body-text-muted text-sm">
-                      {team.is_individual ? 'Solo' : 'Team'}
-                    </td>
-                    <td className="table-cell body-text-muted text-sm">
-                      {typeof team.member_count === 'number' ? team.member_count : '—'}
-                    </td>
-                    <td className="table-cell body-text-muted text-sm">
-                      {fmtShort(team.created_at)}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* ── Publish Results ───────────────────────────── */}
-      <div className="gaming-panel rounded-lg p-3">
-        <div className="flex items-center justify-between gap-3 mb-4">
-          <div>
-            <h3 className="section-title">Publish Results</h3>
-            <p className="premium-subtle text-sm">Select winners and publish final standings.</p>
-          </div>
-          <span className={`text-xs font-semibold px-3 py-1 rounded-full ${EVENT_STATUS_BADGE[event.status]}`}>
-            {event.status.charAt(0).toUpperCase() + event.status.slice(1)}
+        <SectionTabs<DetailTab> label="Tournament" value={current} onChange={setTab} tabs={[
+          { id: "entries", label: "Entries", icon: Users, badge: active.length },
+          { id: "play", label: points ? "Points" : "Bracket", icon: Swords },
+          { id: "results", label: "Results", icon: Trophy },
+          { id: "share", label: "Share", icon: QrCode },
+        ]} trailing={
+          <span className="text-xs text-muted-foreground">
+            {active.length}{event.capacity_team ? ` of ${event.capacity_team}` : ""} entered, {here} here{fee ? `, ${paid} paid` : ""}
           </span>
-        </div>
+        } />
 
-        <div className="space-y-3">
-          {winners.map((winner, idx) => (
-            <div key={winner.rank} className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-card p-3 md:grid-cols-3">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-primary/20 text-sm font-semibold text-foreground">
-                  #{winner.rank}
-                </span>
-                <span className="text-sm text-foreground">Rank {winner.rank}</span>
-              </div>
-              <select
-                className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/60"
-                value={winner.team_id}
-                onChange={(e) => handleWinnerChange(idx, { team_id: e.target.value })}
-              >
-                <option value="">Select team</option>
-                {teams.map((team) => (
-                  <option key={team.id} value={team.id}>{team.name}</option>
-                ))}
-              </select>
-              <input
-                className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/60"
-                placeholder="Result image URL (optional)"
-                value={winner.verified_snapshot || ''}
-                onChange={(e) => handleWinnerChange(idx, { verified_snapshot: e.target.value })}
-              />
-            </div>
-          ))}
-        </div>
-
-        {publishError && (
-          <div className="mt-3 rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">
-            {publishError}
-          </div>
-        )}
-
-        <div className="mt-4 flex items-center justify-end">
-          <button
-            className="dashboard-btn-primary inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm"
-            onClick={handlePublishResults}
-            disabled={publishing || teams.length === 0}
-          >
-            {publishing ? 'Publishing...' : 'Publish Results'}
-          </button>
-        </div>
+        <section className="gaming-panel rounded-xl border border-border bg-muted/10 p-4">
+          {current === "entries" && <EntriesTab {...props} />}
+          {current === "play" && (points ? <PointsTab {...props} /> : <BracketTab {...props} />)}
+          {current === "results" && <ResultsTab {...props} winners={winners} />}
+          {current === "share" && <ShareTab event={event} vendorId={vendorId} />}
+        </section>
       </div>
-
-    </div>
+      {canceling && <CancelDialog paid={fee ? paid : 0} entries={active.length} onClose={() => setCanceling(false)}
+        onCancel={async (reason) => { if (await run("cancel", () => cancelEvent(token, id, reason), "Tournament canceled")) { setCanceling(false); setTab("entries"); } }} />}
     </DashboardLayout>
+  );
+}
+
+function CancelDialog({ entries, paid, onClose, onCancel }: { entries: number; paid: number; onClose: () => void; onCancel: (reason: string) => Promise<void> }) {
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-md" aria-describedby={undefined}>
+        <DialogHeader><DialogTitle>Cancel this tournament?</DialogTitle></DialogHeader>
+        <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); setSaving(true); await onCancel(reason); setSaving(false); }}>
+          <p className="text-[13px] text-muted-foreground">
+            {entries ? `${entries} ${entries === 1 ? "entry" : "entries"} will be told.` : "Nobody has entered yet."} You cannot open it again.
+            {paid ? ` ${paid} paid at your cafe: return their fee and mark it under Entries.` : ""}
+          </p>
+          <div>
+            <label htmlFor="cancel-reason" className="mb-1 block text-xs font-medium text-muted-foreground">Reason players see (optional)</label>
+            <textarea id="cancel-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)}
+              className="w-full rounded-lg border border-border bg-card px-3 py-2 text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-primary/60" />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>Keep it</Button>
+            <Button type="submit" variant="destructive" disabled={saving}>{saving ? "Canceling…" : "Cancel tournament"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
