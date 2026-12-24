@@ -16,9 +16,10 @@ import { cafeCall } from "@/lib/cafe-api"
 import { cn } from "@/lib/utils"
 import {
   DEFAULT_KIOSK_SETTINGS, SCREENSAVER_STYLE_LABELS, changeCount, healthCounts, launcherMonogram, parseImageUrls,
-  pcHealthLine, settingsPatch, reportArrived, seconds, withDefaults, KIOSK_STATE_LABELS, LAUNCHER_LABELS,
+  launcherDraftError, pcHealthLine, settingsPatch, reportArrived, seconds, withDefaults, KIOSK_STATE_LABELS, LAUNCHER_LABELS,
   type KioskSettings, type PcReport, type KioskSettingsResponse, type LauncherKey, type PcHealth, type ScreensaverStyle,
 } from "@/lib/kiosk-settings"
+import { LauncherPaths } from "@/app/components/pc-manage/launcher-paths"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 export type KioskTab = "session" | "screensaver" | "launchers" | "games" | "power" | "troubleshoot" | "health"
@@ -166,6 +167,7 @@ export function KioskPcSettings({ vendorId, initialTab = "session" }: { vendorId
   const withImages = useMemo(() => ({ ...draft, screensaver: { ...draft.screensaver, image_urls: parseImageUrls(imageText) } }), [draft, imageText])
   const patch = useMemo(() => settingsPatch(saved, withImages), [saved, withImages])
   const pending = changeCount(patch)
+  const launcherError = launcherDraftError(draft.launchers, data?.launcher_catalog ?? [])
   const locked = !canEdit || loading || saving || (data != null && !data.ready)
 
   const set = <S extends keyof KioskSettings, K extends keyof KioskSettings[S]>(section: S, key: K, value: KioskSettings[S][K]) =>
@@ -354,6 +356,10 @@ export function KioskPcSettings({ vendorId, initialTab = "session" }: { vendorId
               )
             })}
           </div>
+          {draft.launchers.paths && (
+            <LauncherPaths launchers={draft.launchers} catalog={catalog} pcs={health?.items ?? []} locked={locked} isOwner={isOwner}
+              onPaths={paths => set("launchers", "paths", paths)} onCustom={custom => set("launchers", "custom", custom)} />
+          )}
           <Group title="In the game list">
             <ToggleRow label="Show launchers as tiles" hint="A Launchers row above the games, so gamers can open Steam, Epic and the rest directly." checked={draft.launchers.show_launcher_tiles} disabled={locked} onChange={v => set("launchers", "show_launcher_tiles", v)} />
           </Group>
@@ -411,10 +417,10 @@ export function KioskPcSettings({ vendorId, initialTab = "session" }: { vendorId
       {/* Save bar */}
       {pending > 0 && canEdit && (
         <div className="fixed inset-x-0 bottom-4 z-40 mx-auto flex w-[min(40rem,calc(100vw-2rem))] items-center justify-between gap-3 rounded-xl border bg-card/95 px-4 py-3 shadow-2xl backdrop-blur">
-          <p className="text-sm"><span className="font-semibold">{pending} unsaved change{pending === 1 ? "" : "s"}</span><span className="hidden text-muted-foreground sm:inline"> · applies to all PCs</span></p>
+          <p className="text-sm"><span className="font-semibold">{pending} unsaved change{pending === 1 ? "" : "s"}</span>{launcherError ? <span className="text-red-400"> · {launcherError}</span> : <span className="hidden text-muted-foreground sm:inline"> · applies to all PCs</span>}</p>
           <div className="flex gap-2">
             <Button variant="ghost" disabled={saving} onClick={discard}>Discard</Button>
-            <Button disabled={locked} onClick={save}>{saving ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving</> : "Save changes"}</Button>
+            <Button disabled={locked || !!launcherError} onClick={save}>{saving ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving</> : "Save changes"}</Button>
           </div>
         </div>
       )}
@@ -570,7 +576,7 @@ export function KioskPcHealth({ vendorId, health, onReload }: { vendorId: number
                   {launchers.map(l => <span key={l.key} className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{LAUNCHER_LABELS[l.key] ?? l.key}{l.running ? " · running" : ""}</span>)}
                 </div>
               )}
-              {isOpen && pc.report && <PcReportDetails report={pc.report} settingsVersion={health?.settings_version ?? 0} when={when} />}
+              {isOpen && pc.report && <PcReportDetails report={{ ...pc.report, problems: pc.summary?.problems ?? pc.report.problems }} settingsVersion={health?.settings_version ?? 0} when={when} />}
               {isOpen && !pc.report && <p className="mt-3 rounded-md border border-dashed p-3 text-xs text-muted-foreground">This PC hasn't sent a report yet. Press Refresh; if nothing arrives, its kiosk app needs the latest update.</p>}
               <div className="mt-3 flex flex-wrap gap-1.5 border-t pt-3">
                 <Button size="sm" variant={isOpen ? "outline" : "ghost"} className="h-7 px-2 text-xs" onClick={() => setOpen(isOpen ? null : pc.console_id)}>{isOpen ? "Hide details" : "View details"}</Button>
