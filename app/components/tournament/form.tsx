@@ -70,20 +70,20 @@ function More({ title, now, open, onToggle, children }: { title: string; now: st
 }
 
 /** Brands on the tournament page and poster. A logo is uploaded as soon as it is picked. */
-function Sponsors({ rows, token, title, onChange, onBlur, invalid }: {
-  rows: SponsorInput[]; token: string | null; title: string; onChange: (update: (rows: SponsorInput[]) => SponsorInput[]) => void;
+export function Sponsors({ rows, upload, onChange, onBlur, invalid }: {
+  rows: SponsorInput[]; upload: (logo: File) => Promise<{ url: string }>; onChange: (update: (rows: SponsorInput[]) => SponsorInput[]) => void;
   onBlur: () => void; invalid: ReturnType<typeof invalidProps>;
 }) {
   const [busy, setBusy] = useState<number | null>(null);
   const [problem, setProblem] = useState("");
   const change = (i: number, values: Partial<SponsorInput>) => onChange((all) => all.map((row, n) => (n === i ? { ...row, ...values } : row)));
   const pick = async (i: number, file?: File) => {
-    if (!file || !token) return;
+    if (!file) return;
     setProblem("");
     if (file.size > 5 * 1024 * 1024) return setProblem("A logo can be at most 5 MB.");
     setBusy(i);
     try {
-      change(i, { logo: (await uploadEventBanner(token, file, title.trim() || "sponsor", "sponsor_logo")).url });
+      change(i, { logo: (await upload(file)).url });
     } catch (cause) {
       setProblem(cause instanceof Error ? cause.message : "The logo could not upload. Try again.");
     } finally {
@@ -473,7 +473,7 @@ export function TournamentForm({ initial, banner, token, mode, hasEntries = fals
           </More>
           <More title="Sponsors" now={form.sponsors.map((s) => s.name.trim()).filter(Boolean).join(", ") || "None"} {...more("sponsors")}>
             <p className="text-xs text-muted-foreground">Their logos and links show on the tournament page and the poster. Betting, alcohol and tobacco brands are not allowed.</p>
-            <Sponsors rows={form.sponsors} token={token} title={form.title} onBlur={touch("sponsors")} invalid={invalidProps(shown("sponsors"), "t-sponsors-error")}
+            <Sponsors rows={form.sponsors} upload={(logo) => uploadEventBanner(token!, logo, form.title.trim() || "sponsor", "sponsor_logo")} onBlur={touch("sponsors")} invalid={invalidProps(shown("sponsors"), "t-sponsors-error")}
               onChange={(update) => { setForm((f) => ({ ...f, sponsors: update(f.sponsors) })); setServerErrors(({ sponsors: _, ...rest }) => rest); }} />
             {message("sponsors")}
             {hasPrizes && (

@@ -13,7 +13,8 @@ import { encodeQr, qrSvgPath } from "@/lib/qr-code";
 import { loadLogos, renderCupPoster } from "@/lib/tournament-poster";
 import { cupPath, gameLabel, prizeText, rupees } from "@/lib/tournament-setup";
 
-export function ShareTab({ event, vendorId }: { event: EventItem; vendorId: number | null }) {
+/** `host` is the esports organizer; without it the tournament belongs to the cafe `vendorId`. */
+export function ShareTab({ event, vendorId, host }: { event: EventItem; vendorId: number | null; host?: string }) {
   const url = `${WEBSITE_URL}${cupPath(event.id)}`;
   const shareUrl = `${url}?${new URLSearchParams(SHARE_SOURCE)}`;
   const qrUrl = `${url}?${new URLSearchParams(QR_SOURCE)}`;
@@ -23,9 +24,9 @@ export function ShareTab({ event, vendorId }: { event: EventItem; vendorId: numb
   const when = new Date(event.start_at).toLocaleString("en-IN", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
   const solo = (event.max_team_size || 1) === 1;
   const entry = event.registration_fee ? `Entry ${rupees(event.registration_fee)} for each ${solo ? "player" : "team"}` : "Free entry";
-  const cafe = readCafeName(vendorId);
+  const cafe = host || readCafeName(vendorId);
   const file = `tournament-${fileSafeName(event.title)}`;
-  const text = `${event.title}${cafe ? ` at ${cafe}` : ""}\n${gameLabel(event.game)}, ${when}\n${entry}\nEnter here:`;
+  const text = `${event.title}${cafe ? ` ${host ? "by" : "at"} ${cafe}` : ""}\n${gameLabel(event.game)}, ${when}\n${entry}\nEnter here:`;
   const poster = async () => renderCupPoster({
     sponsors: await loadLogos(event.sponsors || []),
     title: event.title, cafeName: cafe || "Hash for Gamers", game: gameLabel(event.game), when, entry, url, qrUrl,
@@ -54,7 +55,7 @@ export function ShareTab({ event, vendorId }: { event: EventItem; vendorId: numb
           <Button type="button" variant="outline" onClick={guard(async () => downloadBlob(await canvasToPngBlob(renderQrCanvas(qrUrl)), `${file}-qr.png`))}><Download />QR only</Button>
         </div>
         <p className="text-xs text-muted-foreground">
-          {event.visibility === false ? "This tournament is hidden, so players cannot open the link." : "Players open the link, log in and enter. The tournament is also on your cafe's page and on the tournaments page of the Hash website."}
+          {event.visibility === false ? "This tournament is hidden, so players cannot open the link." : `Players open the link, log in and enter. The tournament is also on your ${host ? "page" : "cafe's page"} and on the tournaments page of the Hash website.`}
         </p>
       </div>
       <div className="mx-auto w-full max-w-[240px] rounded-lg bg-white p-3">

@@ -151,7 +151,7 @@ export function EntriesTab({ detail, token, run, busy }: TabProps) {
   );
 }
 
-function EntryDialog({ entry, solo, fee, maxPlayers, onClose, onSave, onSaved }: {
+export function EntryDialog({ entry, solo, fee, maxPlayers, onClose, onSave, onSaved }: {
   entry: Registration | null; solo: boolean; fee: boolean; maxPlayers: number;
   onClose: () => void; onSave: (values: EntryInput) => Promise<unknown>; onSaved: () => void;
 }) {
