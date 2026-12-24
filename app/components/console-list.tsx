@@ -11,7 +11,7 @@ import { motion } from "framer-motion";
 import { useSearchParams } from "next/navigation";
 import { useState, useEffect, useMemo } from "react";
 import axios from "axios";
-import { jwtDecode } from "jwt-decode";
+import { cafeIdFromToken } from "@/lib/cafe-id";
 import { useDashboardData } from "@/app/context/DashboardDataContext";
 import { SectionSkeleton } from "@/components/ui/section-skeleton";
 
@@ -84,8 +84,7 @@ export function ConsoleList({ onEdit, refreshKey = 0 }: ConsoleListProps) {
     }
     const token = localStorage.getItem("jwtToken");
     if (token) {
-      const decoded_token = jwtDecode<{ sub: { id: number } }>(token);
-      setVendorId(decoded_token.sub.id);
+      setVendorId(cafeIdFromToken(token));
     }
   }, [cachedVendorId]); // runs once on mount
 

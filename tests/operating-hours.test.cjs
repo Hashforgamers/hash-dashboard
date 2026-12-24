@@ -32,7 +32,7 @@ function editorFixture(result) {
  const context={console:{log(){},error(){}}, normalizeOperatingHours,validateOperatingDay, savingSlot:null,editingSlot:'mon',
   hoursData:original.map(row=>({...row,close:row.day==='mon'?'20:00':row.close})),
   savedHoursRef:{current:original},message:'',data:{operatingHours:original},
-  localStorage:{getItem:()=> 'owner-token'},jwtDecode:()=>({sub:{id:1}}),
+  localStorage:{getItem:()=> 'owner-token'},cafeIdFromToken:()=>1,
   updateOperatingHours:async()=>result,window:{dispatchEvent:()=>{}},Event:class {},
   setSavingSlot:value=>context.savingSlot=value,setHoursMessage:value=>context.message=value,
   setHoursData:value=>context.hoursData=typeof value==='function'?value(context.hoursData):value,

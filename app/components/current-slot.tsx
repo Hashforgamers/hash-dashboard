@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { LiveSessionDue } from "./live-session-due";
 import { Search, Gamepad2, Monitor, Headset, Loader2, RefreshCw, UtensilsCrossed, Plus, ChevronDown, ChevronUp, Phone, Mail, ReceiptText, Power } from "lucide-react";
-import { jwtDecode } from "jwt-decode";
+import { cafeIdFromToken } from "@/lib/cafe-id";
 import { BOOKING_URL, DASHBOARD_URL } from "@/src/config/env";
 import { mergeConsecutiveBookings, unpaidPcRun } from "@/app/utils/slot-utils";
 import QrLiveSessions from "./qr-live-sessions";
@@ -706,8 +706,7 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
     const token = localStorage.getItem("jwtToken");
     if (token) {
       try {
-        const decoded_token = jwtDecode<{ sub: { id: number } }>(token);
-        setVendorId(decoded_token.sub.id);
+        setVendorId(cafeIdFromToken(token));
       } catch (error) {
         console.error("Error decoding token:", error);
         setError("Failed to authenticate user.");

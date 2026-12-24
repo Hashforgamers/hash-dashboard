@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Monitor, Gamepad2, Gamepad, Headphones } from 'lucide-react';
-import { jwtDecode } from "jwt-decode";
+import { cafeIdFromToken } from "@/lib/cafe-id";
 import { DASHBOARD_URL } from '@/src/config/env';
 
 const platformMetadata = {
@@ -44,8 +44,7 @@ export function BookingStats({ refreshSlots, setRefreshSlots }) {
   useEffect(() => {
     const token = localStorage.getItem("jwtToken");
     if (token) {
-      const decoded_token = jwtDecode(token);
-      setVendorId(decoded_token.sub.id);
+      setVendorId(cafeIdFromToken(token));
     }
   }, []);
 

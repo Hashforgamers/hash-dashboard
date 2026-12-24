@@ -6,7 +6,7 @@ import { approvePassBooking } from "@/lib/pass-booking-approval"
 import React, { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X } from 'lucide-react'
-import { jwtDecode } from 'jwt-decode'
+import { cafeIdFromToken } from "@/lib/cafe-id"
 import { DASHBOARD_URL } from '@/src/config/env'
 
 import { useBookingForm } from '../../hooks/useBookingForm'
@@ -164,8 +164,7 @@ export const SlotBookingForm = ({
     const token = localStorage.getItem('jwtToken')
     if (token) {
       try {
-        const decoded = jwtDecode<{ sub: { id: number } }>(token)
-        setVendorId(decoded.sub.id)
+        setVendorId(cafeIdFromToken(token))
       } catch (error) {
         console.error('❌ Error decoding token:', error)
       }

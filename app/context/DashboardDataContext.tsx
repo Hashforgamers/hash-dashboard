@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { jwtDecode } from "jwt-decode";
+import { cafeIdFromToken } from "@/lib/cafe-id";
 import { DASHBOARD_URL } from "@/src/config/env";
 import { useAccess } from "./AccessContext";
 import { httpJson } from "@/lib/http-client";
@@ -28,15 +28,7 @@ const LANDING_TTL_MS = 60_000;
 const CONSOLES_TTL_MS = 60_000;
 
 function decodeVendorIdFromToken(): number | null {
-  try {
-    const token = localStorage.getItem("jwtToken");
-    if (!token) return null;
-    const decoded = jwtDecode<{ sub?: { id?: number } }>(token);
-    const id = decoded?.sub?.id;
-    return typeof id === "number" ? id : null;
-  } catch {
-    return null;
-  }
+  return cafeIdFromToken(localStorage.getItem("jwtToken"));
 }
 
 export function DashboardDataProvider({ children }: { children: React.ReactNode }) {

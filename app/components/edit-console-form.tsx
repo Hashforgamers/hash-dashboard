@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { Building2, Cpu, CpuIcon as Gpu, MemoryStickIcon as Memory, HardDrive, Activity } from "lucide-react";
 import axios from "axios";
-import { jwtDecode } from "jwt-decode";
+import { cafeIdFromToken } from "@/lib/cafe-id";
 import { ConsoleRateLinks } from "./desk-console-mapping";
 import { DASHBOARD_URL } from "@/src/config/env";
 
@@ -86,8 +86,7 @@ export function EditConsoleForm({ console, onClose }: EditConsoleFormProps) {
   useEffect(() => {
     const token = localStorage.getItem("jwtToken");
     if (token) {
-      const decodedToken = jwtDecode<{ sub: { id: number } }>(token);
-      setVendorId(decodedToken.sub.id);
+      setVendorId(cafeIdFromToken(token));
     }
   }, []);
 

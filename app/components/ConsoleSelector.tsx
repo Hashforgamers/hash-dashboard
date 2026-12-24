@@ -3,7 +3,7 @@
 import { HashLoader } from "@/components/ui/hash-loader";
 import React, { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { jwtDecode } from "jwt-decode";
+import { cafeIdFromToken } from "@/lib/cafe-id";
 import { ConsoleType } from "./types";
 import { BOOKING_URL } from "@/src/config/env";
 import {
@@ -34,17 +34,7 @@ const ConsoleSelector: React.FC<ConsoleSelectorProps> = ({ onSelectConsole }) =>
   useEffect(() => {
     const token = localStorage.getItem("jwtToken");
     if (!token) return;
-    try {
-      const decoded = jwtDecode<{ sub?: { id?: number } | number }>(token);
-      if (typeof decoded?.sub === "number") {
-        setVendorId(decoded.sub);
-        return;
-      }
-      const parsed = Number(decoded?.sub?.id || 0);
-      setVendorId(Number.isFinite(parsed) && parsed > 0 ? parsed : null);
-    } catch {
-      setVendorId(null);
-    }
+    setVendorId(cafeIdFromToken(token));
   }, []);
 
   useEffect(() => {

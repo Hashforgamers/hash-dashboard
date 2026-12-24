@@ -5,7 +5,7 @@ import { HashLoader } from "@/components/ui/hash-loader";
 import { toast } from "sonner";
 import React, { useState, useEffect, useRef, useMemo } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { jwtDecode } from 'jwt-decode'
+import { cafeIdFromToken } from "@/lib/cafe-id"
 import { createPortal } from "react-dom"
 
 import { cn } from "@/lib/utils"
@@ -308,24 +308,8 @@ const CACHE_TTL = 120 * 1000 // 2 minutes for booking freshness
 const SNAPSHOT_TTL = 5 * 60 * 1000 // 5 minutes persistent snapshot for fast reload
 const IST_TIMEZONE = "Asia/Kolkata"
 
-const decodeVendorIdFromStorage = (): number | null => {
-  if (typeof window === "undefined") return null
-  const token = localStorage.getItem("jwtToken")
-  if (!token) return null
-  try {
-    const decoded = jwtDecode<{ sub?: { id?: number } | string }>(token)
-    if (typeof decoded.sub === "object" && decoded.sub?.id) {
-      return Number(decoded.sub.id)
-    }
-    if (typeof decoded.sub === "string") {
-      const fromSub = Number(decoded.sub)
-      return Number.isFinite(fromSub) ? fromSub : null
-    }
-    return null
-  } catch {
-    return null
-  }
-}
+const decodeVendorIdFromStorage = (): number | null =>
+  typeof window === "undefined" ? null : cafeIdFromToken(localStorage.getItem("jwtToken"))
 
 const getISTDateParts = (date: Date) => {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -5982,6 +5966,12 @@ useEffect(() => {
     const { availableConsoles, showBookingForm, selectedSlots } = shortcutState.current
     const consoleItem = (detail?.gameId ? availableConsoles.find((item) => Number(item.id) === Number(detail.gameId)) : undefined)
       || availableConsoles.find((item) => item.type === type)
+    if (availableConsoles.length === 0) {
+      // Not loaded yet, or the last load failed: fetch again rather than blame the console type.
+      toast.info("Consoles are still loading. Try again in a moment.")
+      if (!isLoading) void refreshBookingSnapshot(true)
+      return
+    }
     if (!consoleItem) {
       toast.error("That console type has no bookable consoles right now.")
       return
