@@ -1,5 +1,5 @@
 "use client"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import {
   Eye, FolderOpen, FolderUp, Keyboard, Loader2, Lock, Maximize2, Minimize2, MonitorSmartphone, MousePointer2, Unlock, Upload, Volume2, VolumeX, X,
@@ -104,7 +104,7 @@ export function RemoteConnectDialog({ vendorId, request, canControl, mayUnlock, 
 
 type Sending = { id: string; name: string; sent: number; size: number; status: string; message?: string; path?: string }
 
-/** Full-screen remote desktop: live screen, mouse and keyboard (Keyboard Lock in full screen sends Win, Alt+Tab
+/** Remote desktop over the page area, or full screen: live screen, mouse and keyboard (Keyboard Lock in full screen sends Win, Alt+Tab
  * and Esc to the PC), shortcuts, clipboard, quality, monitors and file transfer. */
 export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOptions; onClose: () => void }) {
   const { socket } = useSocket()
@@ -113,7 +113,10 @@ export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOp
   const client = useRef<RemoteDesktop | null>(null)
   const [state, setState] = useState<RemoteState>("starting")
   const [message, setMessage] = useState("Starting…")
-  const [full, setFull] = useState(false)
+  const [nativeFull, setNativeFull] = useState(false)
+  const [overlay, setOverlay] = useState(false) // full window, for browsers without the Fullscreen API
+  const full = nativeFull || overlay
+  const [area, setArea] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
   const [muted, setMuted] = useState(true)
   const [monitors, setMonitors] = useState<MonitorInfo[]>([])
   const [quality, setQuality] = useState<keyof typeof QUALITY_PRESETS>("lan")
@@ -167,7 +170,7 @@ export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOp
   useEffect(() => {
     const onFs = () => {
       const on = !!document.fullscreenElement
-      setFull(on)
+      setNativeFull(on)
       const kb = (navigator as any).keyboard
       if (on && control && kb?.lock) kb.lock().catch(() => undefined)
       if (!on && kb?.unlock) kb.unlock()
@@ -175,6 +178,41 @@ export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOp
     document.addEventListener("fullscreenchange", onFs)
     return () => document.removeEventListener("fullscreenchange", onFs)
   }, [control])
+
+  // Cover the page area only, so the dashboard's sidebar and top bar stay visible and usable.
+  useLayoutEffect(() => {
+    const page = document.querySelector<HTMLElement>("[data-dashboard-scroll-root]")
+    if (!page) return
+    const measure = () => { const { left, top, width, height } = page.getBoundingClientRect(); setArea({ left, top, width, height }) }
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(page)
+    window.addEventListener("resize", measure)
+    return () => { watch.disconnect(); window.removeEventListener("resize", measure) }
+  }, [])
+
+  // Clicking elsewhere in the dashboard, or typing in a box, takes the keyboard back from the PC.
+  useEffect(() => {
+    if (!keysOn) return
+    const onPointer = (e: PointerEvent) => { if (!boxRef.current?.contains(e.target as Node)) setKeysOn(false) }
+    const onFocus = (e: FocusEvent) => { if ((e.target as HTMLElement | null)?.matches?.("input, textarea")) setKeysOn(false) }
+    window.addEventListener("pointerdown", onPointer, true)
+    window.addEventListener("focusin", onFocus)
+    return () => { window.removeEventListener("pointerdown", onPointer, true); window.removeEventListener("focusin", onFocus) }
+  }, [keysOn])
+
+  useEffect(() => {
+    if (!overlay || keysOn) return
+    const onEsc = (e: KeyboardEvent) => { if (e.key === "Escape") setOverlay(false) }
+    window.addEventListener("keydown", onEsc)
+    return () => window.removeEventListener("keydown", onEsc)
+  }, [overlay, keysOn])
+
+  async function toggleFull() {
+    if (overlay) { setOverlay(false); return }
+    if (document.fullscreenElement) { await document.exitFullscreen().catch(() => undefined); return }
+    try { await boxRef.current!.requestFullscreen() } catch { setOverlay(true) }
+  }
 
   function point(e: { clientX: number; clientY: number }) {
     const v = videoRef.current
@@ -237,9 +275,11 @@ export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOp
 
   const connected = state === "connected"
   const over = state === "ended" || state === "failed"
-  // On document.body: inside the page it sits under the dashboard's top bar and sidebar, which hid this toolbar.
+  // On document.body: inside the page layer the dashboard's top bar would cover this toolbar. z-10 stays below the
+  // sidebar and menus; only the full-window fallback goes above them.
   return createPortal(
-    <div ref={boxRef} className="fixed inset-0 z-[30000] flex flex-col bg-black text-white">
+    <div ref={boxRef} style={full ? undefined : area ?? undefined}
+      className={cn("fixed flex flex-col overflow-hidden bg-black text-white", overlay ? "z-[30000]" : "z-10", (full || !area) && "inset-0")}>
       <div className="flex flex-wrap items-center gap-2 border-b border-white/10 bg-zinc-950 px-3 py-2 text-sm">
         <Button size="sm" variant="destructive" className="h-7" onClick={disconnect} title="End remote control and go back to the dashboard">
           <X className="mr-1 h-3.5 w-3.5" />{over ? "Close" : "Disconnect"}</Button>
@@ -278,7 +318,7 @@ export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOp
               )}
               <Button size="sm" variant="secondary" className="h-7 w-7 p-0" onClick={() => setMuted(m => !m)} title={muted ? "Play PC sound" : "Mute"}>
                 {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}</Button>
-              <Button size="sm" variant="secondary" className="h-7" onClick={() => full ? document.exitFullscreen() : boxRef.current?.requestFullscreen()}>
+              <Button size="sm" variant="secondary" className="h-7" onClick={() => void toggleFull()}>
                 {full ? <Minimize2 className="mr-1 h-3.5 w-3.5" /> : <Maximize2 className="mr-1 h-3.5 w-3.5" />}{full ? "Exit full screen" : "Full screen"}</Button>
             </>
           )}
