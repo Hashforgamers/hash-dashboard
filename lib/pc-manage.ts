@@ -71,7 +71,15 @@ export type Pc = {
   downloads?: Download[]; last_download?: Download | null
   /** Heard by another PC of the cafe over the LAN (kiosk LAN heartbeat). Missing on older servers. */
   lan_online?: boolean; lan_seen_at?: string | null; lan_seen_by?: number | null
+  /** The Windows helper service that runs installers, power and maintenance. Missing on older servers. */
+  helper_state?: "ok" | "down" | "unknown"
 }
+
+/** Actions the PC can't do while its Windows helper service is down. */
+export const HELPER_ACTIONS = new Set(["update_kiosk_app", "restart_pc", "shutdown_pc", "sync_time", "rename_pc", "cleanup_disk",
+  "disk_check", "network_reset", "kill_process", "windows_update"])
+export const HELPER_FIX = "At the PC, double-click Fix-Hash-Helper.bat in C:\\HashTransfers and click Yes."
+export const helperDown = (pc: Pc) => pc.helper_state === "down"
 
 export type Download = {
   command_id: string; action: string; label: string | null; store: string | null; game_id: string | null; name: string | null
@@ -185,6 +193,7 @@ export function pcStatus(pc: Pc): PcStatus {
   if (pc.busy || pc.kiosk_state === "session") return { tone: "busy", label: "In session" }
   const disk = lowestDisk(pc.summary)
   if (disk && disk.pctUsed >= 90) return { tone: "bad", label: `Disk ${disk.drive} almost full` }
+  if (helperDown(pc)) return { tone: "warn", label: "Helper not running" }
   if (pc.problems.length) return { tone: "warn", label: pc.problems[0].message || "Needs attention" }
   if (pc.kiosk_update_needed) return { tone: "warn", label: "Kiosk app update needed" }
   if (pc.summary?.updates_available) return { tone: "warn", label: `${pc.summary.updates_available} game update${pc.summary.updates_available === 1 ? "" : "s"}` }
@@ -453,16 +462,17 @@ export function kioskVersionNewer(a: string | null | undefined, b: string | null
   return false
 }
 
-export type KioskUpdatePlan = { send: Pc[]; updating: Pc[]; current: Pc[]; offline: Pc[]; unsupported: Pc[] }
+export type KioskUpdatePlan = { send: Pc[]; updating: Pc[]; current: Pc[]; offline: Pc[]; unsupported: Pc[]; helper: Pc[] }
 
 /** Which linked PCs the "Update all PCs" button sends the kiosk installer to, for the active release `version`. */
 export function kioskUpdatePlan(pcs: Pc[], version: string): KioskUpdatePlan {
-  const plan: KioskUpdatePlan = { send: [], updating: [], current: [], offline: [], unsupported: [] }
+  const plan: KioskUpdatePlan = { send: [], updating: [], current: [], offline: [], unsupported: [], helper: [] }
   for (const pc of pcs) {
     if (!pc.linked) continue
     if (pc.app_version && !kioskVersionNewer(version, pc.app_version)) plan.current.push(pc)
     else if (pc.open_commands.some(c => c.action === "update_kiosk_app" && isOpen(c.status))) plan.updating.push(pc)
     else if (!pc.supports.includes("update_kiosk_app")) plan.unsupported.push(pc)
+    else if (helperDown(pc)) plan.helper.push(pc)
     else if (!pc.online) plan.offline.push(pc)
     else plan.send.push(pc)
   }

@@ -1,10 +1,11 @@
 "use client"
 import { type ReactNode } from "react"
 import { toast } from "sonner"
-import { CheckCircle2, CircleSlash, Clock, Loader2, XCircle } from "lucide-react"
+import { AlertTriangle, CheckCircle2, CircleSlash, Clock, Loader2, XCircle } from "lucide-react"
 import { cafeCall } from "@/lib/cafe-api"
 import { cn } from "@/lib/utils"
-import { STATUS_LABELS, statusTone, type CommandStatus, type CreateResult } from "@/lib/pc-manage"
+import { Button } from "@/components/ui/button"
+import { HELPER_FIX, STATUS_LABELS, statusTone, type CommandStatus, type CreateResult, type Pc } from "@/lib/pc-manage"
 
 /** Sends one allow-listed action to PCs and tells staff, in plain words, what happened. */
 export async function sendAction(vendorId: number, action: string, consoleIds: number[] | "all",
@@ -26,6 +27,21 @@ export async function sendAction(vendorId: number, action: string, consoleIds: n
     if (action !== "screen_watch") toast.error(e instanceof Error ? e.message : "Could not send the action")
     return null
   }
+}
+
+/** PCs whose Windows helper service is down, how to fix it, and a check that clears the warning once it runs
+ * (Sync clock only works through the helper). */
+export function HelperWarning({ vendorId, pcs, className }: { vendorId: number; pcs: Pc[]; className?: string }) {
+  if (!pcs.length) return null
+  const online = pcs.filter(p => p.online).map(p => p.console_id)
+  return (
+    <div className={cn("rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200", className)}>
+      <p className="font-medium"><AlertTriangle className="mr-1 inline h-3.5 w-3.5" />Helper not running{pcs.length > 1 ? `: ${pcs.map(p => p.console_name).join(", ")}` : ""}</p>
+      <p className="mt-1 text-xs">Updates, restart, shut down and maintenance won&apos;t work until it&apos;s fixed. {HELPER_FIX}</p>
+      <Button size="sm" variant="outline" className="mt-2 h-7 text-xs" disabled={!online.length}
+        onClick={() => void sendAction(vendorId, "sync_time", online)}>Already fixed? Check again</Button>
+    </div>
+  )
 }
 
 export function Tone({ tone, children, className }: { tone: "ok" | "warn" | "bad" | "busy" | "off"; children: ReactNode; className?: string }) {

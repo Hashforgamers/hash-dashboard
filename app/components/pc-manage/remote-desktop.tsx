@@ -119,6 +119,7 @@ export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOp
   const [area, setArea] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
   const [muted, setMuted] = useState(true)
   const [monitors, setMonitors] = useState<MonitorInfo[]>([])
+  const [blocked, setBlocked] = useState(false) // an admin prompt on the PC ignores our mouse and keys (newer kiosks say so)
   const [quality, setQuality] = useState<keyof typeof QUALITY_PRESETS>("lan")
   const [showFiles, setShowFiles] = useState(opts.mode === "files")
   const [transfers, setTransfers] = useState<Record<string, Sending>>({})
@@ -135,7 +136,10 @@ export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOp
     const rd = new RemoteDesktop(socket, opts, {
       onState: (s, m) => { setState(s); if (m) setMessage(m); else if (s === "connected") setMessage("Connected") },
       onStream: stream => { if (videoRef.current) videoRef.current.srcObject = stream },
-      onInfo: info => { if (Array.isArray(info.monitors)) setMonitors(info.monitors as MonitorInfo[]) },
+      onInfo: info => {
+        if (Array.isArray(info.monitors)) setMonitors(info.monitors as MonitorInfo[])
+        if ("blocked" in info) setBlocked(info.blocked === "uac")
+      },
       onTransfer: t => setTransfers(m => ({ ...m, [t.id]: t })),
     })
     client.current = rd
@@ -336,6 +340,10 @@ export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOp
           ))}
         </div>
       </div>
+      {connected && control && blocked && (
+        <p className="border-b border-amber-500/40 bg-amber-500/15 px-3 py-2 text-sm text-amber-200">
+          An admin prompt is open on the PC. Someone at the PC has to answer it until the Hash helper is running.</p>
+      )}
       <div className="relative flex min-h-0 flex-1">
         {opts.mode !== "files" ? (
           <div className={cn("relative flex min-w-0 flex-1 items-center justify-center", control && "cursor-crosshair")}

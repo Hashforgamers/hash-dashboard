@@ -13,14 +13,14 @@ import { useSocket } from "@/app/context/SocketContext"
 import { cafeCall } from "@/lib/cafe-api"
 import { cn } from "@/lib/utils"
 import {
-  ago, DOWNLOAD_ACTIONS, describeCommand, downloadName, downloadSummary, downloadText, fleetCounts, formatBytes, isOpen, lowestDisk, nowPlayingLabel, pcStatus, remoteSupport, canControlPcs, canUnlockPcs, roleAtLeast, sortPcs, windowsName,
+  ago, DOWNLOAD_ACTIONS, describeCommand, downloadName, downloadSummary, downloadText, fleetCounts, formatBytes, HELPER_FIX, helperDown, isOpen, lowestDisk, nowPlayingLabel, pcStatus, remoteSupport, canControlPcs, canUnlockPcs, roleAtLeast, sortPcs, windowsName,
   type Command, type Download as GameDownload, type FleetResponse, type Pc, type PcView, type RemoteMode,
 } from "@/lib/pc-manage"
 import type { StartOptions } from "@/lib/pc-remote-control"
 import { RemoteConnectDialog, RemoteDesktopView, type RemoteRequest } from "./remote-desktop"
 import { useConsoleActions } from "../console-actions"
 import { ActionDialog } from "./action-dialog"
-import { Empty, StatusChip, Tone, sendAction } from "./shared"
+import { Empty, HelperWarning, StatusChip, Tone, sendAction } from "./shared"
 import { ScreenWall } from "./screens-panel"
 import { StartOnPc, usePcStarts } from "../pc-start"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
@@ -266,6 +266,7 @@ function PcCard({ pc, selected, onToggle, onOpen, onActions, onScreen, onRemote,
 
       {start}
 
+      {helperDown(pc) && <p className="mx-4 mt-2 text-xs text-amber-300" title={HELPER_FIX}><AlertTriangle className="mr-1 inline h-3 w-3" />Helper not running. Open Details to fix it.</p>}
       {live && <p className="mx-4 mt-2 text-xs text-amber-300"><MonitorPlay className="mr-1 inline h-3 w-3" />{live.requested_by || "Staff"} is {live.mode === "control" ? (live.unlock_pc ? "using the whole PC" : "controlling it") : live.mode === "view" ? "watching" : "sending files"}</p>}
 
       <dl className="mx-4 mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
@@ -405,6 +406,7 @@ function PcDetail({ vendorId, pc, onClose, onActions, onPreset, onScreen, onRena
               <Button size="sm" variant="outline" onClick={() => sendAction(vendorId, "send_report", [pc.console_id])}><RefreshCw className="mr-1.5 h-3.5 w-3.5" />Refresh</Button>
               <RenamePc vendorId={vendorId} pc={pc} onRenamed={onRenamed} />
             </div>
+            {helperDown(pc) && <HelperWarning vendorId={vendorId} pcs={[pc]} className="mt-4" />}
             {pc.kiosk_update_needed && (
               <p className="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
                 This PC runs an older kiosk app. Update it to use remote actions, game updates and the screen wall. Refresh, rescan and close launchers already work.
