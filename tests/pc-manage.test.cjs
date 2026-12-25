@@ -169,3 +169,12 @@ test('Front Desk Screens: needs PC Kiosk access, shares the watch hook, keeps se
  assert.match(wall,/REFRESH_EVENTS\.forEach\(event => socket\?\.on/)
  assert.match(panel,/paused = pausedByCaller \|\| !visible/)
 })
+
+test('a sent file\'s folder can be opened on the PC, and only a plain Windows path is typed there',()=>{
+ assert.equal(m.folderOnPc('C:\\HashTransfers\\Setups\\Hash Setup.exe'),'C:\\HashTransfers\\Setups')
+ assert.equal(m.folderOnPc('D:\\a.txt'),'D:\\')
+ for(const bad of ['',null,'a.txt','\\\\server\\x\\a.txt','C:\\x" & calc\\a.txt','C:\\x\n\\a.txt'])assert.equal(m.folderOnPc(bad),null)
+ const o=m.openFolderInput('C:\\HashTransfers')
+ assert.deepEqual(o.run.map(k=>k.t+k.code),['kdMetaLeft','kdKeyR','kuKeyR','kuMetaLeft'])
+ assert.deepEqual(o.type,{t:'text',s:'"C:\\HashTransfers"\n'})
+})

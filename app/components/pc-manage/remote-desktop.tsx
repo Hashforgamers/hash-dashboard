@@ -1,7 +1,8 @@
 "use client"
 import { useCallback, useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import {
-  ArrowLeft, Eye, FolderUp, Keyboard, Loader2, Maximize2, Minimize2, MonitorSmartphone, MousePointer2, Unlock, Upload, Volume2, VolumeX, X,
+  Eye, FolderOpen, FolderUp, Keyboard, Loader2, Lock, Maximize2, Minimize2, MonitorSmartphone, MousePointer2, Unlock, Upload, Volume2, VolumeX, X,
 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -11,10 +12,11 @@ import { useAccess } from "@/app/context/AccessContext"
 import { useSocket } from "@/app/context/SocketContext"
 import { cn } from "@/lib/utils"
 import {
-  FILE_DESTS, QUALITY_PRESETS, formatBytes, keyMessage, mouseButton, remoteSupport, safeFileName, videoPoint,
+  FILE_DESTS, QUALITY_PRESETS, folderOnPc, formatBytes, keyMessage, mouseButton, openFolderInput, remoteSupport, safeFileName, videoPoint,
   type Pc, type RemoteMode,
 } from "@/lib/pc-manage"
 import { RemoteDesktop, type MonitorInfo, type RemoteState, type StartOptions } from "@/lib/pc-remote-control"
+import { sendAction } from "./shared"
 
 export type RemoteRequest = { pc: Pc; mode: RemoteMode }
 
@@ -120,6 +122,7 @@ export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOp
   const [dest, setDest] = useState("transfers")
   const [subfolder, setSubfolder] = useState("")
   const [keysOn, setKeysOn] = useState(false)
+  const [lock, setLock] = useState<"idle" | "confirm" | "sending" | "failed">("idle")
   const pressed = useRef<Set<string>>(new Set())
   const moveFrame = useRef<number | null>(null)
   const lastMove = useRef<{ x: number; y: number } | null>(null)
@@ -219,13 +222,27 @@ export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOp
     }
   }
 
+  function disconnect() { void client.current?.end(); onClose() }
+  // The PC takes this command from the server, so it also works when the live connection is stuck.
+  async function lockAndLeave() {
+    setLock("sending")
+    if (await sendAction(opts.vendorId, "lock_pc", [pc.console_id])) disconnect()
+    else setLock("failed")
+  }
+  function openFolder(folder: string) {
+    const { run, type } = openFolderInput(folder)
+    run.forEach(m => client.current?.send(m))
+    setTimeout(() => client.current?.send(type), 800) // the Run box needs a moment to open
+  }
+
   const connected = state === "connected"
   const over = state === "ended" || state === "failed"
-  return (
-    <div ref={boxRef} className="fixed inset-0 z-[60] flex flex-col bg-black text-white">
+  // On document.body: inside the page it sits under the dashboard's top bar and sidebar, which hid this toolbar.
+  return createPortal(
+    <div ref={boxRef} className="fixed inset-0 z-[30000] flex flex-col bg-black text-white">
       <div className="flex flex-wrap items-center gap-2 border-b border-white/10 bg-zinc-950 px-3 py-2 text-sm">
-        <Button size="sm" variant="secondary" className="h-7" onClick={() => { void client.current?.end(); onClose() }} title="Disconnect and go back to PC Kiosk">
-          <ArrowLeft className="mr-1 h-3.5 w-3.5" />PC Kiosk</Button>
+        <Button size="sm" variant="destructive" className="h-7" onClick={disconnect} title="End remote control and go back to the dashboard">
+          <X className="mr-1 h-3.5 w-3.5" />{over ? "Close" : "Disconnect"}</Button>
         <MonitorSmartphone className="ml-1 h-4 w-4" />
         <span className="font-semibold">{pc.console_name}</span>
         <span className={cn("rounded-full px-2 py-0.5 text-xs", connected ? "bg-emerald-500/20 text-emerald-300" : over ? "bg-red-500/20 text-red-300" : "bg-sky-500/20 text-sky-300")}>
@@ -265,8 +282,18 @@ export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOp
                 {full ? <Minimize2 className="mr-1 h-3.5 w-3.5" /> : <Maximize2 className="mr-1 h-3.5 w-3.5" />}{full ? "Exit full screen" : "Full screen"}</Button>
             </>
           )}
-          {opts.mode !== "view" && <Button size="sm" variant={showFiles ? "default" : "secondary"} className="h-7" onClick={() => setShowFiles(v => !v)}><FolderUp className="mr-1 h-3.5 w-3.5" />Files</Button>}
-          <Button size="sm" variant="destructive" className="h-7" onClick={() => { void client.current?.end(); onClose() }}><X className="mr-1 h-3.5 w-3.5" />{over ? "Close" : "Disconnect"}</Button>
+          {opts.mode !== "view" && <Button size="sm" variant={showFiles ? "default" : "secondary"} className="h-7" onClick={() => setShowFiles(v => !v)}><FolderUp className="mr-1 h-3.5 w-3.5" />Send file</Button>}
+          {control && pc.supports.includes("lock_pc") && (lock === "idle" ? (
+            <Button size="sm" variant="secondary" className="h-7" onClick={() => setLock("confirm")} title="Put the kiosk lock screen back and disconnect">
+              <Lock className="mr-1 h-3.5 w-3.5" />Lock kiosk</Button>
+          ) : (
+            <span className="flex items-center gap-1.5 rounded-md bg-amber-500/15 px-2 py-0.5 text-xs text-amber-200">
+              {lock === "failed" ? "Couldn't lock it. Try again?" : "Lock this PC and disconnect?"}
+              <Button size="sm" className="h-6" disabled={lock === "sending"} onClick={() => void lockAndLeave()}>
+                {lock === "sending" && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}Lock now</Button>
+              <Button size="sm" variant="secondary" className="h-6" disabled={lock === "sending"} onClick={() => setLock("idle")}>Cancel</Button>
+            </span>
+          ))}
         </div>
       </div>
       <div className="relative flex min-h-0 flex-1">
@@ -293,7 +320,7 @@ export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOp
           <div className="flex flex-1 items-center justify-center text-white/70">{connected ? "Connected. Drop files on the right to send them." : message}</div>
         )}
         {showFiles && opts.mode !== "view" && (
-          <aside className="w-80 shrink-0 space-y-3 overflow-y-auto border-l border-white/10 bg-zinc-950 p-3 text-sm">
+          <aside onPointerDown={() => setKeysOn(false)} className="w-80 shrink-0 space-y-3 overflow-y-auto border-l border-white/10 bg-zinc-950 p-3 text-sm">
             <p className="font-semibold">Send files to {pc.console_name}</p>
             <label className="block text-xs text-white/60">Save to
               <select className="mt-1 h-8 w-full rounded-md bg-zinc-800 px-2 text-sm text-white" value={dest} onChange={e => setDest(e.target.value)}>
@@ -318,12 +345,17 @@ export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOp
                       {t.status === "sending" ? `${Math.floor((100 * t.sent) / Math.max(1, t.size))}%` : t.status === "saved" ? "Saved" : t.status}</span></div>
                   <div className="mt-1 h-1 overflow-hidden rounded bg-white/10"><div className="h-full bg-sky-400" style={{ width: `${(100 * t.sent) / Math.max(1, t.size)}%` }} /></div>
                   <p className="mt-1 truncate text-[11px] text-white/50">{t.path || t.message || formatBytes(t.size)}</p>
+                  {opts.unlockPc && connected && t.status === "saved" && folderOnPc(t.path) && (
+                    <Button size="sm" variant="secondary" className="mt-1.5 h-6 text-xs" onClick={() => openFolder(folderOnPc(t.path)!)}>
+                      <FolderOpen className="mr-1 h-3 w-3" />Open folder on PC</Button>
+                  )}
                 </div>
               ))}
             </div>
           </aside>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
