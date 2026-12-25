@@ -507,7 +507,7 @@ export default function LoginPage() {
           <ShieldCheck className="h-3.5 w-3.5" />
           Secure, encrypted sign-in. After signing in, pick your cafe and unlock it with your 4-digit PIN.
         </small>
-        <small className="hx-auth-foot"><span>You run esports tournaments, not a cafe? <Link href="/organizer/login" className="hx-link">Sign in as a tournament host</Link></span></small>
+        <small className="hx-auth-foot"><span>You run esports tournaments, not a cafe? <a href="/organizer/login" className="hx-link">Sign in as a tournament host</a></span></small>
         <p className="hx-auth-copyright">© {new Date().getFullYear()} Hash for Gamers</p>
       </AuthShell>
     </>
