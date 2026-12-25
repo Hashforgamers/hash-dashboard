@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useAccess } from "@/app/context/AccessContext"
 import { kioskUpdatePlan, roleAtLeast } from "@/lib/pc-manage"
 import { usePcFleet } from "./pc-manage/pcs-panel"
-import { sendAction } from "./pc-manage/shared"
+import { HelperWarning, sendAction } from "./pc-manage/shared"
 
 type Release = { version: string; download_url: string; published_at?: string | null; created_at?: string | null; released_at?: string | null }
 
@@ -76,10 +76,10 @@ function UpdateAllPcs({ version }: { version: string }) {
   if (!vendorId || !data) return null
   const plan = kioskUpdatePlan(data.items, version)
   const targets = [...plan.send, ...plan.offline]
-  const linked = plan.send.length + plan.offline.length + plan.updating.length + plan.current.length + plan.unsupported.length
+  const linked = plan.send.length + plan.offline.length + plan.updating.length + plan.current.length + plan.unsupported.length + plan.helper.length
   if (!linked) return null
   const label = plan.updating.length ? `Updating ${plural(plan.updating.length)}`
-    : targets.length ? `Update ${plural(targets.length)}` : "All PCs up to date"
+    : targets.length ? `Update ${plural(targets.length)}` : plan.helper.length ? `Fix helper on ${plural(plan.helper.length)}` : "All PCs up to date"
   const send = async () => {
     setSending(true)
     const result = await sendAction(vendorId, "update_kiosk_app", targets.map(p => p.console_id))
@@ -88,7 +88,7 @@ function UpdateAllPcs({ version }: { version: string }) {
   }
   return (
     <>
-      <Button size="sm" variant="outline" className="h-9 gap-2" disabled={!targets.length && !plan.updating.length}
+      <Button size="sm" variant="outline" className="h-9 gap-2" disabled={!targets.length && !plan.updating.length && !plan.helper.length}
         title={`Install kiosk v${version} on your PCs from here`} onClick={() => setOpen(true)}>
         {plan.updating.length ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
         {label}
@@ -109,6 +109,12 @@ function UpdateAllPcs({ version }: { version: string }) {
             {plan.current.length > 0 && <li className="text-muted-foreground">{plural(plan.current.length)} already on v{version}</li>}
             {plan.unsupported.length > 0 && <li className="text-red-400">{plural(plan.unsupported.length)} on a kiosk too old to update remotely, install by hand once: {plan.unsupported.map(p => p.console_name).join(", ")}</li>}
           </ul>
+          {plan.helper.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-sm text-amber-300">{plural(plan.helper.length)} won&apos;t be sent the update. Fix the helper first: {plan.helper.map(p => p.console_name).join(", ")}</p>
+              <HelperWarning vendorId={vendorId} pcs={plan.helper} />
+            </div>
+          )}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setOpen(false)}>Close</Button>
             <Button disabled={!targets.length || sending} onClick={send}>

@@ -7,13 +7,13 @@ import { Switch } from "@/components/ui/switch"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
 import {
-  CLEANUP_LABELS, CONFIRM_ACTIONS, actionTargets, roleAtLeast,
+  CLEANUP_LABELS, CONFIRM_ACTIONS, HELPER_ACTIONS, actionTargets, helperDown, roleAtLeast,
   type ActionCatalog, type ActionInfo, type Pc,
 } from "@/lib/pc-manage"
 import { LAUNCHER_LABELS } from "@/lib/kiosk-settings"
 import { cafeUpload } from "@/lib/cafe-api"
 import { toast } from "sonner"
-import { sendAction } from "./shared"
+import { HelperWarning, sendAction } from "./shared"
 import { WallpaperPicker, type WallpaperChoice } from "./wallpaper-picker"
 
 const HIDDEN = new Set(["screen_watch", "rename_pc", "install_game", "update_game", "copy_game_lan", "verify_game", "uninstall_game"])
@@ -212,6 +212,10 @@ export function ActionDialog({ open, onOpenChange, vendorId, catalog, pcs, prese
                   <p className="mt-2 text-muted-foreground">Skipped: {targets.unavailable.map(u => `${u.pc.console_name} (${u.reason})`).join(", ")}</p>
                 )}
               </div>
+            )}
+
+            {targets && HELPER_ACTIONS.has(action.key) && action.key !== "sync_time" && (
+              <HelperWarning vendorId={vendorId} pcs={[...targets.ok, ...(force ? targets.busy : [])].filter(helperDown)} />
             )}
 
             {needsConfirm && recipients > 0 && (

@@ -144,9 +144,19 @@ test('update all PCs: kiosk version rule and who gets the installer',()=>{
   pc({console_id:4,app_version:'1.2.20+30',supports:[]}),
   pc({console_id:5,app_version:'1.2.30+39',supports:sup,open_commands:[{action:'update_kiosk_app',status:'sent'}]}),
   pc({console_id:6,linked:false}),
+  pc({console_id:7,app_version:'1.2.30+39',supports:sup,helper_state:'down'}),
+  pc({console_id:8,app_version:'1.2.31+40',supports:sup,helper_state:'down'}),
+  pc({console_id:9,app_version:'1.2.30+39',supports:sup,helper_state:'unknown'}),
  ],'1.2.31')
  const ids=k=>plan[k].map(p=>p.console_id)
- assert.deepEqual([ids('send'),ids('current'),ids('offline'),ids('unsupported'),ids('updating')],[[1],[2],[3],[4],[5]])
+ assert.deepEqual([ids('send'),ids('current'),ids('offline'),ids('unsupported'),ids('updating'),ids('helper')],[[1,9],[2,8],[3],[4],[5],[7]])
+})
+test('helper down shows on the PC, but a running session still comes first',()=>{
+ assert.deepEqual(m.pcStatus(pc({helper_state:'down'})),{tone:'warn',label:'Helper not running'})
+ assert.equal(m.pcStatus(pc({helper_state:'down',busy:true})).label,'In session')
+ assert.equal(m.pcStatus(pc({helper_state:'unknown'})).label,'Idle')
+ assert.equal(m.helperDown(pc({})),false)
+ assert.match(m.HELPER_FIX,/C:\\HashTransfers/)
 })
 test('PC list reads PC1, PC2, PC 10 however the names are spaced',()=>{
  assert.deepEqual(m.sortPcs([pc({console_name:'PC 10'}),pc({console_name:'PC2'}),pc({console_name:'PC1'})]).map(p=>p.console_name),['PC1','PC2','PC 10'])
