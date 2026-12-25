@@ -16,6 +16,11 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
+  // Tournament hosts have their own app now. Old bookmarks and emails keep working.
+  async redirects() {
+    const host = (process.env.ORGANIZER_URL || "https://hash-tournament.vercel.app").replace(/\/$/, "")
+    return [{ source: "/organizer/:path*", destination: `${host}/:path*`, permanent: false }]
+  },
   // Logos and icons in public/ are otherwise re-checked with the CDN on every page load.
   // Names aren't hashed, so a replaced file can take up to a day to show.
   async headers() {
