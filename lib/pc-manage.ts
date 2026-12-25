@@ -348,6 +348,24 @@ export function keyMessage(type: "keydown" | "keyup", e: { code: string; key: st
   return { t: type === "keydown" ? "kd" : "ku", code: e.code, key: e.key.length === 1 ? e.key : e.key.slice(0, 20) }
 }
 
+/** Folder of a file saved on the PC ("C:\HashTransfers\a.exe" -> "C:\HashTransfers"); null unless it is a plain Windows path. */
+export function folderOnPc(path: string | null | undefined): string | null {
+  const m = /^([A-Za-z]:\\(?:[^\\/:*?"<>|\x00-\x1f]+\\)*)[^\\/:*?"<>|\x00-\x1f]+$/.exec(path || "")
+  if (!m) return null
+  return m[1].length > 3 ? m[1].slice(0, -1) : m[1]
+}
+
+/** Opens a folder on the PC's desktop with keys the kiosk already takes: Win+R first, then the folder and Enter. */
+export function openFolderInput(folder: string): { run: InputMessage[]; type: InputMessage } {
+  return {
+    run: [
+      { t: "kd", code: "MetaLeft", key: "Meta" }, { t: "kd", code: "KeyR", key: "r" },
+      { t: "ku", code: "KeyR", key: "r" }, { t: "ku", code: "MetaLeft", key: "Meta" },
+    ],
+    type: { t: "text", s: `"${folder}"\n` },
+  }
+}
+
 /** Mouse button for the input channel: 0 left, 1 middle, 2 right, 3 back, 4 forward. */
 export const mouseButton = (button: number) => (button >= 0 && button <= 4 ? button : 0)
 
