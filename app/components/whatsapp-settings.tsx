@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   BellRing, CalendarCheck2, Check, CheckCheck, ChevronDown, Clock3, Copy, ExternalLink, Gift, Link2,
-  Loader2, Megaphone, MessageCircle, RefreshCw, Send, ShieldCheck, Plus, Wallet,
+  CalendarX2, IdCard, IndianRupee, Loader2, Megaphone, ReceiptText, MessageCircle, RefreshCw, Send, ShieldCheck, Plus, Wallet,
 } from 'lucide-react';
 import { useAccess } from '@/app/context/AccessContext';
 import { BOOKING_URL } from '@/src/config/env';
@@ -15,10 +15,15 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
+import { WhatsAppText } from './whatsapp-text';
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
-type Kind = 'confirmation' | 'reminder' | 'booking_link' | 'update' | 'promotion';
-type PrefKey = 'confirmations' | 'reminders' | 'booking_link' | 'updates' | 'promotions';
+type Kind =
+  | 'confirmation' | 'app_confirmation' | 'reminder' | 'cancellation' | 'invoice'
+  | 'membership' | 'membership_expiry' | 'credit_due' | 'booking_link' | 'update' | 'promotion';
+type PrefKey =
+  | 'confirmations' | 'reminders' | 'cancellations' | 'invoices' | 'memberships' | 'credit_dues'
+  | 'booking_link' | 'updates' | 'promotions';
 type Preferences = Record<PrefKey, boolean> & { reminder_minutes: number; booking_url: string };
 type CatalogItem = { kind: Kind; purpose: PrefKey; title: string; description: string; ready: boolean; preview: string };
 type Message = {
@@ -37,10 +42,22 @@ const REMINDER_CHOICES = [
   { minutes: 30, label: '30 min' }, { minutes: 60, label: '1 hour' }, { minutes: 120, label: '2 hours' },
   { minutes: 180, label: '3 hours' }, { minutes: 1440, label: '1 day' },
 ];
-const AUTOMATIONS: { kind: Kind; pref: PrefKey; icon: typeof BellRing }[] = [
-  { kind: 'confirmation', pref: 'confirmations', icon: CalendarCheck2 },
-  { kind: 'reminder', pref: 'reminders', icon: Clock3 },
-  { kind: 'booking_link', pref: 'booking_link', icon: Link2 },
+/** One switch each. A switch can cover two approved messages, and each one gets its own preview. */
+const AUTOMATIONS: { kinds: Kind[]; pref: PrefKey; title: string; description: string; icon: typeof BellRing }[] = [
+  { kinds: ['confirmation', 'app_confirmation'], pref: 'confirmations', title: 'Booking confirmations', icon: CalendarCheck2,
+    description: 'Sent as soon as a booking is confirmed, from your front desk, the Hash app or your booking link.' },
+  { kinds: ['reminder'], pref: 'reminders', title: 'Session reminders', icon: Clock3,
+    description: 'Sent before the session starts, so fewer gamers miss their slot.' },
+  { kinds: ['cancellation'], pref: 'cancellations', title: 'Booking cancellations', icon: CalendarX2,
+    description: 'Sent when a booking is cancelled before it starts.' },
+  { kinds: ['invoice'], pref: 'invoices', title: 'Session bills', icon: ReceiptText,
+    description: 'Sent after the session ends and the bill is fully paid, with the final amount.' },
+  { kinds: ['membership', 'membership_expiry'], pref: 'memberships', title: 'Memberships and passes', icon: IdCard,
+    description: 'Sent when a gamer buys a plan, and once more up to 3 days before it ends.' },
+  { kinds: ['credit_due'], pref: 'credit_dues', title: 'Credit payment reminders', icon: IndianRupee,
+    description: 'Sent on the due date to gamers who play on monthly credit and still owe money.' },
+  { kinds: ['booking_link'], pref: 'booking_link', title: 'Instant booking-link replies', icon: Link2,
+    description: 'When a gamer messages BOOK with your code, they get your booking page right away.' },
 ];
 const STATUS_STYLE: Record<string, { label: string; tone: string }> = {
   read: { label: 'Read', tone: 'text-blue-300 bg-blue-500/10 border-blue-500/20' },
@@ -54,7 +71,8 @@ const STATUS_STYLE: Record<string, { label: string; tone: string }> = {
 };
 const FALLBACK_LABEL: Record<string, string> = {
   confirmations: 'Booking confirmation', reminders: 'Session reminder', booking_link: 'Booking link',
-  updates: 'Customer update', promotions: 'Offer',
+  updates: 'Customer update', promotions: 'Offer', cancellations: 'Booking cancelled', invoices: 'Session bill',
+  memberships: 'Membership', credit_dues: 'Credit reminder',
 };
 
 function rupees(paise: number) {
@@ -76,7 +94,7 @@ function Bubble({ text, className }: { text: string; className?: string }) {
   return (
     <div className={cn('rounded-xl bg-[#0b141a] p-3 ring-1 ring-white/5', className)}>
       <div className="relative ml-auto max-w-[92%] rounded-lg rounded-tr-none bg-[#005c4b] px-3 pb-1.5 pt-2 text-[13px] leading-snug text-[#e9edef] shadow">
-        <p className="whitespace-pre-wrap break-words">{text}</p>
+        <p className="whitespace-pre-wrap break-words"><WhatsAppText text={text} /></p>
         <p className="mt-1 text-[11px] text-[#8696a0]">Hash for Gamers</p>
         <span className="float-right -mt-4 flex items-center gap-1 text-[10px] text-[#8696a0]">
           now <CheckCheck className="h-3 w-3 text-blue-400" />
@@ -107,7 +125,7 @@ export default function WhatsAppSettings() {
   const [loadError, setLoadError] = useState('');
   const [buying, setBuying] = useState(false);
   const [savingKey, setSavingKey] = useState<string | null>(null);
-  const [openPreview, setOpenPreview] = useState<Kind | null>(null);
+  const [openPreview, setOpenPreview] = useState<PrefKey | null>(null);
   const [tab, setTab] = useState('overview');
 
   const [mode, setMode] = useState<'update' | 'promotion'>('update');
@@ -147,6 +165,8 @@ export default function WhatsAppSettings() {
 
   const prefs = data?.preferences;
   const catalog = useMemo(() => Object.fromEntries((data?.catalog || []).map(c => [c.kind, c])) as Partial<Record<Kind, CatalogItem>>, [data?.catalog]);
+  // Only offer switches the booking service already knows about.
+  const automations = AUTOMATIONS.filter(a => prefs && a.pref in prefs && catalog[a.kinds[0]]);
   const live = Boolean(data?.configured);
   const credits = data?.credits ?? 0;
   const lowCredits = live && credits < 20;
@@ -220,7 +240,7 @@ export default function WhatsAppSettings() {
     const base = sendItem?.preview || '';
     const sample = 'Tonight’s tournament starts at 8 PM.';
     const first = customerName.trim().split(/\s+/)[0] || 'Rahul';
-    return base.replace(sample, text.trim().replace(/\s+/g, ' ') || 'Your message appears here.').replace(/^Hi Rahul/, `Hi ${first}`);
+    return base.replace(sample, text.trim().replace(/\s+/g, ' ') || 'Your message appears here.').replace(/\b(Hi|Dear) Rahul\b/, `$1 ${first}`);
   }, [sendItem?.preview, text, customerName]);
   const canSend = live && Boolean(sendItem?.ready) && Boolean(prefs?.[sendPref]) && credits > 0 && recipient.replace(/\D/g, '').length >= 10 && text.trim().length >= 3 && consent && !sending;
 
@@ -324,7 +344,7 @@ export default function WhatsAppSettings() {
           )}
 
           <div className="grid gap-3 sm:grid-cols-3">
-            {([['automatic', 'Automatic messages', `${AUTOMATIONS.filter(a => prefs[a.pref]).length} of ${AUTOMATIONS.length} on`], ['send', 'Send a message', 'Update or offer to one gamer'], ['activity', 'Activity', `${data.messages.length ? data.messages.length + ' recent messages' : 'No messages yet'}`]] as const).map(([value, title, hint]) => (
+            {([['automatic', 'Automatic messages', `${automations.filter(a => prefs[a.pref]).length} of ${automations.length} on`], ['send', 'Send a message', 'Update or offer to one gamer'], ['activity', 'Activity', `${data.messages.length ? data.messages.length + ' recent messages' : 'No messages yet'}`]] as const).map(([value, title, hint]) => (
               <button key={value} type="button" onClick={() => setTab(value)} className="rounded-xl border border-border px-4 py-3 text-left transition-colors hover:bg-white/[0.03]">
                 <span className="block text-sm font-medium text-foreground">{title}</span>
                 <span className="block text-xs text-muted-foreground">{hint}</span>
@@ -338,27 +358,27 @@ export default function WhatsAppSettings() {
           <div className="space-y-3">
             <div>
               <h4 className="text-sm font-semibold text-foreground">Automatic messages</h4>
-              <p className="text-xs text-muted-foreground">Sent for you when gamers book. Turn off anything you don’t want.</p>
+              <p className="text-xs text-muted-foreground">Choose what your gamers receive. Each message opens with your cafe name and uses 1 credit.</p>
             </div>
             <div className="divide-y divide-border overflow-hidden rounded-xl border border-border">
-              {AUTOMATIONS.map(({ kind, pref, icon: Icon }) => {
-                const item = catalog[kind];
+              {automations.map(({ kinds, pref, title, description, icon: Icon }) => {
+                const items = kinds.flatMap(k => catalog[k] ?? []);
                 const on = prefs[pref];
-                const expanded = openPreview === kind;
+                const expanded = openPreview === pref;
                 return (
-                  <div key={kind} className={cn('p-4 transition-colors', on && 'bg-white/[0.015]')}>
+                  <div key={pref} className={cn('p-4 transition-colors', on && 'bg-white/[0.015]')}>
                     <div className="flex items-start gap-3">
                       <div className={cn('mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', on ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/5 text-muted-foreground')}>
                         <Icon className="h-4 w-4" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="text-sm font-medium text-foreground">{item?.title || FALLBACK_LABEL[pref]}</p>
-                          {item && !item.ready && <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-300">Hash is setting this up</span>}
+                          <p className="text-sm font-medium text-foreground">{title}</p>
+                          {items.some(item => !item.ready) && <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-300">Hash is setting this up</span>}
                         </div>
-                        <p className="text-xs text-muted-foreground">{item?.description}</p>
+                        <p className="text-xs text-muted-foreground">{description}</p>
 
-                        {kind === 'reminder' && on && (
+                        {pref === 'reminders' && on && (
                           <div className="mt-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Send reminder before the session">
                             {REMINDER_CHOICES.map(choice => (
                               <button key={choice.minutes} type="button" role="radio" aria-checked={prefs.reminder_minutes === choice.minutes}
@@ -372,7 +392,7 @@ export default function WhatsAppSettings() {
                           </div>
                         )}
 
-                        {kind === 'booking_link' && on && data.booking_code && (
+                        {pref === 'booking_link' && on && data.booking_code && (
                           <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
                             <span className="text-muted-foreground">Gamers message</span>
                             <button type="button" onClick={() => copy(data.booking_code!, 'Code')} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-white/5 px-2 py-1 font-mono text-foreground hover:bg-white/10">
@@ -391,16 +411,21 @@ export default function WhatsAppSettings() {
                           </div>
                         )}
 
-                        {item?.preview && (
-                          <button type="button" onClick={() => setOpenPreview(expanded ? null : kind)} aria-expanded={expanded}
+                        {items.length > 0 && (
+                          <button type="button" onClick={() => setOpenPreview(expanded ? null : pref)} aria-expanded={expanded}
                             className="mt-2 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
                             {expanded ? 'Hide preview' : 'Preview message'}<ChevronDown className={cn('h-3 w-3 transition-transform', expanded && 'rotate-180')} />
                           </button>
                         )}
-                        {expanded && item?.preview && <Bubble text={item.preview} className="mt-2 max-w-md" />}
+                        {expanded && items.map(item => (
+                          <div key={item.kind} className="mt-2 max-w-md">
+                            {items.length > 1 && <p className="mb-1 text-xs text-muted-foreground">{item.title}</p>}
+                            <Bubble text={item.preview} />
+                          </div>
+                        ))}
                       </div>
-                      <Switch checked={on} disabled={savingKey === pref} aria-label={item?.title || FALLBACK_LABEL[pref]}
-                        onCheckedChange={value => void savePref({ [pref]: value } as Partial<Preferences>, pref, `${item?.title || FALLBACK_LABEL[pref]} ${value ? 'on' : 'off'}.`)} />
+                      <Switch checked={on} disabled={savingKey === pref} aria-label={title}
+                        onCheckedChange={value => void savePref({ [pref]: value } as Partial<Preferences>, pref, `${title} ${value ? 'on' : 'off'}.`)} />
                     </div>
                   </div>
                 );
@@ -502,7 +527,7 @@ export default function WhatsAppSettings() {
                           <span className="ml-2 text-xs text-muted-foreground">to {m.recipient}</span></p>
                         <p className="truncate text-xs text-muted-foreground">
                           {m.automatic ? 'Automatic' : 'Sent by your team'}{m.created_at ? ` · ${timeAgo(m.created_at)}` : ''}
-                          {m.status === 'failed' && m.error ? ` · ${m.error}` : ''}
+                          {['failed', 'suppressed'].includes(m.status) && m.error ? ` · ${m.error}` : ''}
                         </p>
                       </div>
                       <span className={cn('shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium', style.tone)}>{style.label}</span>
