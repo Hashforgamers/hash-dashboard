@@ -174,13 +174,13 @@ const whole = (value: string, low: number, high: number) => /^\d+$/.test(value.t
 const money = (value: string) => /^\d+(\.\d{1,2})?$/.test(value.trim()) && Number(value) <= 9999999;
 
 /** One message per input, keyed by the form field. Empty object = ready to save. */
-export function formErrors(f: TournamentForm, now = new Date(), creating = false): Partial<Record<keyof TournamentForm, string>> {
+export function formErrors(f: TournamentForm, now = new Date(), creating = false, maxTeams = 128): Partial<Record<keyof TournamentForm, string>> {
   const e: Partial<Record<keyof TournamentForm, string>> = {};
   if (f.title.trim().length < 3) e.title = 'Give the tournament a name of at least 3 letters';
   if (f.game === 'other' && !f.otherGame.trim()) e.otherGame = 'Type the name of the game';
   if (!whole(f.teamSize, 1, 20)) e.teamSize = 'Between 1 and 20';
   if (!whole(f.substitutes || '0', 0, 20 - (Number(f.teamSize) || 0))) e.substitutes = 'A team can have at most 20 players in all';
-  if (!whole(f.teams, 2, 128)) e.teams = 'Between 2 and 128';
+  if (!whole(f.teams, 2, maxTeams)) e.teams = `Between 2 and ${maxTeams}`;
   if (!f.start) e.start = 'Choose when it starts';
   else if (creating && f.start <= now) e.start = 'This time has already passed';
   if (!f.end) e.end = 'Choose when it ends';

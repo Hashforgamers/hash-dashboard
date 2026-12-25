@@ -86,7 +86,7 @@ export function BracketTab({ detail, token, run, busy }: TabProps) {
   );
 }
 
-function MatchCard({ match: m, onOpen }: { match: TournamentMatch; onOpen?: () => void }) {
+export function MatchCard({ match: m, onOpen }: { match: TournamentMatch; onOpen?: () => void }) {
   if (m.is_bye) {
     return <div className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground"><span className="block text-[13px] font-medium text-foreground">{m.team_a_name || m.team_b_name}</span>No opponent, goes to the next round</div>;
   }
@@ -110,7 +110,7 @@ function MatchCard({ match: m, onOpen }: { match: TournamentMatch; onOpen?: () =
   );
 }
 
-function ScoreDialog({ match: m, onClose, onSave, onSaved }: {
+export function ScoreDialog({ match: m, onClose, onSave, onSaved }: {
   match: TournamentMatch; onClose: () => void; onSaved: () => void;
   onSave: (values: { winner_team_id: string; team_a_score?: number; team_b_score?: number; force?: boolean }) => Promise<unknown>;
 }) {
