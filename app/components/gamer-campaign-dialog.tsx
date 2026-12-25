@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { WhatsAppText } from './whatsapp-text';
 
 export type CampaignGamer = { id: number; name: string; contact: string; totalSlots?: number; totalAmount?: number; lastVisit?: string | null; membershipTier?: string };
 type Preset = { id: string; title: string; audience: string; text: string };
@@ -46,7 +47,7 @@ function Bubble({ text }: { text: string }) {
   return (
     <div className="rounded-xl bg-[#0b141a] p-3 ring-1 ring-white/5">
       <div className="ml-auto max-w-[92%] rounded-lg rounded-tr-none bg-[#005c4b] px-3 pb-1.5 pt-2 text-[13px] leading-snug text-[#e9edef] shadow">
-        <p className="whitespace-pre-wrap break-words">{text}</p>
+        <p className="whitespace-pre-wrap break-words"><WhatsAppText text={text} /></p>
         <p className="mt-1 text-[11px] text-[#8696a0]">Hash for Gamers</p>
         <span className="float-right -mt-4 flex items-center gap-1 text-[10px] text-[#8696a0]">now <CheckCheck className="h-3 w-3 text-blue-400" /></span>
       </div>
@@ -116,11 +117,11 @@ export default function GamerCampaignDialog({
     return () => clearTimeout(timer);
   }, [open, vendorId, recipients, call]);
 
-  const offer = status?.catalog?.find(c => c.kind === 'promotion');
+  const offer = status?.catalog?.find(c => c.kind === 'campaign') || status?.catalog?.find(c => c.kind === 'promotion');
   const preview = useMemo(() => {
     const message = text.trim().replace(/\s+/g, ' ') || 'Your offer appears here.';
     const name = audience[0]?.name?.trim().split(/\s+/)[0] || 'Rahul';
-    return (offer?.preview || `Hi Rahul, your cafe has something special for you: ${SAMPLE}`).replace(SAMPLE, message).replace(/^Hi Rahul/, `Hi ${name}`);
+    return (offer?.preview || `Hi Rahul, your cafe has something special for you: ${SAMPLE}`).replace(SAMPLE, message).replace(/\b(Hi|Dear) Rahul\b/, `$1 ${name}`);
   }, [offer?.preview, text, audience]);
 
   const hasPlaceholders = /\[[^\]]*\]/.test(text);
