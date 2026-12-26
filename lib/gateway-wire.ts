@@ -10,7 +10,7 @@ export const PUBLIC_KEY_BYTES = 65
 export const SALT_BYTES = 16
 export const IV_BYTES = 12
 
-const INFO = new TextEncoder().encode("hfg-gateway-v2")
+const INFO = "hfg-gateway-v2"
 const CURVE = { name: "ECDH", namedCurve: "P-256" } as const
 
 export type RequestHead = { s: string; p: string; m: string; h: Record<string, string>; z: boolean; b: boolean }
@@ -30,11 +30,11 @@ export function concat(...parts: Uint8Array[]) {
   return out
 }
 
-export async function deriveKey(privateKey: CryptoKey, publicKey: Uint8Array, salt: Uint8Array) {
+export async function deriveKey(privateKey: CryptoKey, publicKey: Uint8Array, salt: Uint8Array, info = INFO) {
   const other = await crypto.subtle.importKey("raw", publicKey as BufferSource, CURVE, false, [])
   const shared = await crypto.subtle.deriveBits({ name: "ECDH", public: other }, privateKey, 256)
   const hkdf = await crypto.subtle.importKey("raw", shared, "HKDF", false, ["deriveKey"])
-  return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: salt as BufferSource, info: INFO }, hkdf,
+  return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: salt as BufferSource, info: new TextEncoder().encode(info) }, hkdf,
     { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"])
 }
 

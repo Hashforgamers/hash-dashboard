@@ -82,7 +82,10 @@ store. A page from an older build gets 409 with the new public key and resends t
 - `GATEWAY_PRIVATE_KEY` (base64 PEM) pins the key pair. Not needed.
 - `DEMO_PROXY_SECRET`, the same value as on the backends, passes on the visitor's IP.
 - Uploads above 4 MB use the plain `/api/hfg` proxy, because Vercel limits function bodies.
-- The live updates socket goes straight to `NEXT_PUBLIC_SOCKET_DASHBOARD_URL`.
+- Vercel can't proxy websockets, so the live updates socket goes straight to
+  `NEXT_PUBLIC_SOCKET_DASHBOARD_URL`. Point that at `https://live.hashforgamers.com` (a custom
+  domain on the hfg-dashboard Render service) to keep the onrender name out of DevTools. Its
+  messages are sealed too: `lib/live-socket.ts` here, `app/services/sealed_websocket.py` there.
 
 **This is obfuscation, not security.** The browser holds the key, so anyone can read their
 own traffic with a debugger. What protects the APIs is on the servers: signed tokens,
