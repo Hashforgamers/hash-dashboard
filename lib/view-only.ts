@@ -38,6 +38,7 @@ const READ_POST = [
   /\/pass\/validate$/,
   /\/subscription\/preview$/,
   /\/whatsapp\/campaigns\/check$/,
+  /\/whatsapp\/numbers$/,
 ]
 // Signing in, switching user, renewing a token and logging out must keep working.
 const SESSION_POST = [
