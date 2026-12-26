@@ -474,6 +474,132 @@ async function renderPoster({ cafeName, qrUrl, displayUrl, logoUrl }: PosterInpu
   return canvas;
 }
 
+export type ShareShape = "square" | "story";
+
+export interface ShareImageInput extends PosterInput {
+  /** First gallery photo, used behind the cafe's name. */
+  photoUrl?: string | null;
+  /** Short facts such as hours, stations and price; empty ones are left out. */
+  facts: string[];
+}
+
+/** A picture for chats and posts (1080x1080) or for WhatsApp Status and Instagram Stories (1080x1920). */
+export async function renderShareCanvas({ cafeName, qrUrl, displayUrl, logoUrl, photoUrl, facts }: ShareImageInput, shape: ShareShape): Promise<HTMLCanvasElement> {
+  const t = DARK;
+  const story = shape === "story";
+  const W = 1080, H = story ? 1920 : 1080, M = 72;
+  const name = cafeName.trim() || "Our Café";
+  const [hashLogo, cafeLogo, cafePhoto] = await Promise.all([
+    loadImage(t.hashLogo),
+    isCafeLogo(logoUrl) ? loadImage(logoUrl, true) : Promise.resolve(null),
+    photoUrl ? loadImage(photoUrl, true) : Promise.resolve(null),
+  ]);
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = t.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // The cafe's own photo fades into the background; without one, the poster's glow.
+  const photoH = story ? 900 : 560;
+  if (cafePhoto) {
+    const scale = Math.max(W / cafePhoto.naturalWidth, photoH / cafePhoto.naturalHeight);
+    const w = cafePhoto.naturalWidth * scale, h = cafePhoto.naturalHeight * scale;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, W, photoH);
+    ctx.clip();
+    ctx.drawImage(cafePhoto, (W - w) / 2, (photoH - h) / 2, w, h);
+    ctx.restore();
+    const fade = ctx.createLinearGradient(0, 0, 0, photoH);
+    fade.addColorStop(0, "rgba(11,13,18,0.62)");
+    fade.addColorStop(0.45, "rgba(11,13,18,0.55)");
+    fade.addColorStop(1, "rgba(11,13,18,1)");
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, W, photoH + 1);
+  } else {
+    glow(ctx, W - 80, 100, 760, "#4f7cf8", 0.3);
+    glow(ctx, 60, H - 160, 700, "#8b5cf6", 0.16);
+  }
+
+  // Instagram and WhatsApp cover the top and bottom of a story with their own buttons.
+  const top = story ? 250 : 64;
+  if (hashLogo) ctx.drawImage(hashLogo, M, top, 64, 64);
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = t.text;
+  ctx.font = `600 28px ${FONT}`;
+  ctx.fillText("Hash for Gamers", M + 80, top + 33);
+  chip(ctx, t, "Book online", W - M, top + 32);
+
+  const lines = facts.map((f) => f.trim()).filter(Boolean).slice(0, 4);
+  ctx.textBaseline = "alphabetic";
+  if (story) {
+    const r = 120, cy = 530;
+    drawCafeLogo(ctx, t, cafeLogo, name, W / 2, cy, r);
+    ctx.textAlign = "center";
+    ctx.fillStyle = t.text;
+    const title = fitText(ctx, name, W - 2 * M, 92, 52, 2);
+    let y = cy + r + 50 + title.px * 0.82;
+    title.lines.forEach((line) => { ctx.fillText(line, W / 2, y); y += title.px * 1.1; });
+    y += 6;
+    ctx.fillStyle = "#c3c8d4";
+    lines.forEach((line) => {
+      const fit = fitText(ctx, line, W - 2 * M, 36, 26, 1, 500);
+      ctx.fillText(fit.lines[0], W / 2, y);
+      y += 54;
+    });
+    const tile = 440, tileY = Math.max(y + 6, 1050);
+    ctx.fillStyle = "#ffffff";
+    roundRect(ctx, (W - tile) / 2, tileY, tile, tile, 32);
+    ctx.fill();
+    drawQr(ctx, encodeQr(qrUrl, "Q"), (W - tile) / 2 + 28, tileY + 28, tile - 56, 0);
+    ctx.fillStyle = t.text;
+    ctx.font = `700 40px ${FONT}`;
+    ctx.fillText("Scan to book your slot", W / 2, tileY + tile + 68);
+    ctx.fillStyle = t.accentSoft;
+    const url = fitUrl(ctx, displayUrl, W - 2 * M, 32, 24);
+    ctx.fillText(url.lines[0], W / 2, tileY + tile + 118);
+    return canvas;
+  }
+
+  const r = 84, cy = 290;
+  drawCafeLogo(ctx, t, cafeLogo, name, M + r + 10, cy, r);
+  ctx.textAlign = "left";
+  ctx.fillStyle = t.text;
+  const nameX = M + r * 2 + 56;
+  const title = fitText(ctx, name, W - M - nameX, 80, 44, 2);
+  let ty = cy - ((title.lines.length - 1) * title.px * 1.1) / 2 + title.px * 0.35;
+  title.lines.forEach((line) => { ctx.fillText(line, nameX, ty); ty += title.px * 1.1; });
+
+  const tile = 380, tileX = W - M - tile, tileY = 480;
+  ctx.fillStyle = "#ffffff";
+  roundRect(ctx, tileX, tileY, tile, tile, 28);
+  ctx.fill();
+  drawQr(ctx, encodeQr(qrUrl, "Q"), tileX + 24, tileY + 24, tile - 48, 0);
+
+  const textW = tileX - 48 - M;
+  ctx.fillStyle = t.text;
+  ctx.font = `800 52px ${FONT}`;
+  ctx.fillText("Scan to book", M, tileY + 46);
+  ctx.fillText("your slot", M, tileY + 104);
+  let y = tileY + 176;
+  ctx.fillStyle = "#c3c8d4";
+  for (const line of lines) {
+    const fit = fitText(ctx, line, textW, 32, 28, 2, 500);
+    if (y + (fit.lines.length - 1) * 40 > tileY + tile + 6) break;
+    fit.lines.forEach((l) => { ctx.fillText(l, M, y); y += 40; });
+    y += 14;
+  }
+  ctx.fillStyle = t.border;
+  ctx.fillRect(M, 930, W - 2 * M, 2);
+  ctx.fillStyle = t.accentSoft;
+  const url = fitUrl(ctx, displayUrl, W - 2 * M, 36, 24);
+  ctx.fillText(url.lines[0], M, 990);
+  return canvas;
+}
+
 function base64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);

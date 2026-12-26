@@ -53,6 +53,7 @@ import { CafeLocationEditor } from "@/app/components/cafe-location-editor";
 import { FlexBookingSettings } from "@/app/components/flex-booking-settings";
 import { UnusedTimeSettings } from "@/app/components/unused-time-settings";
 import { CafeBookingLink } from "@/app/components/cafe-booking-link";
+import { CafeProfileCard } from "@/app/components/cafe-profile-card";
 import { lengthError, nameError, phoneError, urlError } from "@/lib/validation";
 import { originalPhoto, photo } from "@/lib/photo";
 
@@ -1714,136 +1715,21 @@ const ToggleSwitch = ({
             transition={{ duration: 0.3 }}
             className="min-w-0 space-y-3"
           >
-            {/* Cafe Profile Card - Now in sidebar */}
-           {/** {cafeProfile && (
-              <Card className="bg-card border border-border shadow-lg">
-                <CardHeader>
-                  <CardTitle className="account-section-title flex items-center gap-2">Cafe Profile</CardTitle>
-                  <CardDescription className="account-description">
-                    Your public profile information
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="p-4 space-y-3">
-                  <div className="flex flex-col items-center space-y-3">
-                   
-                    <div className="relative transition-transform duration-300 ease-in-out hover:scale-105">
-                      <div className="h-32 w-32 rounded-full border border-border p-[4px]">
-                        <div className="h-full w-full rounded-full bg-background flex items-center justify-center overflow-hidden">
-                          <img
-                            src={HFG_DEFAULT_LOGO}
-                            alt="Avatar"
-                            className="h-full w-full object-cover rounded-full"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                    <div className="text-center">
-                      <h3 className="font-medium text-foreground">{cafeProfile.name || "Cafe Name"}</h3>
-                      <p className="text-sm text-muted-foreground">
-                        {cafeProfile.membershipStatus || "Standard Member"}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <div className="flex items-center space-x-2 text-sm text-foreground">
-                      <Globe className="h-4 w-4 text-muted-foreground" />
-                      <span className="truncate">{cafeProfile.website || "Not Available"}</span>
-                    </div>
-                    <div className="flex items-center space-x-2 text-sm text-foreground">
-                      <Mail className="h-4 w-4 text-muted-foreground" />
-                      <span className="truncate">{cafeProfile.email || "No Email Provided"}</span>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            )} **/}
-
-            {/* Updated Cafe Profile Card with editable image */}
-{cafeProfile && (
-  <Card className="account-panel overflow-hidden">
-    <CardHeader className="space-y-1.5 pb-3">
-      <CardTitle className="account-section-title flex items-center gap-2">Cafe Profile</CardTitle>
-      <CardDescription className="account-description">
-        Your public profile information
-      </CardDescription>
-    </CardHeader>
-    <CardContent className="space-y-3 px-4 pb-5 pt-1 md:px-5">
-      {/* Profile Upload Message */}
-      {profileUploadMessage && (
-        <div className={cn(
-          "rounded-lg border px-3 py-2 text-center text-xs font-medium",
-          profileUploadMessage.includes("successfully") 
-            ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200" 
-            : "border-red-400/40 bg-red-500/15 text-red-200"
-        )}>
-          {profileUploadMessage}
-        </div>
-      )}
-      
-      <div className="flex flex-col items-center gap-3 text-center">
-        {/* Editable Profile Image */}
-        <div className="group relative transition-transform duration-300 ease-in-out hover:scale-105">
-          <div className="h-20 w-20 rounded-full bg-muted p-[3px]">
-            <div className="h-full w-full rounded-full bg-background flex items-center justify-center overflow-hidden">
-              <img
-                src={profileImage || HFG_DEFAULT_LOGO}
-                alt="Profile Avatar"
-                className="h-full w-full object-cover rounded-full"
+            {cafeProfile && (
+              <CafeProfileCard
+                vendorId={vendorId}
+                profile={cafeProfile}
+                business={businessDetails || {}}
+                hours={operatingHours || []}
+                logo={profileImage || HFG_DEFAULT_LOGO}
+                hasLogo={Boolean(profileImage) && profileImage !== HFG_DEFAULT_LOGO}
+                photos={cafeImages}
+                uploading={uploadingProfile}
+                uploadMessage={profileUploadMessage}
+                onUpload={handleProfileImageUpload}
+                onOpenSection={setPage}
               />
-              
-              {/* Loading overlay */}
-              {uploadingProfile && (
-                <div className="absolute inset-0 bg-black/50 rounded-full flex items-center justify-center">
-                  <Loader2 className="h-6 w-6 text-white animate-spin" />
-                </div>
-              )}
-            </div>
-          </div>
-          
-          {/* Edit Button */}
-          <label 
-            htmlFor="profile-image-upload"
-            className="absolute -bottom-1 -right-1 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-2 border-background bg-primary text-primary-foreground shadow-lg transition-all duration-200 hover:scale-110 hover:bg-primary"
-          >
-            <input
-              id="profile-image-upload"
-              type="file"
-              className="hidden"
-              accept="image/*"
-              onChange={handleProfileImageUpload}
-              disabled={uploadingProfile}
-            />
-            <Edit className="h-4 w-4 text-primary-foreground" />
-          </label>
-        </div>
-        
-        <div className="space-y-2">
-          <h3 className="text-base font-semibold text-foreground">{cafeProfile.name || "Cafe Name"}</h3>
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <span className={badgeVariants({ variant: "success" })}>
-              Gaming Cafe - Live
-            </span>
-            <span className={badgeVariants({ variant: "info" })}>
-              {cafeProfile.membershipStatus || "Standard Member"}
-            </span>
-          </div>
-        </div>
-      </div>
-      
-      <div className="space-y-2">
-        <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
-          <Globe className="h-4 w-4 text-primary" />
-          <span className="truncate">{cafeProfile.website || "Not Available"}</span>
-        </div>
-        <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
-          <Mail className="h-4 w-4 text-primary" />
-          <span className="truncate">{cafeProfile.email || "No Email Provided"}</span>
-        </div>
-      </div>
-    </CardContent>
-  </Card>
-)}
-
+            )}
 
             {/* Navigation Menu */}
             <Card className="account-panel overflow-hidden">
