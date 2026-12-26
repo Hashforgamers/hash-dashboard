@@ -29,3 +29,46 @@ export function validateOperatingDay(day: OperatingDay): string | null {
   if (day.isEnabled && window < day.slotDurationMinutes) return 'The operating window must contain at least one complete slot.';
   return null;
 }
+
+const sameWindow = (a: OperatingDay, b: OperatingDay) =>
+  a.open === b.open && a.close === b.close && a.slotDurationMinutes === b.slotDurationMinutes;
+
+/** True when every open day has the same times and slot length, so one row can stand for all of them. */
+export function hasSameHours(days: OperatingDay[]): boolean {
+  const open = days.filter(day => day.isEnabled);
+  return open.every(day => sameWindow(day, open[0]));
+}
+/** The days that need saving. The times of a day that stays closed do not matter. */
+export function changedDays(saved: OperatingDay[], draft: OperatingDay[]): OperatingDay[] {
+  return draft.filter(day => {
+    const before = saved.find(row => row.day === day.day);
+    if (!before || before.isEnabled !== day.isEnabled) return true;
+    return day.isEnabled && !sameWindow(before, day);
+  });
+}
+export type SavedDay = { day: any; preserved: number };
+/**
+ * Saves one day after another, because the server locks the cafe while it saves a day.
+ * Stops at the first failure: `saved` then holds the days that went through.
+ */
+export async function saveOperatingDays(
+  days: OperatingDay[], saveOne: (day: OperatingDay) => Promise<SavedDay>, onProgress: (done: number) => void = () => {},
+): Promise<{ saved: any[]; preserved: number; error: string | null }> {
+  const saved: any[] = [];
+  let preserved = 0;
+  for (const day of days) {
+    const invalid = validateOperatingDay(day);
+    if (invalid) return { saved, preserved, error: invalid };
+  }
+  for (const day of days) {
+    try {
+      const result = await saveOne(day);
+      saved.push(result.day);
+      preserved += result.preserved;
+      onProgress(saved.length);
+    } catch (error) {
+      return { saved, preserved, error: (error as Error)?.message || 'Could not save the hours. Please try again.' };
+    }
+  }
+  return { saved, preserved, error: null };
+}

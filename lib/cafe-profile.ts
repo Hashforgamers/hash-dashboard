@@ -110,3 +110,9 @@ export function shareHref(channel: ShareChannel, { name, text, url }: { name: st
     case "email": return `mailto:?${q({ subject: `Book a gaming slot at ${name}`, body: `${text}\n\nBook here: ${url}` })}`;
   }
 }
+
+/** A first "About" text the cafe can edit. Prices and hours are left out: the page shows them already, and they change. */
+export function aboutDraft({ name, stations }: { name: string; stations: string }): string {
+  const list = stations.replace(/, ([^,]*)$/, " and $1");
+  return `${name} is a gaming café${list ? ` with ${list}` : ""}. Come and play solo or bring your friends. Book your slot online before you visit.`.slice(0, 400);
+}
