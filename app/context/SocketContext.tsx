@@ -3,6 +3,8 @@
 
 import { getPreferredAuthToken } from "@/lib/auth-session";
 import { SOCKET_URL } from '@/src/config/env'
+import { API_GATEWAY } from '@/lib/api-gateway'
+import { SealedWebSocket } from '@/lib/live-socket'
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, ReactNode } from 'react'
 import { io, Socket } from 'socket.io-client'
 
@@ -33,7 +35,8 @@ export const SocketProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     
     const newSocket = io(`${SOCKET_URL}`, {
-      transports: ['websocket', 'polling'],
+      // Sealed like the API calls. Only the first transport is ever tried, so polling adds nothing here.
+      transports: API_GATEWAY ? [SealedWebSocket] : ['websocket', 'polling'],
       auth: (callback) => callback({ token: getPreferredAuthToken() }),
       autoConnect: true,
       reconnection: true,
