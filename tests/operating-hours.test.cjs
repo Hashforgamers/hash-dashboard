@@ -6,7 +6,7 @@ const vm=require('node:vm');
 const moduleValue={exports:{}};
 const code=ts.transpileModule(fs.readFileSync(require('node:path').join(__dirname,'../lib/operating-hours.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
 vm.runInNewContext(code,{module:moduleValue,exports:moduleValue.exports});
-const {normalizeOperatingHours,validateOperatingDay}=moduleValue.exports;
+const {normalizeOperatingHours,validateOperatingDay,hasSameHours,changedDays,saveOperatingDays}=moduleValue.exports;
 test('all seven weekdays are editable even when the API omits closed days',()=>{
  const days=normalizeOperatingHours([{day:'Monday',open:'09:00 AM',close:'11:00 PM',slotDurationMinutes:60,isEnabled:true}]);
  assert.equal(days.length,7);assert.equal(days[0].day,'mon');assert.equal(days[0].close,'23:00');assert.equal(days[1].isEnabled,false);
@@ -23,34 +23,29 @@ test('overnight and 24 hour windows are valid; short and malformed windows are r
  assert.match(validateOperatingDay({...day,open:'25:00'}),/valid opening/);
  assert.match(validateOperatingDay({...day,slotDurationMinutes:15.5}),/whole number/);
 });
-function editorFixture(result) {
- const source=fs.readFileSync(require('node:path').join(__dirname,'../app/components/my-account.tsx'),'utf8');
- const tree=ts.createSourceFile('my-account.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
- const names=new Set(['handleSaveSlot','handleCancelEdit']);const snippets=[];
- function visit(node){if(ts.isVariableDeclaration(node)&&names.has(node.name.getText(tree))) snippets.push('const '+node.getText(tree)+';');ts.forEachChild(node,visit);}visit(tree);
- const original=normalizeOperatingHours([{day:'mon',open:'09:00',close:'18:00',isEnabled:true}]);
- const context={console:{log(){},error(){}}, normalizeOperatingHours,validateOperatingDay, savingSlot:null,editingSlot:'mon',
-  hoursData:original.map(row=>({...row,close:row.day==='mon'?'20:00':row.close})),
-  savedHoursRef:{current:original},message:'',data:{operatingHours:original},
-  localStorage:{getItem:()=> 'owner-token'},cafeIdFromToken:()=>1,
-  updateOperatingHours:async()=>result,window:{dispatchEvent:()=>{}},Event:class {},
-  setSavingSlot:value=>context.savingSlot=value,setHoursMessage:value=>context.message=value,
-  setHoursData:value=>context.hoursData=typeof value==='function'?value(context.hoursData):value,
-  setData:fn=>context.data=fn(context.data),setEditingSlot:value=>context.editingSlot=value,
-  module:{exports:{}}};
- const compiled=ts.transpileModule(snippets.join('\n')+'\nmodule.exports={handleSaveSlot,handleCancelEdit};',{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
- vm.runInNewContext(compiled,context);return context;
-}
-test('save then edit/cancel restores the confirmed schedule, not stale dashboard data',async()=>{
- const c=editorFixture({success:true,data:{operatingHours:{day:'mon',open:'09:00',close:'20:00',slotDurationMinutes:30,isEnabled:true}}});
- await c.module.exports.handleSaveSlot('mon');
- assert.equal(c.data.operatingHours[0].close,'20:00');assert.equal(c.editingSlot,null);assert.equal(c.savingSlot,null);
- c.hoursData=c.hoursData.map(row=>({...row,close:'21:00'}));c.editingSlot='mon';c.module.exports.handleCancelEdit();
- assert.equal(c.hoursData[0].close,'20:00');
+const week=()=>normalizeOperatingHours(['mon','tue','wed','thu','fri','sat','sun'].map(day=>({day,open:'10:00',close:'23:00',slotDurationMinutes:60,isEnabled:day!=='sun'})));
+test('one row stands for the week when every open day matches; closed days do not count',()=>{
+ const days=week();days[6].open='12:00';
+ assert.equal(hasSameHours(days),true);
+ days[5].close='02:00';assert.equal(hasSameHours(days),false);
 });
-test('failed saves preserve the draft and show the backend error',async()=>{
- const c=editorFixture({success:false,error:'Existing booking conflict'});
- await c.module.exports.handleSaveSlot('mon');
- assert.equal(c.editingSlot,'mon');assert.equal(c.hoursData[0].close,'20:00');
- assert.equal(c.savedHoursRef.current[0].close,'18:00');assert.equal(c.message,'Existing booking conflict');assert.equal(c.savingSlot,null);
+test('only days that really changed are saved',()=>{
+ const saved=week(),draft=week();
+ draft[0].close='01:00';draft[1].isEnabled=false;draft[6].close='20:00';
+ assert.deepEqual([...changedDays(saved,draft)].map(d=>d.day),['mon','tue']);
+ assert.equal(changedDays(saved,week()).length,0);
+});
+test('days are saved one at a time and stop at the first error, keeping what went through',async()=>{
+ const calls=[];let running=0;
+ const result=await saveOperatingDays(week().slice(0,3),async day=>{
+  assert.equal(++running,1);await null;calls.push(day.day);running--;
+  if(day.day==='tue')throw new Error('Existing booking conflict');
+  return {day,preserved:2};});
+ assert.deepEqual(calls,['mon','tue']);assert.equal(result.error,'Existing booking conflict');
+ assert.equal(result.saved.length,1);assert.equal(result.preserved,2);
+});
+test('nothing is saved when any day is invalid',async()=>{
+ const days=week();days[2].close='10:10';let calls=0;
+ const result=await saveOperatingDays(days,async day=>{calls++;return {day,preserved:0};});
+ assert.equal(calls,0);assert.match(result.error,/complete slot/);
 });

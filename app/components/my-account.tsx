@@ -5,13 +5,13 @@ import { toast } from "sonner";
 import WhatsAppSettings from "./whatsapp-settings";
 import OwnerSecuritySettings from "./owner-security-settings";
 import { TimeFormatSettings } from "./time-format-settings";
-import { TimeField } from "./time-field";
 
-import { normalizeOperatingHours, validateOperatingDay, type OperatingDay } from "@/lib/operating-hours";
+import { type OperatingDay } from "@/lib/operating-hours";
 import { CafeRequests } from './cafe-requests';
 import { CafeWalletWorkspace } from './cafe-wallet-workspace';
 import { SettlementSummaryPanel } from "./settlement-summary-panel";
 import { useState, useEffect, useRef } from "react";
+import { useSearchParams } from "next/navigation";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,7 +24,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Card,
   CardContent,
@@ -34,7 +33,7 @@ import {
 } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge, badgeVariants } from "@/components/ui/badge";
-import { User, MapPin, Calendar, Clock, Mail, Phone, Lock,  FileCheck, FileText, Camera, Building2, Sparkles, Shield, BellRing, Wallet, Settings, Globe, Coffee, ImageIcon, Save , Edit,  Ghost, X, Loader2, CreditCard , DollarSign, Download, Keyboard, Activity, Receipt, LifeBuoy, QrCode } from 'lucide-react';
+import { ArrowLeft, User, MapPin, Calendar, Clock, Mail, Phone, Lock,  FileCheck, FileText, Camera, Building2, Sparkles, Shield, BellRing, Wallet, Settings, Globe, Coffee, ImageIcon, Save , Edit,  Ghost, X, Loader2, CreditCard , DollarSign, Download, Keyboard, Activity, Receipt, LifeBuoy, QrCode } from 'lucide-react';
 import { cn } from "@/lib/utils";
 import Link from "@/components/ui/app-link";
 import { cafeIdFromToken } from "@/lib/cafe-id";
@@ -53,57 +52,18 @@ import { CafeLocationEditor } from "@/app/components/cafe-location-editor";
 import { FlexBookingSettings } from "@/app/components/flex-booking-settings";
 import { UnusedTimeSettings } from "@/app/components/unused-time-settings";
 import { CafeBookingLink } from "@/app/components/cafe-booking-link";
-import { CafeProfileCard } from "@/app/components/cafe-profile-card";
+import { CafeBusinessSettings, type BusinessChanges } from "@/app/components/cafe-business-settings";
+import { CafeHoursSettings } from "@/app/components/cafe-hours-settings";
+import { SETTINGS_GROUPS, SettingsHome } from "@/app/components/settings-home";
+import { weeklyHours } from "@/lib/cafe-profile";
+import { useTimeFormat } from "@/app/hooks/useTimeFormat";
+import { CafeProfileCard, useCafeStations } from "@/app/components/cafe-profile-card";
 import { CafeSocialSettings, useCafePublicProfile } from "@/app/components/cafe-social-settings";
-import { lengthError, nameError, phoneError, urlError } from "@/lib/validation";
 import { originalPhoto, photo } from "@/lib/photo";
 
-/** Checks for the editable business details on Settings. */
-const businessFieldError = (key: string, value: string) => {
-  if (key === "displayName") return nameError(value, { label: "Display name", required: false, max: 120 });
-  if (key === "phone") return phoneError(value, { required: false, landline: true });
-  if (key === "website") return urlError(value);
-  if (key === "address") return lengthError(value, { label: "Address", min: 10, max: 300, required: true });
-  return null;
-};
-
-// Grouped the way a cafe owner thinks about them. Labels double as ?section= slugs,
-// so keep them stable; PC Kiosk moved to its own page in the main nav.
-const ACCOUNT_NAV_GROUPS = [
-  { title: "Café profile", items: [
-    { icon: Building2, label: "Business Details" },
-    { icon: Globe, label: "About & Social Accounts" },
-    { icon: ImageIcon, label: "Cafe Gallery" },
-    { icon: Clock, label: "Operating Hours" },
-    { icon: FileCheck, label: "Verified Documents" },
-    { icon: QrCode, label: "Booking Link & QR" },
-  ] },
-  { title: "Bookings & sessions", items: [
-    { icon: Clock, label: "Session Timing" },
-    { icon: QrCode, label: "Self QR & Wallet" },
-  ] },
-  { title: "Payments", items: [
-    { icon: Settings, label: "Payment Methods" },
-    { icon: DollarSign, label: "GST Setup" },
-    { icon: CreditCard, label: "Bank Details" },
-  ] },
-  { title: "Payouts & billing", items: [
-    { icon: Wallet, label: "Payout History" },
-    { icon: Receipt, label: "Settlement Report" },
-    ...(DEMO_MODE ? [] : [{ icon: Calendar, label: "Subscription Details" }]),
-  ] },
-  { title: "Team & security", items: [
-    { icon: Shield, label: "Owner Security" },
-    { icon: Activity, label: "Staff Activity" },
-  ] },
-  { title: "Preferences & help", items: [
-    { icon: BellRing, label: "Notification Preferences" },
-    { icon: Keyboard, label: "Keyboard Shortcuts" },
-    { icon: Clock, label: "Time Format" },
-    { icon: LifeBuoy, label: "Report an issue" },
-  ] },
-];
-const ACCOUNT_SECTIONS = ACCOUNT_NAV_GROUPS.flatMap(group => group.items.map(item => item.label));
+/** Short forms read better in a narrow column; tables and reports use the full width. */
+const FORM_SECTIONS = new Set(["Business Details", "Operating Hours", "About & Social Accounts", "Time Format"]);
+const ACCOUNT_SECTIONS = SETTINGS_GROUPS.flatMap(group => group.items.map(item => item.label));
 const sectionSlug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
 export function MyAccount() {
@@ -118,33 +78,34 @@ export function MyAccount() {
   const { activeStaff, can } = useAccess();
   const isOwnerSession = (activeStaff?.role || "owner") === "owner";
   const [cafeImages, setCafeImages] = useState<string[]>([]);
-  const [page, setPage] = useState<string | null>("Business Details");
+  // The open section, or null on the Settings home. The address decides it, so Back, links and search all work.
+  const [page, setPage] = useState<string | null>(null);
   const [notificationTab, setNotificationTab] = useState("whatsapp");
   const linkedSectionRef = useRef<string | null>(null);
+  const topRef = useRef<HTMLDivElement>(null);
+  const sectionParam = useSearchParams().get("section");
+  const { format: timeFormat } = useTimeFormat();
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const linked = params.get("section");
-    if (linked === "pc-kiosk") { window.location.replace("/pc-kiosk?tab=settings"); return; }
-    const match = linked ? ACCOUNT_SECTIONS.find(label => sectionSlug(label) === linked) : null;
+    if (sectionParam === "pc-kiosk") { window.location.replace("/pc-kiosk?tab=settings"); return; }
+    const match = sectionParam ? ACCOUNT_SECTIONS.find(label => sectionSlug(label) === sectionParam) : null;
     if (match) linkedSectionRef.current = match;
     else if (window.location.hash === "#subscription") linkedSectionRef.current = "Subscription Details";
-  }, []);
-  useEffect(() => {
-    if (!page) return;
-    const url = new URL(window.location.href);
-    const slug = sectionSlug(page);
-    if (url.searchParams.get("section") === slug) return;
-    // A linked section opens after this first render: keep its ?setting= until then.
-    if (!linkedSectionRef.current && slug !== "session-timing") url.searchParams.delete("setting");
-    url.searchParams.set("section", slug);
-    url.hash = "";
-    window.history.replaceState(window.history.state, "", url.toString());
-  }, [page]);
+    else setPage(null);
+  }, [sectionParam]);
+  const openSection = (label: string) => {
+    window.history.pushState(null, "", `/account?section=${sectionSlug(label)}`);
+  };
+  const openHome = () => {
+    window.history.pushState(null, "", "/account");
+    setPage(null);
+  };
+  useEffect(() => { topRef.current?.scrollIntoView({ block: "start" }); }, [page]);
   const prevPageRef = useRef<string | null>(null);
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [vendorId, setVendorId] = useState(null);
   const publicProfile = useCafePublicProfile(vendorId);
+  const stations = useCafeStations(vendorId);
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
   const [previewDocument, setPreviewDocument] = useState<string | null>(null);
   const [previewDocumentName, setPreviewDocumentName] = useState<string>("");
@@ -159,11 +120,6 @@ export function MyAccount() {
 
 
   // New state for operating hours editing
-  const [editingSlot, setEditingSlot] = useState<string | null>(null);
-  const [hoursData, setHoursData] = useState<OperatingDay[]>([]);
-  const savedHoursRef = useRef<OperatingDay[]>([]);
-  const [hoursMessage, setHoursMessage] = useState("");
-  const [savingSlot, setSavingSlot] = useState<string | null>(null);
 
   // Add these new state variables after your existing state
 const [profileImage, setProfileImage] = useState<string>("");
@@ -171,9 +127,6 @@ const [uploadingProfile, setUploadingProfile] = useState<boolean>(false);
 const [profileUploadMessage, setProfileUploadMessage] = useState<string | null>(null);
 
 // Add these state variables after your existing ones
-const [editingBusinessField, setEditingBusinessField] = useState<string | null>(null);
-const [businessFormData, setBusinessFormData] = useState<any>({});
-const [savingBusinessField, setSavingBusinessField] = useState<string | null>(null);
 
 // Bank Transfer Details state
 const [bankDetails, setBankDetails] = useState(null);
@@ -363,6 +316,7 @@ const checkPageVerification = async (pageType) => {
   }
 };
 
+const pendingPageRef = useRef<string | null>(null);
 const getRestrictedPageType = (pageName: string) =>
   pageName === "Bank Details" ? "bank_transfer" : "payout_history";
 
@@ -385,6 +339,7 @@ const handleRestrictedPageClick = async (pageName: string) => {
     setPage(pageName);
   } else {
     setPendingPage(pageName);
+    pendingPageRef.current = pageName;
     setOtpModalOpen(true);
   }
 };
@@ -406,6 +361,7 @@ const handleOTPVerifySuccess = () => {
   const pageType = getRestrictedPageType(pendingPage);
   setVerifiedPages(prev => new Set([...prev, pageType]));
   setPage(pendingPage);
+  pendingPageRef.current = null;
   setPendingPage(null);
 };
 
@@ -704,101 +660,36 @@ useEffect(() => {
 
 
 
-// Add these handler functions after your existing ones
-const handleEditBusinessField = (field: string) => {
-  setEditingBusinessField(field);
-  // Initialize form data with current values from API data
-  setBusinessFormData({
-    displayName: businessDetails.displayName || "",
-    businessName: businessDetails.businessName || data?.cafeProfile?.name || "",
-    businessType: businessDetails.businessType || "cafe", 
-    phone: businessDetails.phone || "",
-    website: businessDetails.website || "",
-    address: businessDetails.address || ""
-  });
-};
-
-const handleBusinessFieldChange = (field: string, value: string) => {
-  setBusinessFormData(prev => ({
-    ...prev,
-    [field]: value
-  }));
-};
-
-const handleSaveBusinessField = async (field: string) => {
-  setSavingBusinessField(field);
-  
+/** Saves the changed business details together. Resolves to an error message, or null when saved. */
+const handleSaveBusiness = async (changes: BusinessChanges): Promise<string | null> => {
   try {
-    if (!vendorId) {
-      throw new Error('Vendor ID not available');
-    }
-
-    // Prepare the data to send - only send the field being updated
-    const updateData = {
-      [field]: businessFormData[field]
-    };
-
-
-    // Call your new API endpoint
+    if (!vendorId) throw new Error('Your session is unavailable. Sign in again.');
     const response = await api.patch<any, string>(
       `${DASHBOARD_URL}/api/vendor/${vendorId}/business-details`,
-      JSON.stringify(updateData),
-      {
-        headers: { 'Content-Type': 'application/json' },
-        timeoutMs: 10_000,
-        retries: 0,
-      }
+      JSON.stringify(changes),
+      { headers: { 'Content-Type': 'application/json' }, timeoutMs: 10_000, retries: 0 }
     );
-
-    if (response.success) {
-      const savedValue = field === "displayName"
-        ? (response.data?.displayName ?? businessFormData[field])
-        : businessFormData[field];
-      toast.success(`${field === "displayName" ? "Display name" : field} updated successfully!`);
-      
-      // Update local data to reflect the change
-      setData(prevData => ({
-        ...prevData,
-        businessDetails: {
-          ...prevData.businessDetails,
-          [field]: savedValue
+    if (!response.success) throw new Error(response.message || 'Could not save. Please try again.');
+    setData((prevData: any) => ({
+      ...prevData,
+      businessDetails: {
+        ...prevData.businessDetails,
+        ...changes,
+        ...('displayName' in changes && { displayName: response.data?.displayName ?? changes.displayName }),
+      },
+      ...('displayName' in changes && {
+        cafeProfile: {
+          ...prevData.cafeProfile,
+          name: response.data?.publicName || prevData.businessDetails.businessName,
+          displayName: response.data?.displayName ?? prevData.cafeProfile.displayName,
         },
-        ...((field === 'displayName' || field === 'businessName') && {
-          cafeProfile: {
-            ...prevData.cafeProfile,
-            name: response.data?.publicName || prevData.businessDetails.businessName,
-            displayName: response.data?.displayName ?? prevData.cafeProfile.displayName
-          }
-        })
-      }));
-      
-      setEditingBusinessField(null);
-      
-      // Optionally refresh the entire dashboard data
-      // window.dispatchEvent(new Event('refresh-dashboard'));
-      
-    } else {
-      throw new Error(response.message || 'Update failed');
-    }
-    
+      }),
+    }));
+    toast.success("Saved");
+    return null;
   } catch (error: any) {
-    console.error('Error saving business field:', error);
-    
-    // Better error handling
-    const errorMessage = error?.details?.error || 
-                        error?.details?.message || 
-                        error.message || 
-                        'Error saving changes. Please try again.';
-    
-    toast.error(`Error updating ${field}: ${errorMessage}`);
-  } finally {
-    setSavingBusinessField(null);
+    return error?.details?.error || error?.details?.message || error?.message || 'Could not save. Please try again.';
   }
-};
-
-const handleCancelBusinessEdit = () => {
-  setEditingBusinessField(null);
-  setBusinessFormData({});
 };
 
 
@@ -912,160 +803,17 @@ const updateOperatingHours = async (vendorId: number, dayData: OperatingDay) => 
   }
 };
 
-// Function to handle save slot (integrates with your existing UI)
-// Updated handleSaveSlot function
-const handleSaveSlot = async (day: string) => {
-  if (savingSlot) return;
-  setSavingSlot(day);
-  setHoursMessage("");
-  
-  try {
-    const token = localStorage.getItem("jwtToken");
-    if (!token) throw new Error('No authentication token found');
-    
-    const currentVendorId = cafeIdFromToken(token);
-    if (!currentVendorId) throw new Error('Your session is unavailable. Sign in again.');
-    
-    const dayData = hoursData.find(entry => entry.day === day);
-    
-    if (!dayData) {
-      throw new Error('Day data not found');
-    }
-
-    const validationError = validateOperatingDay(dayData);
-    if (validationError) throw new Error(validationError);
-
-    // Show initial feedback
-    
-    const result = await updateOperatingHours(currentVendorId, dayData);
-    
-    if (result.success) {
-      const confirmed = result.data?.operatingHours;
-      if (!confirmed) throw new Error('The server did not confirm the saved hours. Reload before retrying.');
-      const updated = normalizeOperatingHours(savedHoursRef.current.map(entry => entry.day === day ? confirmed : entry));
-      savedHoursRef.current = updated;
-      setHoursData(updated);
-      setData((previous: any) => ({ ...previous, operatingHours: updated }));
-      const preserved = Number(result.data?.preserved_slots ?? 0);
-      setHoursMessage(`${day.toUpperCase()} hours saved and applied to ${result.data?.updated_days ?? 0} scheduled dates.${preserved ? ` ${preserved} booked or held slots kept; those slots are closed to new bookings.` : ""}`);
-      setEditingSlot(null);
-      window.dispatchEvent(new Event('refresh-dashboard'));
-      
-    } else {
-      throw new Error(result.error);
-    }
-    
-  } catch (error: any) {
-    console.error('Error saving slot:', error);
-    setHoursMessage(error.message || 'Failed to save operating hours');
-  } finally {
-    setSavingSlot(null);
-  }
+/** Saves one day and resolves to what the server stored. */
+const handleSaveDay = async (day: OperatingDay) => {
+  const token = localStorage.getItem("jwtToken");
+  const currentVendorId = token ? cafeIdFromToken(token) : null;
+  if (!currentVendorId) throw new Error('Your session is unavailable. Sign in again.');
+  const result = await updateOperatingHours(currentVendorId, day);
+  if (!result.success) throw new Error(result.error);
+  const confirmed = result.data?.operatingHours;
+  if (!confirmed) throw new Error('The server did not confirm the saved hours. Reload before retrying.');
+  return { day: confirmed, preserved: Number(result.data?.preserved_slots ?? 0) };
 };
-
-
-// Function to handle time changes with validation
-const handleTimeChange = (day: string, timeType: "open" | "close", value: string) => {
-  setHoursData(prevData => 
-    prevData.map(entry => {
-      if (entry.day === day) {
-        return { ...entry, [timeType]: value, hasChanges: true };
-      }
-      return entry;
-    })
-  );
-};
-
-// Function to handle slot duration changes with validation
-const handleSlotDurationChange = (day: string, duration: number) => {
-  setHoursData(prevData => 
-    prevData.map(entry => 
-      entry.day === day 
-        ? { ...entry, slotDurationMinutes: duration, hasChanges: true }
-        : entry
-    )
-  );
-};
-
-// Function to handle enable/disable toggle
-const handleSlotToggle = (day: string, isEnabled: boolean) => {
-  setHoursData(prevData => 
-    prevData.map(entry => 
-      entry.day === day 
-        ? { ...entry, isEnabled, hasChanges: true }
-        : entry
-    )
-  );
-};
-
-
-// Loading Overlay Component
-const UpdatingOverlay = ({ visible }: { visible: boolean }) => {
-  if (!visible) return null;
-  
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/60 backdrop-blur-sm"
-    >
-      <div className="bg-card border border-border rounded-lg p-4 shadow-xl max-w-md mx-4">
-        <div className="flex flex-col items-center space-y-4 text-center">
-          {/* Animated Spinner */}
-          <div className="relative">
-            <div className="w-16 h-16 border-4 border-muted rounded-full animate-spin border-t-primary"></div>
-            <div className="absolute inset-0 w-16 h-16 border-4 border-transparent rounded-full animate-ping border-t-primary/30"></div>
-          </div>
-          
-          {/* Title */}
-          <h3 className="text-xl font-semibold text-foreground">
-            Updating Operating Hours
-          </h3>
-          
-          {/* Description */}
-          <div className="space-y-2 text-sm text-muted-foreground">
-            <p>Please wait while we update your slot configurations.</p>
-            <p className="font-medium text-amber-400">
-              This process may take 2-3 minutes.
-            </p>
-            <p>Please do not close this window or navigate away.</p>
-          </div>
-          
-          {/* Progress Dots */}
-          <div className="flex space-x-1">
-            <div className="w-2 h-2 bg-primary rounded-full animate-bounce"></div>
-            <div className="w-2 h-2 bg-primary rounded-full animate-bounce" style={{ animationDelay: '0.1s' }}></div>
-            <div className="w-2 h-2 bg-primary rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
-          </div>
-        </div>
-      </div>
-    </motion.div>
-  );
-};
-
-
-// Keep the last confirmed schedule separate from editable values.
-useEffect(() => {
-  if (!data?.operatingHours) return;
-  const confirmed = normalizeOperatingHours(data.operatingHours);
-  savedHoursRef.current = confirmed;
-  if (!editingSlot) setHoursData(confirmed);
-}, [data?.operatingHours, editingSlot]);
-
-const handleEditSlot = (day: string) => {
-  setHoursMessage("");
-  setEditingSlot(day);
-};
-const handleCancelEdit = () => {
-  setHoursData(savedHoursRef.current.map(entry => ({ ...entry })));
-  setEditingSlot(null);
-  setHoursMessage("");
-};
-
-
-
-
 
   // Decode token once when the component mounts
   useEffect(() => {
@@ -1197,15 +945,6 @@ const handleCancelEdit = () => {
     setCafeImages((prevImages) =>
       prevImages.filter((_, index) => index !== indexToRemove)
     );
-  };
-
-  const handleViewInpage = async (e: React.MouseEvent<HTMLButtonElement>) => {
-    const label = e.currentTarget.dataset.label;
-    if (label === "Bank Details" || label === "Payout History") {
-    await handleRestrictedPageClick(label);
-  } else {
-    setPage(label);
-  }
   };
 
   // Documents are shown through the backend (hfg-dashboard -> hfg-onboard), which checks the
@@ -1707,16 +1446,19 @@ const ToggleSwitch = ({
   });
 
   return (
-    <div className="account-content min-w-0 text-foreground">
+    <div ref={topRef} className="account-content min-w-0 scroll-mt-32 text-foreground">
       <div className="w-full space-y-3">
-        <CafeRequests notificationsOnly vendorId={vendorId} onDocuments={()=>setPage("Verified Documents")} />
-        <div className="account-layout grid items-start gap-3">
-          {/* Left Sidebar */}
-          <motion.div
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.3 }}
-            className="min-w-0 space-y-3"
+        <CafeRequests notificationsOnly vendorId={vendorId} onDocuments={()=>openSection("Verified Documents")} />
+        {!page && (
+          <SettingsHome
+            allowed={label =>
+              (label !== "Owner Security" || activeStaff?.role === "owner") &&
+              (label !== "Staff Activity" || can("transactions.view")) &&
+              (label !== "Self QR & Wallet" || can("account.manage")) &&
+              ((label !== "Session Timing" && label !== "Booking Link & QR") || can("booking.manage") || can("account.manage"))}
+            can={can}
+            current={{ "Operating Hours": weeklyHours(operatingHours, timeFormat) }}
+            onOpen={openSection}
           >
             {cafeProfile && (
               <CafeProfileCard
@@ -1724,6 +1466,7 @@ const ToggleSwitch = ({
                 profile={cafeProfile}
                 business={businessDetails || {}}
                 hours={operatingHours || []}
+                stations={stations}
                 logo={profileImage || HFG_DEFAULT_LOGO}
                 hasLogo={Boolean(profileImage) && profileImage !== HFG_DEFAULT_LOGO}
                 photos={cafeImages}
@@ -1731,64 +1474,30 @@ const ToggleSwitch = ({
                 uploading={uploadingProfile}
                 uploadMessage={profileUploadMessage}
                 onUpload={handleProfileImageUpload}
-                onOpenSection={setPage}
+                onOpenSection={openSection}
               />
             )}
-
-            {/* Navigation Menu */}
-            <Card className="account-panel overflow-hidden">
-              <CardContent className="p-4">
-                <nav className="space-y-2" aria-label="Account sections">
-                  {ACCOUNT_NAV_GROUPS.map(group => {
-                    const items = group.items.filter(item =>
-                      (item.label !== "Owner Security" || activeStaff?.role === "owner") &&
-                      (item.label !== "Staff Activity" || can("transactions.view")) &&
-                      (item.label !== "Self QR & Wallet" || can("account.manage")) &&
-                      (item.label !== "Session Timing" || can("booking.manage") || can("account.manage")) &&
-                      (item.label !== "Booking Link & QR" || can("booking.manage") || can("account.manage")));
-                    if (!items.length) return null;
-                    return (
-                      <div key={group.title} className="space-y-1">
-                        <p className="px-2 pt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.title}</p>
-                        {items.map(item => (
-                          <Button
-                            key={item.label}
-                            variant="ghost"
-                            className={cn(
-                              "account-nav-item h-9 w-full justify-start rounded-md text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground",
-                              page === item.label && "bg-muted text-foreground"
-                            )}
-                            aria-current={page === item.label ? "page" : undefined}
-                            onClick={handleViewInpage}
-                            data-label={item.label}
-                          >
-                            <item.icon className={cn("mr-2 h-4 w-4", page === item.label ? "text-primary" : "text-muted-foreground")} />
-                            {item.label}
-                          </Button>
-                        ))}
-                      </div>
-                    );
-                  })}
-                </nav>
-              </CardContent>
-            </Card>
-          </motion.div>
-
-          {/* Main Content */}
+          </SettingsHome>
+        )}
+        {page && (
+          <Button type="button" variant="ghost" onClick={openHome} className="-ml-2 text-foreground"><ArrowLeft className="mr-2 h-4 w-4" />All settings</Button>
+        )}
+        <div className={cn("account-layout", !page && "hidden")}>
           <motion.div
-            initial={{ opacity: 0, y: 20 }}
+            key={page || "home"}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3, delay: 0.1 }}
-            className="min-w-0 space-y-3"
+            transition={{ duration: 0.2 }}
+            className={cn("min-w-0 space-y-3", page && FORM_SECTIONS.has(page) && "max-w-2xl")}
           >
-            {page === "Report an issue" && <CafeRequests vendorId={vendorId} onDocuments={()=>setPage("Verified Documents")} />}
+            {page === "Report an issue" && <CafeRequests vendorId={vendorId} onDocuments={()=>openSection("Verified Documents")} />}
             <div className="space-y-3">
 
 {page === "Keyboard Shortcuts" && <CafeKeyboardShortcuts />}
 {page === "Time Format" && <TimeFormatSettings />}
 {page === "Booking Link & QR" && <CafeBookingLink />}
 {page === "About & Social Accounts" && (
-  <CafeSocialSettings vendorId={vendorId} cafeName={cafeProfile?.name} profile={publicProfile.profile} failed={publicProfile.failed} onRetry={publicProfile.retry} onSaved={publicProfile.setProfile} />
+  <CafeSocialSettings vendorId={vendorId} cafeName={cafeProfile?.name} phone={businessDetails?.phone} stations={stations} profile={publicProfile.profile} failed={publicProfile.failed} onRetry={publicProfile.retry} onSaved={publicProfile.setProfile} />
 )}
 {page === "Session Timing" && <><FlexBookingSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /><UnusedTimeSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /></>}
 
@@ -1926,132 +1635,7 @@ const ToggleSwitch = ({
 
 
               
-                    {page === "Business Details" && businessDetails && (
-  <Card className="account-panel overflow-hidden">
-    <CardHeader className="pb-4">
-      <CardTitle className="account-section-title flex items-center gap-2">Business Details</CardTitle>
-      <CardDescription className="account-description">
-        Update your cafe's basic information
-      </CardDescription>
-    </CardHeader>
-    <CardContent className="space-y-3">
-      
-      {/* Editable Business Details */}
-      <div className="space-y-4">
-        {[
-          { key: 'displayName', label: 'Display name', type: 'text', value: businessDetails.displayName || businessDetails.businessName },
-          { key: 'phone', label: 'Phone', type: 'tel', value: businessDetails.phone || "" },
-          { key: 'website', label: 'Website', type: 'url', value: businessDetails.website || "" },
-          { key: 'address', label: 'Address', type: 'textarea', value: businessDetails.address || "123 Cafe Street, Food District, City, 12345" }
-        ].map((field) => (
-          <div key={field.key} className="flex items-center space-x-3 p-3 rounded-lg border border-border hover:bg-muted/20 transition-colors">
-            
-            {/* Field Label and Content */}
-            <div className="flex-1 space-y-1">
-              <Label className="text-sm font-medium text-foreground">{field.label}</Label>
-              {field.key === "displayName" && <p className="text-xs text-muted-foreground">Shown to gamers. Leave blank to use your business name.</p>}
-              
-              {editingBusinessField === field.key ? (
-                // Edit Mode
-                <div className="space-y-2">
-                  {field.type === 'textarea' ? (
-                    <Textarea
-                      value={businessFormData[field.key] || ''}
-                      onChange={(e) => handleBusinessFieldChange(field.key, e.target.value)}
-                      className="bg-input border-input text-foreground resize-none"
-                      rows={3}
-                      maxLength={300}
-                      aria-invalid={Boolean(businessFieldError(field.key, businessFormData[field.key] || '')) || undefined}
-                    />
-                  ) : (
-                    <Input
-                      type={field.type}
-                      maxLength={field.key === "displayName" ? 120 : field.key === "phone" ? 16 : 200}
-                      aria-label={field.label}
-                      aria-invalid={Boolean(businessFieldError(field.key, businessFormData[field.key] || '')) || undefined}
-                      value={businessFormData[field.key] || ''}
-                      onChange={(e) => handleBusinessFieldChange(field.key, e.target.value)}
-                      className="bg-input border-input text-foreground"
-                    />
-                  )}
-                  {businessFieldError(field.key, businessFormData[field.key] || '') && (
-                    <p role="alert" className="text-xs font-medium text-red-400">{businessFieldError(field.key, businessFormData[field.key] || '')}</p>
-                  )}
-                </div>
-              ) : (
-                // View Mode
-                <p className="text-sm text-muted-foreground break-words">
-                  {field.value || `No ${field.label.toLowerCase()} provided`}
-                </p>
-              )}
-            </div>
-
-            {/* Edit/Save/Cancel Buttons */}
-            <div className="flex items-center space-x-2 shrink-0">
-              {editingBusinessField === field.key ? (
-                <>
-                  <Button variant="soft-success"
-                    type="button"
-                    size="sm"
-                    onClick={() => handleSaveBusinessField(field.key)}
-                    disabled={savingBusinessField === field.key || Boolean(businessFieldError(field.key, businessFormData[field.key] || ''))}>
-                    {savingBusinessField === field.key ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <>
-                        <Save className="h-4 w-4 mr-1" />
-                        Save
-                      </>
-                    )}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleCancelBusinessEdit}
-                    disabled={savingBusinessField === field.key}
-                    className="border-border text-muted-foreground hover:bg-muted/10 hover:border-border"
-                  >
-                    <X className="h-4 w-4" />
-                  </Button>
-                </>
-              ) : (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => handleEditBusinessField(field.key)}
-                  disabled={editingBusinessField !== null}
-                  className="text-muted-foreground hover:text-foreground hover:bg-muted p-2"
-                >
-                  <Edit className="h-4 w-4" />
-                </Button>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Non-editable Business Details */}
-      <div className="space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="p-3 rounded-lg border border-border bg-muted/10">
-            <Label className="text-sm font-medium text-foreground">Business Name</Label>
-            <p className="text-sm text-muted-foreground mt-1">
-              {businessDetails.businessName || "-"}
-            </p>
-          </div>
-          <div className="p-3 rounded-lg border border-border bg-muted/10">
-            <Label className="text-sm font-medium text-foreground">Business Type</Label>
-            <p className="text-sm text-muted-foreground mt-1 capitalize">
-              {businessDetails.businessType || "cafe"}
-            </p>
-          </div>
-        </div>
-      </div>
-    </CardContent>
-  </Card>
-)}
+{page === "Business Details" && businessDetails && <CafeBusinessSettings business={businessDetails} onSave={handleSaveBusiness} />}
 {page === "Business Details" && businessDetails && (
   <CafeLocationEditor
     vendorId={vendorId}
@@ -2063,142 +1647,16 @@ const ToggleSwitch = ({
 )}
 
 {page === "Operating Hours" && (
-  <Card className="account-panel overflow-hidden">
-    <CardHeader className="pb-4">
-      <CardTitle className="account-section-title flex items-center gap-2">
-        <Clock className="h-5 w-5 text-primary" />
-        Operating Hours
-      </CardTitle>
-      <CardDescription className="account-description">
-        Manage your cafe's working hours and slot durations
-      </CardDescription>
-    </CardHeader>
-    <CardContent className="space-y-3">
-      <div className="space-y-4">
-        <Label className="text-foreground">Operating Hours</Label>
-        {hoursMessage && <p role="status" className="text-sm">{hoursMessage}</p>}
-        {!isOwnerSession && <p className="text-sm text-muted-foreground">Sign in as the cafe owner to change operating hours.</p>}
-        <p className="text-sm text-muted-foreground">Closing before opening means overnight; equal times mean 24 hours. Existing bookings are kept.</p>
-        <p className="text-xs text-muted-foreground">Set `open` and `close` to same time (or use `24H`) for 24-hour operation.</p>
-        
-        <div className="space-y-3">
-          {hoursData.map((entry, index) => (
-            <div key={index} className="flex items-center space-x-3 p-3 rounded-lg border border-border hover:bg-muted/20 transition-colors">
-              {/* Day Name */}
-              <div className="w-20">
-                <span className="text-sm font-medium text-foreground capitalize">{entry.day}</span>
-              </div>
-              
-              {/* Enable/Disable Checkbox */}
-              <Checkbox 
-                id={`day-${entry.day}`}
-                checked={entry.isEnabled}
-                onCheckedChange={(checked) => handleSlotToggle(entry.day, checked === true)}
-                className="border-border data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground"
-                disabled={editingSlot !== entry.day || savingSlot !== null}
-              />
-              
-              {/* Time Inputs */}
-              <div className="flex-1 grid grid-cols-2 gap-3">
-                <TimeField
-                  aria-label={`${entry.day} opening time`}
-                  value={entry.open}
-                  onValueChange={(value) => handleTimeChange(entry.day, 'open', value)}
-                  className={`flex ${!entry.isEnabled ? 'opacity-50' : ''}`}
-                  disabled={editingSlot !== entry.day || !entry.isEnabled || savingSlot !== null}
-                />
-                <TimeField
-                  aria-label={`${entry.day} closing time`}
-                  value={entry.close}
-                  onValueChange={(value) => handleTimeChange(entry.day, 'close', value)}
-                  className={`flex ${!entry.isEnabled ? 'opacity-50' : ''}`}
-                  disabled={editingSlot !== entry.day || !entry.isEnabled || savingSlot !== null}
-                />
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  handleTimeChange(entry.day, 'open', '00:00');
-                  handleTimeChange(entry.day, 'close', '00:00');
-                }}
-                disabled={editingSlot !== entry.day || !entry.isEnabled || savingSlot !== null}
-                className="text-xs"
-              >
-                24H
-              </Button>
-              
-              {/* Slot Duration Input */}
-              <div className="flex items-center gap-1">
-                <Label className="text-xs text-muted-foreground whitespace-nowrap">Duration:</Label>
-                <div className="relative flex items-center">
-                  <Input
-                    type="number"
-                    value={Number.isNaN(entry.slotDurationMinutes) ? "" : entry.slotDurationMinutes}
-                    onChange={(e) => handleSlotDurationChange(entry.day, e.target.value === '' ? NaN : Number(e.target.value))}
-                    className={`w-24 pr-9 bg-input border-input text-foreground text-center ${!entry.isEnabled ? 'opacity-50' : ''}`}
-                    disabled={editingSlot !== entry.day || !entry.isEnabled || savingSlot !== null}
-                    min="15"
-                    max="240"
-                    step="15"
-                  />
-                  <div className="pointer-events-none absolute right-2 text-muted-foreground">
-                    <span className="text-xs text-muted-foreground">min</span>
-                  </div>
-                </div>
-              </div>
-              
-              {/* Edit/Save Buttons */}
-              <div className="flex items-center space-x-2 shrink-0">
-                {editingSlot === entry.day ? (
-                  <>
-                    <Button variant="soft-success"
-                      type="button"
-                      size="sm"
-                      onClick={() => handleSaveSlot(entry.day)}
-                      disabled={savingSlot === entry.day}>
-                      {savingSlot === entry.day ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <>
-                          <Save className="h-4 w-4 mr-1" />
-                          Save
-                        </>
-                      )}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleCancelEdit}
-                      disabled={savingSlot === entry.day}
-                      className="border-border text-muted-foreground hover:bg-muted/10 hover:border-border"
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleEditSlot(entry.day)}
-                    disabled={editingSlot !== null || !isOwnerSession}
-                    className="text-muted-foreground hover:text-foreground hover:bg-muted p-2"
-                  >
-                    <Edit className="h-4 w-4" />
-                  </Button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </CardContent>
-  </Card>
+  <CafeHoursSettings
+    hours={operatingHours || []}
+    canEdit={isOwnerSession}
+    onSaveDay={handleSaveDay}
+    onSaved={hours => {
+      setData((previous: any) => ({ ...previous, operatingHours: hours }));
+      window.dispatchEvent(new Event('refresh-dashboard'));
+    }}
+  />
 )}
-
 {page === "GST Setup" && (
   <Card className="account-panel overflow-hidden">
     <CardHeader className="pb-4">
@@ -3384,7 +2842,6 @@ const ToggleSwitch = ({
         </div>
       </div>
       <DocumentPreviewModal />
-      <UpdatingOverlay visible={savingSlot !== null} />
 
  {otpLoading && (
   <div className="fixed inset-0 flex items-center justify-center z-50 bg-black/60 backdrop-blur-sm">
@@ -3400,6 +2857,9 @@ const ToggleSwitch = ({
     isOpen={otpModalOpen}
     onClose={() => {
       setOtpModalOpen(false);
+      // Closed without the code: the address still names the locked section, so go back to the list.
+      if (pendingPageRef.current) openHome();
+      pendingPageRef.current = null;
       setPendingPage(null);
     }}
     onVerifySuccess={handleOTPVerifySuccess}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, Globe, Loader2, MapPin } from "lucide-react";
+import { ExternalLink, Loader2, MapPin, Plus, Sparkles } from "lucide-react";
 import { FaDiscord, FaFacebookF, FaInstagram, FaWhatsapp, FaXTwitter, FaYoutube } from "react-icons/fa6";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { SectionSkeleton } from "@/components/ui/section-skeleton";
 import { useApiClient } from "@/app/hooks/useApiClient";
 import { cafeBookingUrl } from "@/lib/booking-poster";
+import { aboutDraft } from "@/lib/cafe-profile";
 import { DASHBOARD_URL } from "@/src/config/env";
 
 export type CafePublicProfile = { about: string; social_links: Record<string, string>; suggested: Record<string, string> };
@@ -19,13 +20,15 @@ const ABOUT_MAX = 400;
 /** Same keys as hfg-dashboard's cafe_public_profile service, which checks and cleans every link. */
 const ACCOUNTS = [
   { id: "instagram", label: "Instagram", icon: FaInstagram, placeholder: "@yourcafe or profile link" },
-  { id: "whatsapp", label: "WhatsApp", icon: FaWhatsapp, placeholder: "10-digit number, group or channel link", hint: "Anyone who opens your page can see this number." },
+  { id: "whatsapp", label: "WhatsApp", icon: FaWhatsapp, placeholder: "10-digit number", hint: "Anyone who opens your page can see this number." },
+  { id: "google", label: "Google reviews", icon: MapPin, placeholder: "maps.app.goo.gl/…", hint: "Open your café in Google Maps, press Share and copy the link." },
   { id: "youtube", label: "YouTube", icon: FaYoutube, placeholder: "@yourchannel or channel link" },
   { id: "facebook", label: "Facebook", icon: FaFacebookF, placeholder: "Page name or page link" },
   { id: "discord", label: "Discord", icon: FaDiscord, placeholder: "discord.gg/yourserver" },
   { id: "x", label: "X", icon: FaXTwitter, placeholder: "@yourcafe or profile link" },
-  { id: "google", label: "Google reviews", icon: MapPin, placeholder: "maps.app.goo.gl/…", hint: "Open your café in Google Maps, press Share and copy the link." },
 ];
+/** Always shown. The rest open one by one, so the form starts short. */
+const MAIN_ACCOUNTS = ["instagram", "whatsapp", "google"];
 
 /** The cafe's about text and social accounts. `profile` is null while loading, or when the server cannot give it (`failed`). */
 export function useCafePublicProfile(vendorId: number | string | null) {
@@ -47,9 +50,13 @@ export function useCafePublicProfile(vendorId: number | string | null) {
   return { profile, setProfile, failed, retry };
 }
 
-export function CafeSocialSettings({ vendorId, cafeName, profile, failed, onRetry, onSaved }: {
+export function CafeSocialSettings({ vendorId, cafeName, phone, stations, profile, failed, onRetry, onSaved }: {
   vendorId: number | string | null;
   cafeName?: string;
+  /** The café's own number, offered for WhatsApp. */
+  phone?: string;
+  /** "6 PC, 2 PlayStation", for the ready-made about text. */
+  stations: string;
   profile: CafePublicProfile | null;
   failed: boolean;
   onRetry: () => void;
@@ -60,6 +67,7 @@ export function CafeSocialSettings({ vendorId, cafeName, profile, failed, onRetr
   const [links, setLinks] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [added, setAdded] = useState<string[]>([]);
 
   useEffect(() => {
     if (!profile) return;
@@ -67,6 +75,11 @@ export function CafeSocialSettings({ vendorId, cafeName, profile, failed, onRetr
     // The Instagram account connected on the Instagram page is filled in; it goes public only on Save.
     setLinks({ ...profile.suggested, ...profile.social_links });
   }, [profile]);
+
+  const isShown = (id: string) => MAIN_ACCOUNTS.includes(id) || added.includes(id) || Boolean(profile?.social_links[id] || profile?.suggested[id]);
+  const more = ACCOUNTS.filter(({ id }) => !isShown(id));
+  // WhatsApp needs a mobile number; a landline is not offered.
+  const mobile = /^(?:\+?91|0)?([6-9]\d{9})$/.exec((phone || "").replace(/[\s()-]/g, ""))?.[1];
 
   const changed = profile
     ? ACCOUNTS.filter(({ id }) => (links[id] || "").trim() !== (profile.social_links[id] || "")).map(({ id }) => id)
@@ -92,8 +105,8 @@ export function CafeSocialSettings({ vendorId, cafeName, profile, failed, onRetr
   return (
     <Card className="account-panel overflow-hidden">
       <CardHeader>
-        <CardTitle className="account-section-title">About &amp; Social Accounts</CardTitle>
-        <CardDescription className="account-description">Shown to gamers on your booking page. Leave a field empty to hide it.</CardDescription>
+        <CardTitle className="account-section-title">About &amp; social accounts</CardTitle>
+        <CardDescription className="account-description">Shown to gamers on your booking page. Fill in only what you use.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         {failed ? (
@@ -104,21 +117,25 @@ export function CafeSocialSettings({ vendorId, cafeName, profile, failed, onRetr
         ) : !profile ? <SectionSkeleton variant="panel" rows={4} label="Loading social accounts" /> : (
           <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); if (dirty && !saving) void save(); }}>
             <div>
-              <label htmlFor="cafe-about" className="mb-1 block text-foreground">About your café</label>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label htmlFor="cafe-about" className="text-foreground">About your café</label>
+                {!about.trim() && cafeName && <button type="button" onClick={() => setAbout(aboutDraft({ name: cafeName, stations }))} className="inline-flex items-center gap-1 text-primary hover:underline"><Sparkles className="h-3.5 w-3.5" />Write it for me</button>}
+              </div>
               <Textarea id="cafe-about" rows={4} maxLength={ABOUT_MAX} value={about} onChange={(e) => setAbout(e.target.value)} className="resize-none"
-                placeholder="What makes your café worth a visit? Your setups, games, events, parking…" />
+                placeholder="Your setups, games, events, parking…" />
               <p className="mt-1 text-right text-xs text-muted-foreground">{about.length}/{ABOUT_MAX}</p>
             </div>
-            <div className="grid gap-4 md:grid-cols-2">
-              {ACCOUNTS.map(({ id, label, icon: Icon, placeholder, hint }) => {
+            <div className="space-y-4">
+              {ACCOUNTS.filter(({ id }) => isShown(id)).map(({ id, label, icon: Icon, placeholder, hint }) => {
                 const saved = profile.social_links[id];
                 return (
                   <div key={id} className="min-w-0">
                     <div className="mb-1 flex items-center justify-between gap-2">
                       <label htmlFor={`cafe-social-${id}`} className="flex items-center gap-2 text-foreground"><Icon className="h-4 w-4 text-muted-foreground" />{label}</label>
                       {saved && <a href={saved} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">Check link<ExternalLink className="h-3 w-3" /></a>}
+                      {id === "whatsapp" && !links[id] && mobile && <button type="button" onClick={() => setLinks((prev) => ({ ...prev, whatsapp: mobile }))} className="text-primary hover:underline">Use {mobile}</button>}
                     </div>
-                    <Input id={`cafe-social-${id}`} value={links[id] || ""} maxLength={500} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder={placeholder}
+                    <Input id={`cafe-social-${id}`} value={links[id] || ""} maxLength={500} autoFocus={added[added.length - 1] === id} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder={placeholder}
                       onChange={(e) => setLinks((prev) => ({ ...prev, [id]: e.target.value }))} />
                     {profile.suggested[id] && !saved
                       ? <p className="mt-1 text-xs text-muted-foreground">From your connected account. Press Save to show it.</p>
@@ -127,7 +144,13 @@ export function CafeSocialSettings({ vendorId, cafeName, profile, failed, onRetr
                 );
               })}
             </div>
-            <p className="flex items-center gap-2 text-xs text-muted-foreground"><Globe className="h-4 w-4 shrink-0" />Your own website is shown too, if you added it in Business Details.</p>
+            {more.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                {more.map(({ id, label, icon: Icon }) => (
+                  <Button key={id} type="button" variant="outline" size="sm" onClick={() => setAdded((prev) => [...prev, id])}><Plus className="mr-1 h-3.5 w-3.5" /><Icon className="mr-1.5 h-3.5 w-3.5" />{label}</Button>
+                ))}
+              </div>
+            )}
             {error && <p role="alert" className="text-xs font-medium text-red-400">{error}</p>}
             <div className="flex flex-wrap gap-2">
               <Button type="submit" disabled={!dirty || saving}>{saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{saving ? "Saving…" : "Save"}</Button>
