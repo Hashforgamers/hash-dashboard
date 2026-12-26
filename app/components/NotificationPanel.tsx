@@ -8,10 +8,11 @@ import { creditAuthHeaders } from "@/lib/credit-auth"
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { createPortal } from 'react-dom'
-import { Bell, X, Check, Clock, User, Calendar, Wallet, Gamepad2, FileWarning, AlertTriangle, ArrowUpRight } from 'lucide-react'
+import { Bell, MessageCircle, X, Check, Clock, User, Calendar, Wallet, Gamepad2, FileWarning, AlertTriangle, ArrowUpRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { BOOKING_URL } from '@/src/config/env'
+import { WHATSAPP_TOP_UP_HREF, whatsappLowText, whatsappPackLabel, type WhatsAppLowNotification } from '@/lib/whatsapp-low'
 import { useTimeFormat } from '@/app/hooks/useTimeFormat'
 
 
@@ -92,7 +93,7 @@ interface CafeContinuationNotification {
   kind:'cafe_continuation';notification_id:string;vendorId:number;userId:number;minutes:number;amount:number;expiresAt:string
 }
 
-type DashboardNotification = CafeContinuationNotification | PayAtCafeNotification | MealsAddedNotification | DocumentStatusNotification | LowStockNotification
+type DashboardNotification = WhatsAppLowNotification | CafeContinuationNotification | PayAtCafeNotification | MealsAddedNotification | DocumentStatusNotification | LowStockNotification
 
 interface PayAtCafeQueueSummary {
   requested: number
@@ -672,6 +673,28 @@ export function NotificationPanel({
                         <p className="mt-1 text-xs">Review in Live Sessions. Expires {showClock(new Date(notification.expiresAt))}.</p>
                         <Button variant="outline" className="mt-2 h-8 text-xs" onClick={()=>{onClose();window.location.href='/';}}>Open live sessions</Button>
                       </div>
+                    }
+                    if (notification.kind === "whatsapp_low") {
+                      const { title, body } = whatsappLowText(notification)
+                      const out = notification.level === "out"
+                      return (
+                        <div key={notification.notification_id} role="status"
+                          className={`${styles.alertCard} dashboard-module-card rounded-lg border p-3 ${out ? "border-red-400/35 bg-red-500/10" : "border-amber-400/35 bg-amber-500/10"}`}>
+                          <div className="flex items-center gap-2">
+                            <MessageCircle className={`h-4 w-4 shrink-0 ${out ? "text-red-300" : "text-amber-300"}`} />
+                            <p className={`text-sm font-semibold ${out ? "text-red-100" : "text-amber-100"}`}>{title}</p>
+                          </div>
+                          <p className={`mt-2 text-xs ${out ? "text-red-100/90" : "text-amber-100/90"}`}>{body}</p>
+                          <div className="mt-3 flex flex-wrap justify-end gap-2">
+                            <Button variant="outline" className="h-8 border-border bg-muted/30 text-xs text-foreground hover:bg-muted/50" onClick={() => onDismiss([notification])}>
+                              Dismiss
+                            </Button>
+                            <Button variant="soft-success" size="sm" onClick={() => { onClose(); window.location.href = WHATSAPP_TOP_UP_HREF }}>
+                              {whatsappPackLabel(notification)} <ArrowUpRight size={13} />
+                            </Button>
+                          </div>
+                        </div>
+                      )
                     }
                     const isMealNotice = (notification as any)?.kind === "meals_added"
                     const isThisBookingProcessing = !isMealNotice && processingAction.bookingId === (notification as any).bookingId

@@ -19,6 +19,7 @@ export function dismissKey(notice: Notice): string {
   if (kind === "low_stock") return `${kind}|${notice.notification_id}|${notice.severity || "low"}`
   // Document ids contain a list position, which shifts when another alert goes away.
   if (kind === "document_status") return `${kind}|${notice.statusType}|${notice.message}`
+  // Running out after running low, or running low again after a top-up, is a new alert (see the id).
   return `${kind}|${notice.notification_id}`
 }
 

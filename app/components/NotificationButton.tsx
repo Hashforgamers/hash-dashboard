@@ -10,6 +10,8 @@ import { NotificationPanel } from './NotificationPanel'
 import { useSocket } from '../context/SocketContext'
 import { BOOKING_URL } from '@/src/config/env'
 import { DASHBOARD_URL } from '@/src/config/env'
+import { creditAuthHeaders } from '@/lib/credit-auth'
+import { WHATSAPP_CREDITS_EVENT, WHATSAPP_TOP_UP_HREF, whatsappLowNotice, whatsappLowText, type WhatsAppLowNotification } from '@/lib/whatsapp-low'
 import { addDismissed, dismissKey, pruneDismissed, readDismissed } from '@/lib/notification-dismissals'
 
 type NotificationKind = "pay_at_cafe" | "meals_added" | "document_status" | "low_stock"
@@ -71,16 +73,17 @@ export function NotificationButton({
   onBookingAccepted,
   latestBookingEvent // ✅ NEW: Booking events passed from Dashboard
 }: NotificationButtonProps) {
-  const {selectedCafeId,activeStaff}=useAccess()
+  const {selectedCafeId,activeStaff,can}=useAccess()
   const [isOpen, setIsOpen] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
   const [connectionStatus, setConnectionStatus] = useState<'disconnected' | 'connected' | 'joined_room'>('disconnected')
   const [notifications, setNotifications] = useState<any[]>([])
   const [dismissed, setDismissed] = useState<string[]>([])
+  const [whatsappLow, setWhatsappLow] = useState<WhatsAppLowNotification | null>(null)
   const visibleNotifications = useMemo(() => {
     const hidden = new Set(dismissed)
-    return notifications.filter((n) => !hidden.has(dismissKey(n)))
-  }, [notifications, dismissed])
+    return (whatsappLow ? [...notifications, whatsappLow] : notifications).filter((n) => !hidden.has(dismissKey(n)))
+  }, [notifications, whatsappLow, dismissed])
   // Dismissed requests are only hidden here; they still need an answer elsewhere.
   const hiddenRequestCount = useMemo(() => {
     const isRequest = (n: any) => n.kind === "pay_at_cafe" || n.kind === "cafe_continuation"
@@ -134,6 +137,41 @@ export function NotificationButton({
     socket?.on('cafe_session_updated',changed);socket?.on('connect',refresh)
     return()=>{alive=false;clearInterval(poll);socket?.off('session.updated',extended);socket?.off('cafe_session_updated',changed);socket?.off('connect',refresh)}
   },[selectedCafeId,activeStaff?.id,socket])
+
+  // Low WhatsApp messages: only for people who can top up.
+  const canTopUp = can('account.manage')
+  useEffect(() => {
+    setWhatsappLow(null)
+    if (!vendorId || !canTopUp) return
+    let alive = true
+    const refresh = async () => {
+      try {
+        const response = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/whatsapp/low-messages`, { cache: 'no-store', headers: creditAuthHeaders() })
+        if (!response.ok) return
+        const notice = whatsappLowNotice((await response.json()).alert)
+        if (!alive) return
+        setDismissed(pruneDismissed(vendorId, 'whatsapp_low', notice ? [notice] : []))
+        setWhatsappLow(notice)
+      } catch { /* the next check tries again */ }
+    }
+    void refresh()
+    const poll = setInterval(() => void refresh(), 5 * 60_000)
+    window.addEventListener(WHATSAPP_CREDITS_EVENT, refresh)
+    return () => { alive = false; clearInterval(poll); window.removeEventListener(WHATSAPP_CREDITS_EVENT, refresh) }
+  }, [vendorId, canTopUp])
+
+  // One computer notification per alert, so the owner sees it with the dashboard in the background.
+  useEffect(() => {
+    if (!vendorId || !whatsappLow || !('Notification' in window) || Notification.permission !== 'granted') return
+    const storageKey = `whatsapp_low_notified_${vendorId}`
+    try {
+      if (localStorage.getItem(storageKey) === whatsappLow.notification_id) return
+      localStorage.setItem(storageKey, whatsappLow.notification_id)
+      const { title, body } = whatsappLowText(whatsappLow)
+      const popup = new Notification(title, { body: `${body} Click to top up.`, icon: '/favicon.ico', tag: storageKey })
+      popup.onclick = () => { window.focus(); window.location.href = WHATSAPP_TOP_UP_HREF; popup.close() }
+    } catch { /* storage or notifications blocked: the bell still shows it */ }
+  }, [vendorId, whatsappLow])
 
   const normalizeId = (value: any) => {
     if (value === null || value === undefined) return ""

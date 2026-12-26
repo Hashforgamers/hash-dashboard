@@ -9,6 +9,8 @@ import {
 import { useAccess } from '@/app/context/AccessContext';
 import { BOOKING_URL } from '@/src/config/env';
 import { creditAuthHeaders } from '@/lib/credit-auth';
+import { WHATSAPP_CREDITS_EVENT } from '@/lib/whatsapp-low';
+import { useViewOnly } from '@/lib/view-only';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -218,6 +220,7 @@ export default function WhatsAppSettings() {
             if (cafe.current === vendor) {
               orderKey.current = null;
               toast.success(`${d.credits_added || order.credits || data?.pack_size || 100} messages added. Booking updates are on.`);
+              window.dispatchEvent(new Event(WHATSAPP_CREDITS_EVENT));
               await refresh();
             }
           } catch (e) {
@@ -233,6 +236,18 @@ export default function WhatsAppSettings() {
       setBuying(false);
     }
   }
+
+  // A "running low" alert links here with ?topup=1: open the payment once, then drop it from the address.
+  const viewOnly = useViewOnly();
+  const canBuy = live && Boolean(data?.pack_price_paise);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!data || url.searchParams.get('topup') !== '1') return;
+    url.searchParams.delete('topup');
+    window.history.replaceState(window.history.state, '', url.toString());
+    if (canBuy && !viewOnly) void buy();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
 
   const sendPref: PrefKey = mode === 'promotion' ? 'promotions' : 'updates';
   const sendItem = catalog[mode];

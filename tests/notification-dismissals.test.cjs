@@ -26,3 +26,8 @@ test('dismissing works when browser storage is blocked',()=>{
  const d=load(true);d.addDismissed(7,[pay]);assert.ok(hidden(d,pay));
  d.pruneDismissed(7,'pay_at_cafe',[]);assert.ok(!hidden(d,pay));
 });
+test('WhatsApp messages running out, or low again after a top-up, alerts again',()=>{
+ const d=load();const low=since=>({kind:'whatsapp_low',notification_id:`whatsapp_low_${since}`});const out={kind:'whatsapp_low',notification_id:'whatsapp_out_a'};
+ d.addDismissed(7,[low('a')]);d.pruneDismissed(7,'whatsapp_low',[low('a')]);
+ assert.ok(hidden(d,low('a')));assert.ok(!hidden(d,out));assert.ok(!hidden(d,low('b')));
+});
