@@ -104,7 +104,7 @@ export function CafeLocationEditor({ vendorId, latitude, longitude, address, onS
   return (
     <Card className="account-panel overflow-hidden">
       <CardHeader className="pb-4">
-        <CardTitle className="account-section-title flex items-center gap-2"><MapPin className="icon-lg text-muted-foreground" />Map location</CardTitle>
+        <CardTitle className="account-section-title flex items-center gap-2">Map pin</CardTitle>
         <CardDescription className="account-description">Drag the pin or click the map to where your cafe's entrance is.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

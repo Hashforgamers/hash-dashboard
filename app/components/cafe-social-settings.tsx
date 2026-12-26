@@ -5,7 +5,7 @@ import { ExternalLink, Loader2, MapPin, Plus, Sparkles } from "lucide-react";
 import { FaDiscord, FaFacebookF, FaInstagram, FaWhatsapp, FaXTwitter, FaYoutube } from "react-icons/fa6";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SectionSkeleton } from "@/components/ui/section-skeleton";
@@ -102,12 +102,11 @@ export function CafeSocialSettings({ vendorId, cafeName, phone, stations, profil
     }
   };
 
+  const shown = ACCOUNTS.filter(({ id }) => (links[id] || "").trim());
+
   return (
+    <div className="account-split grid items-start gap-4">
     <Card className="account-panel overflow-hidden">
-      <CardHeader>
-        <CardTitle className="account-section-title">About &amp; social accounts</CardTitle>
-        <CardDescription className="account-description">Shown to gamers on your booking page. Fill in only what you use.</CardDescription>
-      </CardHeader>
       <CardContent className="space-y-5">
         {failed ? (
           <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
@@ -160,5 +159,20 @@ export function CafeSocialSettings({ vendorId, cafeName, phone, stations, profil
         )}
       </CardContent>
     </Card>
+    {profile && (
+      <aside aria-label="Preview" className="rounded-xl border border-border bg-black p-5">
+        <p className="text-xs text-muted-foreground">Preview of your page</p>
+        <h3 className="mt-3 text-white">About {cafeName || "your café"}</h3>
+        {about.trim() && <p className="mt-2 whitespace-pre-line text-zinc-300 [overflow-wrap:anywhere]">{about.trim()}</p>}
+        {shown.length > 0 && (
+          <ul className="mt-4 flex flex-wrap gap-2">
+            {shown.map(({ id, label, icon: Icon }) => <li key={id} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-zinc-700 px-4 text-zinc-100"><Icon className="h-4 w-4" aria-hidden />{id === "whatsapp" ? "Chat on WhatsApp" : label}</li>)}
+          </ul>
+        )}
+        {!about.trim() && !shown.length && <p className="mt-2 text-muted-foreground">Nothing to show yet. What you fill in appears here.</p>}
+        {dirty && <p className="mt-4 text-xs text-amber-300">Press Save to put this on your page.</p>}
+      </aside>
+    )}
+    </div>
   );
 }

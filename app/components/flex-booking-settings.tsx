@@ -79,7 +79,7 @@ export function FlexBookingSettings({ vendorId, canEdit }: { vendorId: number | 
   return (
     <Card className="account-panel">
       <CardHeader className="pb-3">
-        <CardTitle className="account-section-title">Session Timing</CardTitle>
+        <CardTitle className="account-section-title">Desk sessions</CardTitle>
         <CardDescription>When desk sessions may start and when they end. App and website bookings keep using slots.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
