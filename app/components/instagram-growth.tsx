@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * The top of the Instagram overview: what to do now, ready-made posts from the cafe's own offers
- * and events, and what Instagram brought in. The server decides the steps and ideas
+ * The Instagram home screen: one thing to do now, one ready-made post from the cafe's own offers
+ * and events, and one line on what Instagram brought in (the rest is on Results). The server decides the steps and ideas
  * (hfg-dashboard app/services/instagram_growth.py); pictures are drawn here in the browser.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  ArrowRight, CalendarCheck, CheckCircle2, Clapperboard, Clock, Copy, Download, ImagePlus, Link2, Loader2, RefreshCw, Users, X,
+  ArrowRight, CalendarCheck, CheckCircle2, Clapperboard, Copy, Download, ImagePlus, Link2, Loader2, RefreshCw, Users, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -57,30 +57,36 @@ function useCafeLogo(vendorId: string) {
 
 function NextSteps({ actions, loading, onDo }: { actions: IgAction[]; loading: boolean; onDo: (a: IgAction) => void }) {
   const [all, setAll] = useState(false);
-  const shown = all ? actions : actions.slice(0, 3);
+  const [first, ...rest] = actions;
   return (
-    <section className={`${SURFACE} p-4 sm:p-5`} aria-labelledby="ig-next">
-      <h2 id="ig-next" className="text-base font-semibold tracking-tight text-foreground">Do this next</h2>
-      {loading && !actions.length ? (
-        <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />Checking your account…</p>
-      ) : !actions.length ? (
-        <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground"><CheckCircle2 className="h-4 w-4 text-emerald-400" aria-hidden />You&apos;re on top of everything. Post one of the ideas below to keep it going.</p>
+    <section className={`${SURFACE} p-5`} aria-labelledby="ig-next">
+      <h2 id="ig-next" className="text-xs font-medium text-muted-foreground">Do this next</h2>
+      {loading && !first ? (
+        <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />Checking your account…</p>
+      ) : !first ? (
+        <p className="mt-2 flex items-center gap-2 text-sm text-foreground"><CheckCircle2 className="h-4 w-4 text-emerald-400" aria-hidden />Nothing is waiting for you.</p>
       ) : (
-        <ol className="mt-2 divide-y divide-white/[0.06]">
-          {shown.map((a, i) => (
-            <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-2.5 py-3 sm:flex-nowrap">
-              <div className="min-w-0 flex-1 basis-64">
-                <p className="text-sm font-medium text-foreground">{a.title}</p>
-                <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-muted-foreground">{a.detail}</p>
-              </div>
-              <Button size="sm" variant={i === 0 ? "default" : "outline"} onClick={() => onDo(a)}>{a.label}</Button>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-6 gap-y-3 sm:flex-nowrap">
+          <div className="min-w-0 flex-1 basis-64">
+            <p className="text-lg font-semibold tracking-tight text-foreground">{first.title}</p>
+            <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">{first.detail}</p>
+          </div>
+          <Button onClick={() => onDo(first)}>{first.label}</Button>
+        </div>
+      )}
+      {all && rest.length > 0 && (
+        <ul id="ig-more" className="mt-4 divide-y divide-white/[0.06] border-t border-white/[0.06]">
+          {rest.map((a) => (
+            <li key={a.id} className="flex items-center justify-between gap-4 py-2.5">
+              <p className="min-w-0 text-sm text-foreground">{a.title}</p>
+              <Button size="sm" variant="outline" onClick={() => onDo(a)}>{a.label}</Button>
             </li>
           ))}
-        </ol>
+        </ul>
       )}
-      {actions.length > 3 && (
-        <button type="button" onClick={() => setAll((v) => !v)} className="mt-1 text-xs font-medium text-primary hover:underline">
-          {all ? "Show fewer" : `Show ${actions.length - 3} more`}
+      {rest.length > 0 && (
+        <button type="button" aria-expanded={all} aria-controls="ig-more" onClick={() => setAll((v) => !v)} className="mt-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline">
+          {all ? "Hide the others" : `${rest.length} more for later`}
         </button>
       )}
     </section>
@@ -113,32 +119,40 @@ function Art({ cafeName, logo, photo, text, style, shape, className, onCanvas }:
   );
 }
 
-function IdeaCard({ idea, index, cafeName, logo, onOpen }: { idea: IgIdea; index: number; cafeName: string; logo: string | null; onOpen: () => void }) {
+/** One idea at a time, so there is one thing to say yes or no to. */
+function ReadyPost({ ideas, cafeName, logo, time, onOpen }: {
+  ideas: IgIdea[]; cafeName: string; logo: string | null; time?: IgGrowth["patterns"]["best_time"]; onOpen: (idea: IgIdea) => void;
+}) {
+  const [at, setAt] = useState(0);
+  const index = at % ideas.length;
+  const idea = ideas[index];
   return (
-    <li className="w-[220px] shrink-0 sm:w-[236px]">
-      <button type="button" onClick={onOpen} className={`${SURFACE} group flex h-full w-full flex-col overflow-hidden text-left transition hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`}>
-        {idea.art ? <Art cafeName={cafeName} logo={logo} text={idea.art} style={ART_STYLES[index % 2].id} shape="post" className="w-full" /> : (
-          <span className="flex aspect-[4/5] w-full flex-col bg-black/30 p-4">
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Clapperboard className="h-4 w-4" aria-hidden />Reel to film</span>
-            <span className="mt-3 block space-y-2.5 text-xs leading-snug text-foreground/90">
-              {(idea.shots ?? []).map((s) => <span key={s} className="block border-l-2 border-white/15 pl-2.5">{s}</span>)}
-            </span>
-          </span>
-        )}
-        <span className="flex flex-1 flex-col p-3.5">
-          <span className="text-sm font-medium leading-snug text-foreground">{idea.title}</span>
-          <span className="mt-1 text-xs leading-snug text-muted-foreground">{idea.why}</span>
-          <span className="mt-auto inline-flex items-center gap-1 pt-3 text-xs font-medium text-primary group-hover:underline">{idea.art ? "Use this post" : "Use this idea"}<ArrowRight className="h-3 w-3" aria-hidden /></span>
-        </span>
-      </button>
-    </li>
+    <section className={`${SURFACE} flex flex-col gap-5 p-5 sm:flex-row sm:gap-6`} aria-labelledby="ig-idea">
+      {idea.art ? <Art cafeName={cafeName} logo={logo} text={idea.art} style={ART_STYLES[index % 2].id} shape="post" className="w-44 shrink-0 self-start rounded-xl sm:w-52" /> : (
+        <div className="flex aspect-[4/5] w-44 shrink-0 flex-col items-center justify-center gap-2 self-start rounded-xl bg-black/30 text-muted-foreground sm:w-52">
+          <Clapperboard className="h-8 w-8" aria-hidden /><span className="text-xs font-medium">Reel to film</span>
+        </div>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <p className="text-xs font-medium text-muted-foreground">Ready to post</p>
+        <div aria-live="polite">
+          <h2 id="ig-idea" className="mt-1.5 text-lg font-semibold tracking-tight text-foreground">{idea.title}</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">{idea.why}</p>
+        </div>
+        {time && <p className="mt-3 text-sm text-muted-foreground">Best time to post: <span className="font-medium text-foreground">{time.label}</span></p>}
+        <div className="mt-5 flex flex-wrap gap-2">
+          <Button onClick={() => onOpen(idea)}>{idea.art ? "Use this post" : "Use this idea"}</Button>
+          {ideas.length > 1 && <Button variant="outline" onClick={() => setAt(index + 1)}><RefreshCw aria-hidden />Show another</Button>}
+        </div>
+      </div>
+    </section>
   );
 }
 
 const NO_TEXT: ArtText = { headline: "", subline: "", badge: "", footer: "" };
 const FIELD = "dashboard-module-input h-[34px] w-full px-3 text-sm";
 
-function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
+export function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
   return (
     <div role="radiogroup" aria-label={label} className="inline-flex rounded-xl border border-white/[0.07] bg-white/[0.025] p-1">
       {options.map((o) => (
@@ -259,9 +273,37 @@ function Delta({ now, before }: { now?: number | null; before?: number | null })
   return <span className={`text-xs font-medium tabular-nums ${pct > 0 ? "text-emerald-400" : "text-amber-300"}`}>{pct > 0 ? "+" : ""}{pct}%</span>;
 }
 
-function Results({ data, reach, days, link, onCopy }: {
-  data: IgGrowth; reach: { now?: number | null; before?: number | null }; days: number; link: string; onCopy: () => void;
-}) {
+type Reach = { now?: number | null; before?: number | null };
+
+/** The home screen's one line of numbers. */
+function ResultLine({ data, reach, onOpen }: { data: IgGrowth; reach: Reach; onOpen: () => void }) {
+  const { taps, bookings } = data.results;
+  const facts = [
+    { value: reach.now, label: "saw you on Instagram" },
+    ...(taps ? [{ value: taps.total, label: "opened your booking page" }] : []),
+    ...(bookings ? [{ value: bookings.bookings, label: "total online bookings" }] : []),
+  ];
+  return (
+    <section className={`${SURFACE} flex flex-col gap-x-6 gap-y-2 px-5 py-4 sm:flex-row sm:flex-wrap sm:items-center`} aria-label={`Last ${data.days} days`}>
+      <p className="text-xs font-medium text-muted-foreground">Last {data.days} days</p>
+      {facts.map((f) => <p key={f.label} className="text-sm text-muted-foreground"><span className="text-base font-semibold tabular-nums text-foreground">{compact(f.value)}</span> {f.label}</p>)}
+      <button type="button" onClick={onOpen} className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline sm:ml-auto">See results<ArrowRight className="h-3.5 w-3.5" aria-hidden /></button>
+    </section>
+  );
+}
+
+function useCafeLink(vendorId: string, cafeName?: string) {
+  const link = typeof window === "undefined" ? "" : instagramLink(window.location.origin, vendorId, cafeName);
+  const copy = useCallback(() => {
+    navigator.clipboard.writeText(link).then(
+      () => toast.success("Link copied. In Instagram, open Edit profile, then Links, and paste it."),
+      () => toast.error("Could not copy the link"));
+  }, [link]);
+  return { link, copy };
+}
+
+export function ResultsCard({ vendorId, data, reach, days }: { vendorId: string; data: IgGrowth; reach: Reach; days: number }) {
+  const { link, copy: onCopy } = useCafeLink(vendorId, data.cafe_name);
   const { taps, bookings, post_days: postDays } = data.results;
   const steps = [
     { label: "Saw you on Instagram", icon: Users, value: reach.now, before: reach.before, hint: "accounts reached" },
@@ -303,13 +345,13 @@ const sources = (by: Record<string, number>) => Object.entries(by).sort((a, b) =
 
 /* ------------------------------------------------------------------ all together */
 
-export function GrowthPanel({ vendorId, days, data, error, reach, replies, onCompose, onBoost, onTab }: {
-  vendorId: string; days: number; data: IgGrowth | null; error: string; reach: { now?: number | null; before?: number | null }; replies: IgAction[];
-  onCompose: (preset: ComposerPreset) => void; onBoost: (post: IgMedia) => void; onTab: (tab: "messages" | "comments") => void;
+export function GrowthPanel({ vendorId, data, error, reach, replies, onCompose, onBoost, onTab }: {
+  vendorId: string; data: IgGrowth | null; error: string; reach: Reach; replies: IgAction[];
+  onCompose: (preset: ComposerPreset) => void; onBoost: (post: IgMedia) => void; onTab: (tab: "messages" | "comments" | "results") => void;
 }) {
   const router = useRouter();
   const logo = useCafeLogo(vendorId);
-  const ideasRef = useRef<HTMLElement>(null);
+  const ideasRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<{ idea: IgIdea; story: boolean } | null>(null);
   const [used, setUsed] = useState<string[]>([]);
   useEffect(() => { setUsed(usedIdeas(vendorId)); }, [vendorId, data]);
@@ -317,12 +359,7 @@ export function GrowthPanel({ vendorId, days, data, error, reach, replies, onCom
   const ideas = useMemo(() => (data?.ideas ?? []).filter((i) => !used.includes(i.id)), [data, used]);
   const actions = useMemo(() => [...replies, ...(data?.actions ?? [])].sort((a, b) => b.score - a.score), [replies, data]);
   const cafeName = data?.cafe_name || "Our cafe";
-  const link = typeof window === "undefined" ? "" : instagramLink(window.location.origin, vendorId, data?.cafe_name);
-  const copyLink = useCallback(() => {
-    navigator.clipboard.writeText(link).then(
-      () => toast.success("Link copied. In Instagram, open Edit profile, then Links, and paste it."),
-      () => toast.error("Could not copy the link"));
-  }, [link]);
+  const { copy: copyLink } = useCafeLink(vendorId, data?.cafe_name);
 
   function act(a: IgAction) {
     const toIdeas = () => ideasRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -337,29 +374,16 @@ export function GrowthPanel({ vendorId, days, data, error, reach, replies, onCom
     } else toIdeas();
   }
 
-  const time = data?.patterns.best_time;
   return (
     <>
       <NextSteps actions={actions} loading={!data && !error} onDo={act} />
       {error && <p role="alert" className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">{error}</p>}
       {data && ideas.length > 0 && (
-        <section ref={ideasRef} aria-labelledby="ig-ideas" className="scroll-mt-4">
-          <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
-            <div>
-              <h2 id="ig-ideas" className="text-base font-semibold tracking-tight text-foreground">Ready to post</h2>
-              <p className="text-xs text-muted-foreground">Made from your own offers, events and busy hours. Pick one, change the words, post it.</p>
-            </div>
-            {time && (
-              <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Clock className="h-3.5 w-3.5" aria-hidden />
-                <span>Good time to post: <span className="font-medium text-foreground">{time.label}</span>{time.basis === "posts" ? ", when your posts reach the most people" : `, before you get busy at ${time.peak}`}</span></p>
-            )}
-          </div>
-          <ul className="mt-3 flex gap-3 overflow-x-auto pb-2">
-            {ideas.map((idea, i) => <IdeaCard key={idea.id} idea={idea} index={i} cafeName={cafeName} logo={logo} onOpen={() => setOpen({ idea, story: false })} />)}
-          </ul>
-        </section>
+        <div ref={ideasRef} className="scroll-mt-4">
+          <ReadyPost ideas={ideas} cafeName={cafeName} logo={logo} time={data.patterns.best_time} onOpen={(idea) => setOpen({ idea, story: false })} />
+        </div>
       )}
-      {data && <Results data={data} reach={reach} days={days} link={link} onCopy={copyLink} />}
+      {data && <ResultLine data={data} reach={reach} onOpen={() => onTab("results")} />}
       <IdeaDialog idea={open?.idea ?? null} asStory={!!open?.story} cafeName={cafeName} logo={logo} onClose={() => setOpen(null)}
         onCopyStoryLink={() => navigator.clipboard.writeText(instagramLink(window.location.origin, vendorId, data?.cafe_name, "story")).then(
           () => toast.success("Story link copied"), () => toast.error("Could not copy the link"))}
