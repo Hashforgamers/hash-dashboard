@@ -74,7 +74,7 @@ export function OfferFormModal({
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <div>
             <h2 className="card-title">{editingOffer ? "Edit offer" : "New offer"}</h2>
-            <p className="text-xs text-muted-foreground">A lower price per slot for a set time. Gamers see it in the app automatically.</p>
+            <p className="text-xs text-muted-foreground">A lower price per slot for everyone: walk-ins, the kiosk and the app. For app bookings only, use Hash app offer.</p>
           </div>
           <button onClick={close} aria-label="Close" className="slot-booking-modal-close inline-flex items-center justify-center rounded-lg p-2">
             <X className="icon-md" />

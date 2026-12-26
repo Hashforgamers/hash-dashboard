@@ -76,3 +76,14 @@ test('a standard card with one plain hourly price sets a matching app slot price
   assert.equal(f({game_variant:'',rules:[r(),r({min_minutes:61})]},30),null)
   assert.equal(f({game_variant:'',rules:[r()]},null),null)
 })
+test('app offer: price rounds down like the server, and drafts are checked',()=>{
+  assert.equal(m.appOfferPrice(100,30),70)
+  assert.equal(m.appOfferPrice(45,30),31)
+  const now=new Date('2026-12-26T17:00:00')
+  const o={name:'New Year',percent_off:'30',start_date:'2026-12-26',start_time:'17:00',end_date:'2026-12-31',end_time:'12:00'}
+  same(m.appOfferProblems(o,now),[])
+  assert.equal(m.appOfferProblems({...o,percent_off:'95'},now).length,1)
+  assert.equal(m.appOfferProblems({...o,end_date:'2026-12-25'},now).length,1)
+  assert.equal(m.appOfferProblems({...o,start_date:'2026-12-20',end_date:'2026-12-21'},now).length,1)
+  assert.equal(m.appOfferProblems({...o,name:' ',end_time:''},now).length,2)
+})
