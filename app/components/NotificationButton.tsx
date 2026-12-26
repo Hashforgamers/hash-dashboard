@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import {useAccess} from '@/app/context/AccessContext'
 import {cafeCall} from '@/lib/cafe-api'
 import { Bell } from 'lucide-react'
@@ -10,6 +10,7 @@ import { NotificationPanel } from './NotificationPanel'
 import { useSocket } from '../context/SocketContext'
 import { BOOKING_URL } from '@/src/config/env'
 import { DASHBOARD_URL } from '@/src/config/env'
+import { addDismissed, dismissKey, pruneDismissed, readDismissed } from '@/lib/notification-dismissals'
 
 type NotificationKind = "pay_at_cafe" | "meals_added" | "document_status" | "low_stock"
 
@@ -75,6 +76,20 @@ export function NotificationButton({
   const [unreadCount, setUnreadCount] = useState(0)
   const [connectionStatus, setConnectionStatus] = useState<'disconnected' | 'connected' | 'joined_room'>('disconnected')
   const [notifications, setNotifications] = useState<any[]>([])
+  const [dismissed, setDismissed] = useState<string[]>([])
+  const visibleNotifications = useMemo(() => {
+    const hidden = new Set(dismissed)
+    return notifications.filter((n) => !hidden.has(dismissKey(n)))
+  }, [notifications, dismissed])
+  // Dismissed requests are only hidden here; they still need an answer elsewhere.
+  const hiddenRequestCount = useMemo(() => {
+    const isRequest = (n: any) => n.kind === "pay_at_cafe" || n.kind === "cafe_continuation"
+    return notifications.filter(isRequest).length - visibleNotifications.filter(isRequest).length
+  }, [notifications, visibleNotifications])
+
+  useEffect(() => {
+    setDismissed(vendorId ? readDismissed(vendorId) : [])
+  }, [vendorId])
   const [payAtCafeSummary, setPayAtCafeSummary] = useState<PayAtCafeQueueSummary | null>(null)
   const [openPaymentQueueOnShow, setOpenPaymentQueueOnShow] = useState(false)
 
@@ -108,6 +123,7 @@ export function NotificationButton({
         if(!alive)return
         const notices=data.requests.map(r=>({kind:'cafe_continuation',notification_id:`continuation-${r.id}`,vendorId:Number(selectedCafeId),
           userId:r.user_id,minutes:r.minutes,amount:r.amount,expiresAt:r.expires_at}))
+        setDismissed(pruneDismissed(Number(selectedCafeId),'cafe_continuation',notices))
         setNotifications(prev=>[...notices,...prev.filter(n=>n.kind!=='cafe_continuation')])
       } catch { /* Live Sessions surfaces refresh errors; preserve existing notices offline. */ }
     }
@@ -190,6 +206,8 @@ export function NotificationButton({
           lowStockThreshold: Number(alert?.low_stock_threshold || 0),
           severity: String(alert?.severity || "").toLowerCase() === "critical" ? "critical" : "low",
         }))
+        if (dashboardRes.ok && Array.isArray(dashboardJson?.documentAlerts)) setDismissed(pruneDismissed(vendorId, "document_status", docNotifications))
+        if (dashboardRes.ok && Array.isArray(dashboardJson?.lowStockAlerts)) setDismissed(pruneDismissed(vendorId, "low_stock", lowStockNotifications))
       } catch (docErr) {
         console.warn("NotificationButton: failed to fetch document alerts", docErr)
       }
@@ -228,17 +246,16 @@ export function NotificationButton({
           })
         })
         const mapped = Array.from(deduped.values())
+        setDismissed(pruneDismissed(vendorId, "pay_at_cafe", mapped))
         setNotifications((prev) => {
           const mealNotices = prev.filter((n: any) => n.kind === "meals_added")
           const merged = [...mapped, ...mealNotices, ...docNotifications, ...lowStockNotifications]
-          setUnreadCount(merged.length)
           return merged
         })
       } else {
         setNotifications((prev) => {
           const mealNotices = prev.filter((n: any) => n.kind === "meals_added")
           const merged = [...mealNotices, ...docNotifications, ...lowStockNotifications]
-          setUnreadCount(merged.length)
           return merged
         })
       }
@@ -344,7 +361,6 @@ export function NotificationButton({
           if (acceptedBatchId && nBatchId) return nBatchId !== acceptedBatchId
           return nBookingId !== acceptedBookingId
         })
-        setUnreadCount(filtered.length)
         return filtered
       })
       fetchPendingBookings()
@@ -361,7 +377,6 @@ export function NotificationButton({
           if (rejectedBatchId && nBatchId) return nBatchId !== rejectedBatchId
           return nBookingId !== rejectedBookingId
         })
-        setUnreadCount(filtered.length)
         return filtered
       })
       fetchPendingBookings()
@@ -397,7 +412,6 @@ export function NotificationButton({
           ...prev
         ]
       })
-      setUnreadCount(prev => prev + 1)
     }
 
     // Only listen to removal events via socket (new notifications come via props)
@@ -441,8 +455,8 @@ export function NotificationButton({
   }, [vendorId, isConnected, fetchPendingBookings])
 
   useEffect(() => {
-    setUnreadCount(Array.isArray(notifications) ? notifications.length : 0)
-  }, [notifications])
+    setUnreadCount(visibleNotifications.length)
+  }, [visibleNotifications])
 
   // Re-fetch pending list after socket reconnect to avoid stale notifications
   useEffect(() => {
@@ -470,9 +484,15 @@ export function NotificationButton({
         const batchMatch = normalizeId(n?.batch_id || n?.squad_details?.batch_id)
         return bookingMatch !== target && notifMatch !== target && batchMatch !== target
       })
-      setUnreadCount(filtered.length)
       return filtered
     })
+  }
+
+  const handleDismiss = (items: any[]) => {
+    if (!vendorId) return
+    // Meal notices live only in this page, so they are dropped instead of remembered.
+    setNotifications(prev => prev.filter(n => n.kind !== "meals_added" || !items.includes(n)))
+    setDismissed(addDismissed(vendorId, items.filter(n => n.kind !== "meals_added")))
   }
 
   // Get connection status color and text
@@ -532,7 +552,9 @@ export function NotificationButton({
         vendorId={vendorId}
         isOpen={isOpen}
         onClose={handleClose}
-        notifications={notifications}
+        notifications={visibleNotifications}
+        hiddenRequestCount={hiddenRequestCount}
+        onDismiss={handleDismiss}
         payAtCafeSummary={payAtCafeSummary}
         onRemoveNotification={handleRemoveNotification}
         socket={socket}
