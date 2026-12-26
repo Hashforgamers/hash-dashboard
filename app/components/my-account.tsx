@@ -54,15 +54,13 @@ import { UnusedTimeSettings } from "@/app/components/unused-time-settings";
 import { CafeBookingLink } from "@/app/components/cafe-booking-link";
 import { CafeBusinessSettings, type BusinessChanges } from "@/app/components/cafe-business-settings";
 import { CafeHoursSettings } from "@/app/components/cafe-hours-settings";
-import { SETTINGS_GROUPS, SettingsHome } from "@/app/components/settings-home";
+import { SETTINGS_GROUPS, SettingHeading, SettingsHome, SettingsList } from "@/app/components/settings-home";
 import { weeklyHours } from "@/lib/cafe-profile";
 import { useTimeFormat } from "@/app/hooks/useTimeFormat";
 import { CafeProfileCard, useCafeStations } from "@/app/components/cafe-profile-card";
 import { CafeSocialSettings, useCafePublicProfile } from "@/app/components/cafe-social-settings";
 import { originalPhoto, photo } from "@/lib/photo";
 
-/** Short forms read better in a narrow column; tables and reports use the full width. */
-const FORM_SECTIONS = new Set(["Business Details", "Operating Hours", "About & Social Accounts", "Time Format"]);
 const ACCOUNT_SECTIONS = SETTINGS_GROUPS.flatMap(group => group.items.map(item => item.label));
 const sectionSlug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
@@ -1445,17 +1443,19 @@ const ToggleSwitch = ({
     };
   });
 
+  const isAllowed = (label: string) =>
+    (label !== "Owner Security" || activeStaff?.role === "owner") &&
+    (label !== "Staff Activity" || can("transactions.view")) &&
+    (label !== "Self QR & Wallet" || can("account.manage")) &&
+    ((label !== "Session Timing" && label !== "Booking Link & QR") || can("booking.manage") || can("account.manage"));
+
   return (
     <div ref={topRef} className="account-content min-w-0 scroll-mt-32 text-foreground">
       <div className="w-full space-y-3">
         <CafeRequests notificationsOnly vendorId={vendorId} onDocuments={()=>openSection("Verified Documents")} />
         {!page && (
           <SettingsHome
-            allowed={label =>
-              (label !== "Owner Security" || activeStaff?.role === "owner") &&
-              (label !== "Staff Activity" || can("transactions.view")) &&
-              (label !== "Self QR & Wallet" || can("account.manage")) &&
-              ((label !== "Session Timing" && label !== "Booking Link & QR") || can("booking.manage") || can("account.manage"))}
+            allowed={isAllowed}
             can={can}
             current={{ "Operating Hours": weeklyHours(operatingHours, timeFormat) }}
             onOpen={openSection}
@@ -1480,16 +1480,23 @@ const ToggleSwitch = ({
           </SettingsHome>
         )}
         {page && (
-          <Button type="button" variant="ghost" onClick={openHome} className="-ml-2 text-foreground"><ArrowLeft className="mr-2 h-4 w-4" />All settings</Button>
+          <Button type="button" variant="ghost" onClick={openHome} className="-ml-2 text-foreground lg:hidden"><ArrowLeft className="mr-2 h-4 w-4" />All settings</Button>
         )}
-        <div className={cn("account-layout", !page && "hidden")}>
+        <div className={cn("account-layout", page ? "grid items-start gap-6" : "hidden")}>
+          {page && (
+            <div className="account-side hidden lg:sticky lg:top-4 lg:block">
+              <Button type="button" variant="ghost" onClick={openHome} className="mb-2 w-full justify-start px-2 text-foreground"><ArrowLeft className="mr-2 h-4 w-4" />All settings</Button>
+              <SettingsList allowed={isAllowed} active={page} onOpen={openSection} />
+            </div>
+          )}
           <motion.div
             key={page || "home"}
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.2 }}
-            className={cn("min-w-0 space-y-3", page && FORM_SECTIONS.has(page) && "max-w-2xl")}
+            className="min-w-0 space-y-4"
           >
+            {page && <SettingHeading label={page} />}
             {page === "Report an issue" && <CafeRequests vendorId={vendorId} onDocuments={()=>openSection("Verified Documents")} />}
             <div className="space-y-3">
 
@@ -1504,12 +1511,6 @@ const ToggleSwitch = ({
  {page === "Cafe Gallery" && (
   <div>
     <Card className="account-panel overflow-hidden">
-      <CardHeader className="pb-4">
-        <CardTitle className="account-section-title flex items-center gap-2">Cafe Gallery</CardTitle>
-        <CardDescription className="account-description">
-          Photos shown on your cafe profile
-        </CardDescription>
-      </CardHeader>
       <CardContent className="space-y-4">
         {uploadMessage && (
           <div className={cn(
@@ -1635,15 +1636,17 @@ const ToggleSwitch = ({
 
 
               
-{page === "Business Details" && businessDetails && <CafeBusinessSettings business={businessDetails} onSave={handleSaveBusiness} />}
 {page === "Business Details" && businessDetails && (
-  <CafeLocationEditor
-    vendorId={vendorId}
-    latitude={businessDetails.latitude}
-    longitude={businessDetails.longitude}
-    address={businessDetails.address}
-    onSaved={point => setData((prev: any) => ({ ...prev, businessDetails: { ...prev?.businessDetails, latitude: String(point.lat), longitude: String(point.lng) } }))}
-  />
+  <div className="account-split grid items-start gap-4">
+    <CafeBusinessSettings business={businessDetails} onSave={handleSaveBusiness} />
+    <CafeLocationEditor
+      vendorId={vendorId}
+      latitude={businessDetails.latitude}
+      longitude={businessDetails.longitude}
+      address={businessDetails.address}
+      onSaved={point => setData((prev: any) => ({ ...prev, businessDetails: { ...prev?.businessDetails, latitude: String(point.lat), longitude: String(point.lng) } }))}
+    />
+  </div>
 )}
 
 {page === "Operating Hours" && (
@@ -1659,12 +1662,6 @@ const ToggleSwitch = ({
 )}
 {page === "GST Setup" && (
   <Card className="account-panel overflow-hidden">
-    <CardHeader className="pb-4">
-      <CardTitle className="account-section-title flex items-center gap-2">GST Setup</CardTitle>
-      <CardDescription className="account-description">
-        Configure taxation profile for your cafe billing and transaction transparency.
-      </CardDescription>
-    </CardHeader>
     <CardContent className="space-y-4">
       {gstMessage && (
         <div className="rounded-md border border-border bg-primary/10 px-3 py-2 text-xs text-primary">
@@ -1683,7 +1680,7 @@ const ToggleSwitch = ({
                 checked={gstProfile.gst_registered}
                 onChange={(e) => setGstProfile((p) => ({ ...p, gst_registered: e.target.checked }))}
               />
-              GST Registered
+              My café is GST registered
             </label>
             <label className="flex items-center gap-2 text-sm text-foreground">
               <input
@@ -1691,43 +1688,50 @@ const ToggleSwitch = ({
                 checked={gstProfile.gst_enabled}
                 onChange={(e) => setGstProfile((p) => ({ ...p, gst_enabled: e.target.checked }))}
               />
-              Enable GST in Billing
+              Show GST on bills
             </label>
           </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <label className="block text-foreground">GSTIN
             <Input
               value={gstProfile.gstin}
               onChange={(e) => setGstProfile((p) => ({ ...p, gstin: e.target.value.toUpperCase() }))}
-              className="border-border bg-card text-foreground"
-              placeholder="GSTIN"
+              className="mt-1"
+              placeholder="15 characters"
             />
+            </label>
+            <label className="block text-foreground">Legal name on the GST certificate
             <Input
               value={gstProfile.legal_name}
               onChange={(e) => setGstProfile((p) => ({ ...p, legal_name: e.target.value }))}
-              className="border-border bg-card text-foreground"
-              placeholder="Legal Name"
+              className="mt-1"
             />
+            </label>
           </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <label className="block text-foreground">GST rate (%)
             <Input
               type="number"
               min={0}
               max={28}
               value={gstProfile.gst_rate}
               onChange={(e) => setGstProfile((p) => ({ ...p, gst_rate: Number(e.target.value || 0) }))}
-              className="border-border bg-card text-foreground"
-              placeholder="GST %"
+              className="mt-1"
             />
+            </label>
+            <label className="block text-foreground">State code of your café
             <Input
               value={gstProfile.state_code}
               onChange={(e) =>
                 setGstProfile((p) => ({ ...p, state_code: e.target.value.replace(/\D/g, "").slice(0, 2) }))
               }
-              className="border-border bg-card text-foreground"
-              placeholder="Cafe State Code"
+              className="mt-1"
+              placeholder="For example 27"
             />
+            </label>
+            <label className="block text-foreground">Place of supply (state code)
             <Input
               value={gstProfile.place_of_supply_state_code}
               onChange={(e) =>
@@ -1736,9 +1740,10 @@ const ToggleSwitch = ({
                   place_of_supply_state_code: e.target.value.replace(/\D/g, "").slice(0, 2),
                 }))
               }
-              className="border-border bg-card text-foreground"
-              placeholder="Place of Supply"
+              className="mt-1"
+              placeholder="For example 27"
             />
+            </label>
           </div>
 
           {/* GST is always inside the price now; tax_inclusive is kept as saved for older readers. */}
@@ -1746,12 +1751,12 @@ const ToggleSwitch = ({
             Prices include GST. Enter every price with GST already in it; bills and reports show the GST inside it.
           </p>
 
-          <Button variant="soft-info"
+          <Button
             type="button"
             onClick={saveGstProfile}
             disabled={savingGst}>
-            {savingGst ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            Save GST Setup
+            {savingGst ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+            Save
           </Button>
         </>
       )}
@@ -1765,12 +1770,6 @@ const ToggleSwitch = ({
 
               {page === "Verified Documents" && (
                 <Card className="account-panel overflow-hidden">
-                  <CardHeader className="pb-4">
-                    <CardTitle className="account-section-title flex items-center gap-2">Verified Documents</CardTitle>
-                    <CardDescription className="account-description">
-                      Manage and preview your uploaded business documents
-                    </CardDescription>
-                  </CardHeader>
                   <CardContent>
                     <div className="space-y-4">
                       {Array.isArray((data as any)?.documentAlerts) && (data as any).documentAlerts.length > 0 && (
@@ -1820,20 +1819,13 @@ const ToggleSwitch = ({
                               <div>
                                 <button
                                   onClick={() => void handleDocumentPreview(doc)}
-                                  className="font-medium text-primary hover:text-primary/80 hover:underline cursor-pointer text-left disabled:opacity-50 disabled:cursor-not-allowed"
+                                  className="cursor-pointer text-left font-medium text-foreground enabled:hover:underline disabled:cursor-default"
                                   disabled={!doc.id || !doc.documentUrl}
                                   type="button"
                                 >
                                   {doc.name}
                                 </button>
                                 <div className="text-sm text-muted-foreground">
-                                  <p>Status: <span className={cn(
-                                    "font-medium",
-                                    doc.status === "verified" ? "text-emerald-600" :
-                                    doc.status === "rejected" ? "text-red-600" : "text-amber-600"
-                                    ,
-                                    doc.status === "missing" && "text-muted-foreground"
-                                  )}>{doc.status === "missing" ? "Missing" : doc.status}</span></p>
                                   {doc.uploadedAt && (
                                     <p>Uploaded: {new Date(doc.uploadedAt).toLocaleDateString()}</p>
                                   )}
@@ -1857,7 +1849,7 @@ const ToggleSwitch = ({
                                   doc.status === "missing" && "bg-muted/20 text-muted-foreground"
                                 )}
                               >
-                                {doc.status === "missing" ? "missing" : doc.status}
+                                {doc.status === "missing" ? "Not uploaded" : <span className="capitalize">{doc.status}</span>}
                               </Badge>
                               {doc.id && doc.documentUrl && (
                                 <>
@@ -1979,16 +1971,7 @@ const ToggleSwitch = ({
 {page === "Bank Details" && (
   <>
     {/* FIRST CARD - BANK TRANSFER DETAILS */}
-    <Card className="content-card account-panel mb-6 overflow-hidden">
-      <CardHeader className="pb-4">
-        <CardTitle className="account-section-title flex items-center gap-2">
-          <CreditCard className="icon-lg text-muted-foreground" />
-          Bank Details
-        </CardTitle>
-        <CardDescription className="account-description">
-          Manage payout destination details (Bank + UPI).
-        </CardDescription>
-      </CardHeader>
+    <Card className="content-card account-panel overflow-hidden">
       <CardContent className="content-card-padding">
         {loadingBank ? (
           <SectionSkeleton variant="panel" rows={3} label="Loading payment details" />
@@ -2196,14 +2179,13 @@ const ToggleSwitch = ({
       </CardContent>
     </Card>
 
-    <Card className="content-card account-panel mb-6 overflow-hidden">
+    <Card className="content-card account-panel overflow-hidden">
       <CardHeader className="pb-4">
         <CardTitle className="account-section-title flex items-center gap-2">
-          <Calendar className="icon-lg text-muted-foreground" />
-          Bank Details History
+          Change history
         </CardTitle>
         <CardDescription className="account-description">
-          Track who changed bank/UPI details and verification status updates.
+          Who changed the bank or UPI details, and when they were verified.
         </CardDescription>
       </CardHeader>
       <CardContent className="content-card-padding">
@@ -2268,16 +2250,7 @@ const ToggleSwitch = ({
 {page === "Staff Activity" && can("transactions.view") && <CafeWalletWorkspace embedded view="activity" />}
 
 {page === "Self QR & Wallet" && can("account.manage") && <CafeWalletWorkspace embedded view="settings" />}
-{page === "Payment Methods" && (<><Card className="payment-methods-panel content-card shadow-lg">
-      <CardHeader>
-        <CardTitle className="account-section-title flex items-center gap-2">
-          <Settings className="icon-lg" />
-          Payment Methods
-        </CardTitle>
-        <CardDescription className="account-description">
-          Choose how customers can pay for bookings at your cafe.
-        </CardDescription>
-      </CardHeader>
+{page === "Payment Methods" && (<><Card className="payment-methods-panel content-card account-panel overflow-hidden">
       <CardContent className="content-card-padding">
         {/* Success/Error Messages */}
         {paymentMethodSuccess && (
@@ -2325,7 +2298,7 @@ const ToggleSwitch = ({
           </div>
         ) : (
           <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">Payment methods this cafe accepts. Cafe Wallet and Hash Wallet are separate balances.</p>
+            <p className="text-sm text-muted-foreground">Cafe Wallet and Hash Wallet are separate balances.</p>
             {/* Available Payment Methods */}
             {Array.isArray(paymentMethods) && paymentMethods.length > 0 ? (
               <>
@@ -2550,15 +2523,6 @@ const ToggleSwitch = ({
 {/* ==================== PAYOUT HISTORY PAGE ==================== */}
 {page === "Payout History" && (
   <Card className="content-card account-panel overflow-hidden">
-    <CardHeader className="pb-4">
-      <CardTitle className="account-section-title flex items-center gap-2">
-        <DollarSign className="icon-lg text-muted-foreground" />
-        Payout History
-      </CardTitle>
-      <CardDescription className="account-description">
-        View your payout transaction history
-      </CardDescription>
-    </CardHeader>
     <CardContent className="content-card-padding">
       {loadingPayouts ? (
         <SectionSkeleton variant="list" rows={3} label="Loading payout history" />
@@ -2668,7 +2632,7 @@ const ToggleSwitch = ({
 )}
 
 {page === "Notification Preferences" && (
-  <Tabs value={notificationTab} onValueChange={setNotificationTab} className="mb-4">
+  <Tabs value={notificationTab} onValueChange={setNotificationTab}>
     <TabsList>
       <TabsTrigger value="whatsapp">WhatsApp messages</TabsTrigger>
       <TabsTrigger value="alerts">Dashboard alerts</TabsTrigger>
@@ -2678,15 +2642,6 @@ const ToggleSwitch = ({
 {page === "Notification Preferences" && notificationTab === "whatsapp" && <WhatsAppSettings />}
 {page === "Notification Preferences" && notificationTab === "alerts" && (
   <Card className="content-card account-panel overflow-hidden">
-    <CardHeader className="pb-4">
-      <CardTitle className="account-section-title flex items-center gap-2">
-        <BellRing className="icon-lg text-muted-foreground" />
-        Booking Notifications
-      </CardTitle>
-      <CardDescription className="account-description">
-        Control app booking alerts shown in your dashboard.
-      </CardDescription>
-    </CardHeader>
     <CardContent className="space-y-4">
       {loadingNotificationPrefs ? (
         <SectionSkeleton variant="lines" rows={4} label="Loading notification settings" />
@@ -2795,15 +2750,6 @@ const ToggleSwitch = ({
 
 {page === "Subscription Details" && (
   <Card className="content-card account-panel overflow-hidden">
-    <CardHeader className="pb-4">
-      <CardTitle className="account-section-title flex items-center gap-2">
-        <Wallet className="icon-lg text-muted-foreground" />
-        Subscription
-      </CardTitle>
-      <CardDescription className="account-description">
-        Your plan, automatic monthly renewals, PC licences and invoices.
-      </CardDescription>
-    </CardHeader>
     <CardContent>
       <SubscriptionManager embedded />
     </CardContent>
@@ -2812,15 +2758,6 @@ const ToggleSwitch = ({
 
 {page === "Settlement Report" && (
   <Card className="content-card account-panel overflow-hidden">
-    <CardHeader className="pb-4">
-      <CardTitle className="account-section-title flex items-center gap-2">
-        <Calendar className="icon-lg text-muted-foreground" />
-        Date-wise Settlement
-      </CardTitle>
-      <CardDescription className="account-description">
-        What Hash collected for you, the app fee, payouts sent and what is still pending, by day.
-      </CardDescription>
-    </CardHeader>
     <CardContent className="space-y-4">
       <SettlementSummaryPanel vendorId={vendorId} />
     </CardContent>

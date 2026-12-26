@@ -118,8 +118,8 @@ export function CafeBookingLink() {
   const printPoster = run("print", async () => printCanvas(await poster(), `${displayName} booking QR`));
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
-      <section className="space-y-5 rounded-lg border p-4">
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
+      <section className="account-panel space-y-5 rounded-lg border bg-card p-4">
         <div>
           <h2 className="text-lg font-semibold">{displayName}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -174,7 +174,7 @@ export function CafeBookingLink() {
         </div>
       </section>
 
-      <section className="flex flex-col items-center rounded-lg border p-4">
+      <section className="account-panel flex flex-col items-center rounded-lg border bg-card p-4">
         <div className="w-full max-w-[300px] rounded-lg bg-white p-3">
           {qr && (
             <svg viewBox={`-2 -2 ${qr.size + 4} ${qr.size + 4}`} role="img" aria-label={`QR code for ${link}`} className="block h-auto w-full" shapeRendering="crispEdges">

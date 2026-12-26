@@ -318,7 +318,19 @@ svg[data-search-icon],
 .workspace-ui .account-scope .account-gallery-grid > * { aspect-ratio: 4 / 3; }
 .workspace-ui .account-scope .account-gallery-grid img { width: 100%; height: 100%; object-fit: cover; }
 .workspace-ui .account-scope .account-panel > [data-ui-card-content]:first-child { padding-top: 16px; }
-.workspace-ui .account-scope .account-tiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+/* Four tiles to a group: 4, 2 or 1 per row keeps every row full. */
+@media (min-width: 640px) { .workspace-ui .account-scope .account-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1200px) { .workspace-ui .account-scope .account-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.workspace-ui .account-scope .account-heading { font-size: 18px; line-height: 26px; }
+/* Opened setting: the list of settings on the left, the setting itself on the rest of the width. */
+@media (min-width: 1024px) {
+ .workspace-ui .account-scope .account-layout { grid-template-columns: 216px minmax(0, 1fr); }
+ /* The page scrolls, not this wrapper; as its own scroller it would stop the list from staying in view. */
+ .workspace-ui .account-scope .feature-page-content { overflow: visible; }
+ .workspace-ui .account-scope .account-side { max-height: calc(100dvh - 120px); overflow-y: auto; scrollbar-width: thin; }
+}
+/* A form with its map or preview beside it. */
+@media (min-width: 1360px) { .workspace-ui .account-scope .account-split { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
 .workspace-ui .account-scope .account-tile { min-height: 68px; }
 .workspace-ui .account-scope input.account-search { height: 44px; font-size: 14px; }
 @media (max-width: 480px) {

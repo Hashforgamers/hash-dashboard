@@ -5,6 +5,7 @@ import { Activity, BellRing, Building2, Calendar, ChevronRight, Clock, CreditCar
 import Link from "@/components/ui/app-link";
 import { Input } from "@/components/ui/input";
 import { DEMO_MODE } from "@/lib/demo";
+import { cn } from "@/lib/utils";
 import { searchSettings } from "@/lib/settings-search";
 
 export type SettingItem = {
@@ -14,38 +15,43 @@ export type SettingItem = {
   /** Shown instead of the label. */
   title?: string;
   description: string;
+  /** Under the title of the opened setting. The description when left out. */
+  intro?: string;
   /** Other words a cafe owner may type for it. */
   keywords?: string;
 };
 
+/** Groups of four, so the tiles fill every row on a wide screen. */
 export const SETTINGS_GROUPS: { title: string; items: SettingItem[] }[] = [
   { title: "Your café", items: [
-    { icon: Building2, label: "Business Details", title: "Name, phone & address", description: "Café name, phone, website and map pin", keywords: "business details location contact number map display" },
-    { icon: Clock, label: "Operating Hours", title: "Opening hours", description: "Opening and closing times, days off", keywords: "operating timing timings open close holiday closed 24 slot duration" },
+    { icon: Building2, label: "Business Details", title: "Name, phone & address", description: "Café name, phone, website and map pin", intro: "Shown to gamers on the Hash app and website.", keywords: "business details location contact number map display" },
+    { icon: Clock, label: "Operating Hours", title: "Opening hours", description: "Opening and closing times, days off", intro: "Gamers can book only while you are open. Bookings you already have are kept.", keywords: "operating timing timings open close holiday closed 24 slot duration" },
     { icon: ImageIcon, label: "Cafe Gallery", title: "Photos", description: "Pictures gamers see on your page", keywords: "gallery images upload" },
-    { icon: Globe, label: "About & Social Accounts", title: "About & social accounts", description: "Instagram, WhatsApp and a few words about you", keywords: "youtube facebook discord x twitter google reviews description bio links" },
-    { icon: QrCode, label: "Booking Link & QR", title: "Booking link & QR", description: "Share your link or print a QR poster", keywords: "poster print share website" },
-    { icon: FileCheck, label: "Verified Documents", title: "Documents", description: "Registration, ID, tax and bank proof", keywords: "verified kyc pan aadhaar gst certificate upload" },
+    { icon: Globe, label: "About & Social Accounts", title: "About & social accounts", description: "Instagram, WhatsApp and a few words about you", intro: "Shown to gamers on your booking page. Fill in only what you use.", keywords: "youtube facebook discord x twitter google reviews description bio links" },
   ] },
   { title: "Bookings & payments", items: [
-    { icon: CreditCard, label: "Payment Methods", title: "Ways to pay", description: "Choose how gamers can pay you", keywords: "payment methods upi cash card online pay at cafe pass" },
-    { icon: QrCode, label: "Self QR & Wallet", title: "Your UPI QR & wallet", description: "Your own QR, gamer wallet and auto-extend", keywords: "self qr upi wallet auto extend scan" },
-    { icon: Timer, label: "Session Timing", title: "Session timing", description: "When sessions start, end and what happens if a gamer leaves early", keywords: "early unused time grace flex" },
-    { icon: DollarSign, label: "GST Setup", title: "GST", description: "GST number and tax rate on bills", keywords: "gst setup tax gstin invoice" },
+    { icon: QrCode, label: "Booking Link & QR", title: "Booking link & QR", description: "Share your link or print a QR poster", intro: "Gamers open this link or scan the QR to book a slot at your café.", keywords: "poster print share website" },
+    { icon: CreditCard, label: "Payment Methods", title: "Ways to pay", description: "Choose how gamers can pay you", intro: "Turn on the ways gamers can pay you for bookings.", keywords: "payment methods upi cash card online pay at cafe pass" },
+    { icon: QrCode, label: "Self QR & Wallet", title: "Your UPI QR & wallet", description: "Your own QR, gamer wallet and auto-extend", intro: "Let gamers start and pay for sessions themselves.", keywords: "self qr upi wallet auto extend scan" },
+    { icon: Timer, label: "Session Timing", title: "Session timing", description: "When sessions start, end and what happens if a gamer leaves early", intro: "When desk sessions may start and end, and what happens to time a gamer did not play.", keywords: "early unused time grace flex" },
   ] },
   { title: "Money from Hash", items: [
     { icon: Building2, label: "Bank Details", title: "Bank account", description: "Where Hash sends your money", keywords: "bank details ifsc upi account number" },
     { icon: Wallet, label: "Payout History", title: "Payouts", description: "Money sent to your bank", keywords: "payout history transfer received" },
-    { icon: Receipt, label: "Settlement Report", title: "Settlement report", description: "What you earned and what is due", keywords: "commission due earnings" },
-    ...(DEMO_MODE ? [] : [{ icon: Calendar, label: "Subscription Details", title: "Your Hash plan", description: "Plan, renewal date and invoices", keywords: "subscription details renew billing upgrade" }]),
+    { icon: Receipt, label: "Settlement Report", title: "Settlement report", description: "What you earned and what is due", intro: "What Hash collected for you, the app fee, payouts sent and what is still pending, by day.", keywords: "commission due earnings" },
+    ...(DEMO_MODE ? [] : [{ icon: Calendar, label: "Subscription Details", title: "Your Hash plan", description: "Plan, renewal date and invoices", intro: "Your plan, monthly renewals, PC licences and invoices.", keywords: "subscription details renew billing upgrade" }]),
   ] },
-  { title: "Security, alerts & help", items: [
-    { icon: BellRing, label: "Notification Preferences", title: "Notifications", description: "WhatsApp messages and booking alerts", keywords: "notification preferences sound alert whatsapp" },
+  { title: "Business & security", items: [
+    { icon: DollarSign, label: "GST Setup", title: "GST", description: "GST number and tax rate on bills", intro: "Your GST details for bills and reports.", keywords: "gst setup tax gstin invoice" },
+    { icon: FileCheck, label: "Verified Documents", title: "Documents", description: "Registration, ID, tax and bank proof", intro: "Registration, ID, tax and bank proof of your café. Hash checks each one.", keywords: "verified kyc pan aadhaar gst certificate upload" },
     { icon: Shield, label: "Owner Security", title: "Password & PIN", description: "Change your password or owner PIN", keywords: "owner security login" },
-    { icon: Activity, label: "Staff Activity", title: "Staff activity", description: "What your team did and when", keywords: "log audit employee" },
-    { icon: Clock, label: "Time Format", title: "Time format", description: "12-hour or 24-hour clock", keywords: "am pm" },
+    { icon: Activity, label: "Staff Activity", title: "Staff activity", description: "What your team did and when", intro: "What your team did, and the payments they recorded.", keywords: "log audit employee" },
+  ] },
+  { title: "Alerts & help", items: [
+    { icon: BellRing, label: "Notification Preferences", title: "Notifications", description: "WhatsApp messages and booking alerts", intro: "WhatsApp messages to gamers, and booking alerts in this dashboard.", keywords: "notification preferences sound alert whatsapp" },
+    { icon: Clock, label: "Time Format", title: "Time format", description: "12-hour or 24-hour clock", intro: "How booking times are shown and typed in this dashboard. Bookings, the gamer app and kiosks are not affected.", keywords: "am pm" },
     { icon: Keyboard, label: "Keyboard Shortcuts", title: "Keyboard shortcuts", description: "Book faster from the keyboard", keywords: "keys hotkeys" },
-    { icon: LifeBuoy, label: "Report an issue", title: "Get help", description: "Report a problem to the Hash team", keywords: "report issue support contact" },
+    { icon: LifeBuoy, label: "Report an issue", title: "Get help", description: "Report a problem to the Hash team", intro: "Tell the Hash team what is wrong and follow the answer here.", keywords: "report issue support contact" },
   ] },
 ];
 
@@ -59,10 +65,40 @@ const OTHER_PAGES = [
   { icon: Gamepad2, label: "Games list", description: "Opens Games", keywords: "game install library", href: "/games", permission: "games.manage" },
 ];
 
-export const settingTitle = (label: string) => {
+/** The heading every opened setting starts with, in the same words as the list. */
+export function SettingHeading({ label }: { label: string }) {
   const item = SETTINGS_GROUPS.flatMap((group) => group.items).find((entry) => entry.label === label);
-  return item?.title || label;
-};
+  if (!item) return null;
+  return (
+    <header>
+      <h2 className="account-heading font-semibold text-foreground">{item.title || label}</h2>
+      <p className="mt-0.5 text-muted-foreground">{item.intro || `${item.description}.`}</p>
+    </header>
+  );
+}
+
+/** All settings beside the open one, so moving between them takes one click. Wide screens only. */
+export function SettingsList({ allowed, active, onOpen }: { allowed: (label: string) => boolean; active: string; onOpen: (label: string) => void }) {
+  return (
+    <nav aria-label="Settings" className="account-list hidden lg:block">
+      {SETTINGS_GROUPS.map((group) => {
+        const items = group.items.filter((item) => allowed(item.label));
+        return items.length > 0 && (
+          <div key={group.title} className="mb-3 last:mb-0">
+            <p className="px-2 pb-1 text-xs text-muted-foreground">{group.title}</p>
+            {items.map(({ icon: Icon, label, title }) => (
+              <button key={label} type="button" onClick={() => onOpen(label)} aria-current={active === label ? "page" : undefined}
+                className={cn("flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  active === label ? "bg-primary/15 text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
+                <Icon className={cn("h-4 w-4 shrink-0", active === label && "text-primary")} aria-hidden /><span className="truncate">{title || label}</span>
+              </button>
+            ))}
+          </div>
+        );
+      })}
+    </nav>
+  );
+}
 
 const TILE = "account-tile flex w-full min-w-0 items-center gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:border-primary/50 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 

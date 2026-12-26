@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 import { useAccess } from "@/app/context/AccessContext"
 import { useDashboardData } from "@/app/context/DashboardDataContext"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card"
 import {
   RESERVED_SHORTCUT_KEYS,
   SHORTCUT_MODIFIER_LABEL,
@@ -69,9 +69,8 @@ export function CafeKeyboardShortcuts() {
   }
 
   return (
-    <Card>
+    <Card className="account-panel">
       <CardHeader>
-        <CardTitle>Café keyboard shortcuts</CardTitle>
         <CardDescription>
           Press {isMac ? "⌥ Option + ⇧ Shift" : "Alt + Shift"} and a key from any dashboard page to open a new booking with that console
           type preselected. Ctrl/⌘ K still opens Search. Leave a box empty to turn that shortcut off.

@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { TimeField } from "@/app/components/time-field";
 import { changedDays, hasSameHours, normalizeOperatingHours, saveOperatingDays, validateOperatingDay, type OperatingDay, type SavedDay } from "@/lib/operating-hours";
+import { useTimeFormat } from "@/app/hooks/useTimeFormat";
+import { formatClock } from "@/lib/time-format";
 import { cn } from "@/lib/utils";
 
 const DAY_NAME: Record<string, string> = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
@@ -41,6 +43,7 @@ export function CafeHoursSettings({ hours, canEdit, onSaveDay, onSaved }: {
   onSaveDay: (day: OperatingDay) => Promise<SavedDay>;
   onSaved: (hours: OperatingDay[]) => void;
 }) {
+  const { format } = useTimeFormat();
   const savedKey = JSON.stringify(normalizeOperatingHours(hours));
   const saved: OperatingDay[] = JSON.parse(savedKey);
   const [draft, setDraft] = useState(saved);
@@ -102,11 +105,8 @@ export function CafeHoursSettings({ hours, canEdit, onSaveDay, onSaved }: {
   };
 
   return (
+    <div className="account-split grid items-start gap-4">
     <Card className="account-panel overflow-hidden">
-      <CardHeader>
-        <CardTitle className="account-section-title">Opening hours</CardTitle>
-        <CardDescription className="account-description">Gamers can book only while you are open. Bookings you already have are kept.</CardDescription>
-      </CardHeader>
       <CardContent className="space-y-5">
         {!canEdit && <p className="text-muted-foreground">Only the café owner can change the hours.</p>}
 
@@ -171,5 +171,20 @@ export function CafeHoursSettings({ hours, canEdit, onSaveDay, onSaved }: {
         )}
       </CardContent>
     </Card>
+    <Card className="account-panel overflow-hidden">
+      <CardContent>
+        <h3 className="text-foreground">Your week</h3>
+        <ul className="mt-2 divide-y divide-border">
+          {draft.map((day) => (
+            <li key={day.day} className="flex min-h-10 items-center justify-between gap-3">
+              <span className="text-foreground">{DAY_NAME[day.day]}</span>
+              <span className={day.isEnabled ? "text-foreground" : "text-muted-foreground"}>{!day.isEnabled ? "Closed" : allDay(day) ? "Open 24 hours" : `${formatClock(day.open, format)} – ${formatClock(day.close, format)}`}</span>
+            </li>
+          ))}
+        </ul>
+        {dirty && !saving && <p className="mt-2 text-xs text-amber-300">Not saved yet.</p>}
+      </CardContent>
+    </Card>
+    </div>
   );
 }

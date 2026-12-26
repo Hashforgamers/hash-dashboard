@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { useAccess } from "@/app/context/AccessContext"
 import { useTimeFormat } from "@/app/hooks/useTimeFormat"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 import { formatMinutes, type TimeFormat } from "@/lib/time-format"
 
@@ -18,14 +18,7 @@ export function TimeFormatSettings() {
   const [message, setMessage] = useState("")
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Time format</CardTitle>
-        <CardDescription>
-          Choose how booking times are shown and typed in this dashboard: slots, new bookings, booking lists, live sessions and receipts.
-          Only the display changes. Bookings, the gamer app and kiosks are not affected.
-        </CardDescription>
-      </CardHeader>
+    <Card className="account-panel">
       <CardContent className="space-y-4">
         {!selectedCafeId ? <p className="text-sm text-muted-foreground">Select a café to choose a time format.</p> : <>
           <div role="radiogroup" aria-label="Time format" className="grid gap-3 sm:grid-cols-2">

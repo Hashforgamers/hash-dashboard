@@ -2847,9 +2847,6 @@ h6 {
 
 .payment-settings-panel,
 .payment-methods-panel {
-  margin-bottom: 20px;
-  background: #18181b;
-  border-color: #343439;
   box-shadow: none;
   font-family: var(--font-ui);
 }
@@ -2860,7 +2857,7 @@ h6 {
   gap: 20px;
   min-height: 84px;
   padding: 16px;
-  border: 1px solid #343439;
+  border: 1px solid hsl(var(--border));
   border-radius: 8px;
   cursor: pointer;
 }
@@ -2898,7 +2895,7 @@ h6 {
 .payment-methods-panel .body-text { font-size: 14px; line-height: 1.5; }
 .payment-methods-panel .body-text-small { font-size: 12px; line-height: 1.5; color: #a1a1aa; }
 .payment-methods-panel .account-section-title { font-size: 18px; font-weight: 600; }
-.payment-methods-panel .group > div { background: #202024; border-color: #343439; box-shadow: none; }
+.payment-methods-panel .group > div { background: hsl(var(--muted) / 0.3); border-color: hsl(var(--border)); box-shadow: none; }
 .payment-methods-panel .w-12.h-12 { width: 40px; height: 40px; background: #29292e; border-color: #3f3f46; }
 .payment-methods-panel .badge-text { font-size: 11px; }
 

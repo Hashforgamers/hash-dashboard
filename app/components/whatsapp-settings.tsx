@@ -275,7 +275,7 @@ export default function WhatsAppSettings() {
   const waLink = data?.sender_phone && data.booking_code ? `https://wa.me/${data.sender_phone}?text=${encodeURIComponent(data.booking_code)}` : '';
 
   return (
-    <section className="content-card account-panel mb-5 overflow-hidden">
+    <section className="content-card account-panel overflow-hidden">
       {/* Header */}
       <div className="border-b border-border p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">

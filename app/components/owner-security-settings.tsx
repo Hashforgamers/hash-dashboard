@@ -1,6 +1,6 @@
 'use client';
 import {FormEvent,useEffect,useRef,useState} from 'react';
-import {Eye,EyeOff,KeyRound,LockKeyhole,ShieldCheck,CheckCircle2,AlertCircle} from 'lucide-react';
+import {Eye,EyeOff,KeyRound,LockKeyhole,CheckCircle2,AlertCircle} from 'lucide-react';
 import {useAccess} from '@/app/context/AccessContext';
 import {apiCall} from '@/lib/api';
 import {Button} from '@/components/ui/button';
@@ -45,14 +45,13 @@ export default function OwnerSecuritySettings(){
   finally{if(context.current===requestContext){lock.current=false;setBusy(false);}}
  }
  const labels:Record<Field,string>={current:'Current password',value:isPin?'New owner PIN':'New password',confirm:isPin?'Confirm owner PIN':'Confirm password'};
- return <section className="w-full max-w-2xl overflow-hidden rounded-lg border border-border bg-card" aria-labelledby="owner-security-title">
-  <header className="flex items-start gap-3 border-b p-4"><div className="rounded-lg bg-primary/10 p-3 text-primary"><ShieldCheck className="h-5 w-5"/></div><div><h2 id="owner-security-title" className="!text-base font-semibold">Owner security</h2><p className="mt-1 text-sm text-muted-foreground">Manage your account password and cafe access PIN.</p></div></header>
-  <Tabs value={kind} onValueChange={next=>{if(busy)return;setKind(next as Kind);setVisible({});setErrors({});setMessage('');setSuccess(false);}} activationMode="manual" className="space-y-5 p-5 sm:p-6">
+ return <section className="account-panel w-full overflow-hidden rounded-lg border border-border bg-card" aria-label="Password and PIN">
+  <Tabs value={kind} onValueChange={next=>{if(busy)return;setKind(next as Kind);setVisible({});setErrors({});setMessage('');setSuccess(false);}} activationMode="manual" className="space-y-5 p-4">
   <TabsList aria-label="Security settings" className="h-auto w-full justify-start gap-5 rounded-none border-b bg-transparent p-0 text-muted-foreground">
    <TabsTrigger type="button" value="password" disabled={busy} id="owner-password-tab" aria-controls="owner-password-panel" className="gap-2 rounded-none border-b-2 border-transparent px-1 pb-3 pt-1 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none"><LockKeyhole className="h-4 w-4"/>Password</TabsTrigger>
    <TabsTrigger type="button" value="pin" disabled={busy} id="owner-pin-tab" aria-controls="owner-pin-panel" className="gap-2 rounded-none border-b-2 border-transparent px-1 pb-3 pt-1 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none"><KeyRound className="h-4 w-4"/>Owner PIN</TabsTrigger>
   </TabsList>
-  <div role="tabpanel" id={`owner-${kind}-panel`} aria-labelledby={`owner-${kind}-tab`} className="space-y-5">
+  <div role="tabpanel" id={`owner-${kind}-panel`} aria-labelledby={`owner-${kind}-tab`} className="max-w-xl space-y-5">
 
   <div className="rounded-lg border bg-muted/20 p-3"><p className="text-sm font-medium">{isPin?'Access for this cafe':'Sign-in for your owner account'}</p><p className="mt-1 text-xs leading-relaxed text-muted-foreground">{isPin?'Use a four-digit PIN to authorize kiosk exit at this cafe. Team member PINs cannot authorize owner actions.':'Your password applies to all cafes linked to this owner account. Use 8–128 characters.'}</p></div>
   <p className="text-xs text-muted-foreground">Changes are saved only when you select {isPin?'Update owner PIN':'Update password'}. Switching tabs keeps your unsaved entries.</p>

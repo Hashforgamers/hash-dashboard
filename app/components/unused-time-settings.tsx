@@ -59,7 +59,7 @@ export function UnusedTimeSettings({ vendorId, canEdit }: { vendorId: number | n
   const locked = !canEdit || !ready || loading || saving
   const changed = saved.policy !== draft.policy || saved.min_unused_minutes !== draft.min_unused_minutes
   return (
-    <Card className="account-panel mt-4">
+    <Card className="account-panel">
       <CardHeader className="pb-3">
         <CardTitle className="account-section-title">Ending early</CardTitle>
         <CardDescription>What happens to time a gamer paid for but did not play. Example: paid ₹100 for 1 hour and left after 30 minutes, so ₹50 is left over.</CardDescription>

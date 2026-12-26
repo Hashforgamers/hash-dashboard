@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { lengthError, nameError, phoneError, urlError } from "@/lib/validation";
@@ -58,10 +58,6 @@ export function CafeBusinessSettings({ business, onSave }: {
 
   return (
     <Card className="account-panel overflow-hidden">
-      <CardHeader>
-        <CardTitle className="account-section-title">Name, phone &amp; address</CardTitle>
-        <CardDescription className="account-description">Shown to gamers on the Hash app and website.</CardDescription>
-      </CardHeader>
       <CardContent>
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (changed.length && !blocked && !saving) void save(); }}>
           {FIELDS.map(({ key, label, type, max, hint, placeholder }) => {

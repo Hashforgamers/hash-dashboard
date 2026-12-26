@@ -151,11 +151,11 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
   const filteredAudit=audit;
   const activityPages=Math.max(1,Math.ceil(activityMeta.total/activitySize));
 
-  return <section aria-label="Cafe wallet" className={`cafe-wallet-workspace mx-auto w-full space-y-3 ${view==='wallet' ? "rounded-lg border bg-card p-4" : "p-3"} ${embedded ? "" : "max-w-6xl"}`}>
-    <header className="flex flex-wrap items-center justify-between gap-2 border-b pb-3"><div><h2 className="text-sm font-semibold">{view==="settings"?"Cafe wallet payment settings":view==="activity"?"Staff activity":"Add money to wallet"}</h2>{view==='wallet'&&<p className="mt-0.5 text-xs text-muted-foreground">Find a gamer and record their payment.</p>}</div><span className="text-xs text-muted-foreground">{activeStaff?.name || 'Staff'}</span></header>
+  return <section aria-label="Cafe wallet" className={`cafe-wallet-workspace mx-auto w-full space-y-3 ${view==='wallet' ? "rounded-lg border bg-card p-4" : embedded ? "" : "p-3"} ${embedded ? "" : "max-w-6xl"}`}>
+    {!(embedded && view!=="wallet") && <header className="flex flex-wrap items-center justify-between gap-2 border-b pb-3"><div><h2 className="text-sm font-semibold">{view==="settings"?"Cafe wallet payment settings":view==="activity"?"Staff activity":"Add money to wallet"}</h2>{view==='wallet'&&<p className="mt-0.5 text-xs text-muted-foreground">Find a gamer and record their payment.</p>}</div><span className="text-xs text-muted-foreground">{activeStaff?.name || 'Staff'}</span></header>}
     {message && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm"><span>{message}</span><Button variant="ghost" disabled={busy} onClick={()=>action(async()=>{await refresh();if(loadedUser)await loadWallet(loadedUser);})}>Refresh</Button></div>}
-    {!selectedCafeId ? <p>Select a cafe first.</p> : <fieldset disabled={busy} className="min-w-0 space-y-3">
-    <div className="space-y-3">
+    {!selectedCafeId ? <p>Select a cafe first.</p> : <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3 p-0">
+    <div className="space-y-3 empty:hidden">
     {view==='wallet' && <section className="space-y-4"><div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]"><div className="min-w-0 space-y-3">
       {!selectedGamer ? <DeskGamerSearch key={currentContext} cafeId={selectedCafeId!} disabled={busy} canManage={can('wallet.topup')||can('account.manage')} onSelect={selectGamer} /> :
         <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
@@ -196,7 +196,7 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
     </section>}
     </div>
     {view==='settings' && <SessionExtensionSettings/>}
-    {view==='settings' && policy && can('account.manage') && <section className="payment-settings-panel rounded-lg border bg-card p-4">
+    {view==='settings' && policy && can('account.manage') && <section className="payment-settings-panel account-panel rounded-lg border bg-card p-4">
       <header className="mb-5"><h2 className="text-lg font-semibold">Payment settings</h2><p className="mt-1 text-sm text-muted-foreground">Manage QR self-service, wallet collections and food payments.</p></header>
       <div className="grid gap-5 md:grid-cols-2">
         <div className="space-y-4">
@@ -211,7 +211,7 @@ export function CafeWalletWorkspace({embedded = false, view = "wallet"}: {embedd
       <footer className="mt-5 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between"><p className="max-w-lg text-xs text-muted-foreground">Session lengths, operating hours and prices follow Console Pricing.</p><Button disabled={busy || policy.desk_methods.length===0} onClick={()=>action(async()=>{setPolicy(await cafeCall(`${prefix}/policy`,policy,'PUT'));setMessage('Payment settings saved.');})}>{busy?'Saving…':'Save settings'}</Button></footer>
     </section>}
     {view==='wallet' && can('store.manage') && orders.length>0 && <details className="rounded-lg border bg-card p-3"><summary className="cursor-pointer text-xs font-medium">Food payments</summary>{orders.length===0 && <p className="text-xs text-muted-foreground">No orders.</p>}{orders.map(o=><div key={o.id} className="border-t py-2 text-sm"><p>Gamer #{o.user_id} · {o.items.map(i=>`${i.quantity} × ${i.name}`).join(', ')} · {rupees(o.amount)}</p><p>{o.collector==='vendor'?'Food store collects directly':o.state==='paid'?'Paid at cafe':'Awaiting cafe payment'}</p>{o.collector==='cafe'&&o.state!=='paid'&&<Button disabled={busy||!openShift} onClick={()=>action(async()=>{await cafeCall(`${prefix}/food/orders/${o.id}/collect`,{method});await syncAfterWrite('Food payment recorded.');})}>Record {method==='cash'?'cash':'cafe UPI'} payment</Button>}</div>)}</details>}
-    {view==='activity' && can('transactions.view') && <section className="staff-activity-panel space-y-4 rounded-lg border bg-card p-4">
+    {view==='activity' && can('transactions.view') && <section className="staff-activity-panel account-panel space-y-4 rounded-lg border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-base font-semibold">Activity history</h3><p className="mt-1 text-xs text-muted-foreground">Review staff actions and cafe payment records.</p></div><div className="flex gap-2"><Button variant="outline" disabled={busy||activityLoading} onClick={()=>action(loadActivity)}>Refresh</Button><Button variant="outline" disabled={activityLoading||!audit.length} onClick={()=>downloadActivityCsv([['Date & time (IST)','Staff member','Activity','Gamer ID','Details'],...audit.map(row=>[new Date(row.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}),row.actor_name,activityLabel(row.action),String((row.details as any)?.user_id||'—'),activityDetails(row.details)])])}>Export page</Button></div></div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <label className="text-xs text-muted-foreground">Search<Input className="mt-1" placeholder="Name, action or reason" value={activitySearch} onChange={e=>setActivitySearch(e.target.value)}/></label>
