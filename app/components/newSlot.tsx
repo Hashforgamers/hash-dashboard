@@ -6007,7 +6007,7 @@ useEffect(() => {
   useEffect(() => {
     if (availableConsoles.length === 0) return
     const pending = takePendingConsoleBooking()
-    if (pending) openConsoleBookingRef.current(pending)
+    if (pending) openConsoleBookingRef.current(pending.type, pending)
   }, [availableConsoles])
 
   // Schedule: the Booking records table under the map can be folded away; remembered on this device.

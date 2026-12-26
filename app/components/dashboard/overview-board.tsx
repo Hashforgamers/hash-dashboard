@@ -42,7 +42,7 @@ function readView(vendorId: number | null): View {
  * Dashboard Overview: KPIs, the cafe's live floor map (or the Live Sessions
  * table), and a rail with what needs the desk's attention.
  */
-export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, refreshSlots, setRefreshSlots, onOpenSchedule }: {
+export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, refreshSlots, setRefreshSlots, onOpenSchedule, showStation, onStationShown }: {
   vendorId: number | null
   landing: any
   stats: { netEarnings: number; netPendingAmount: number; todayBookings: number }
@@ -51,6 +51,9 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
   refreshSlots: boolean
   setRefreshSlots: React.Dispatch<React.SetStateAction<boolean>>
   onOpenSchedule: () => void
+  /** A station picked in Find booking: open it on the map. */
+  showStation?: number | null
+  onStationShown?: () => void
 }) {
   const { consoles } = useDashboardData()
   const { time: showClock } = useTimeFormat()
@@ -100,6 +103,14 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
     if (view !== "map") pickView("map")
     window.setTimeout(() => focusStation(id), view === "map" ? 0 : 120)
   }
+  useEffect(() => {
+    if (!showStation) return
+    pickView("map")
+    // Not cleared on cleanup: onStationShown re-renders this right away.
+    window.setTimeout(() => focusStation(showStation), 150)
+    onStationShown?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showStation])
   // "+ New session" opens on the console type being shown (PC tab or Screens -> PC).
   const mapType = useRef<{ type: string; gameId: number | null } | null>(null)
   const newSession = () => {

@@ -19,6 +19,9 @@ import { useSubscription } from "@/hooks/useSubscription"
 import { useRouter, useSearchParams } from "next/navigation"
 import { ProfileCompletion } from "./profile-completion"
 import { DeskAddGamer } from "./desk-add-gamer"
+import { DeskFindBooking } from "./desk-find-booking"
+import { requestStationBooking } from "./station-map/station-map-view"
+import { setPendingConsoleBooking } from "@/app/lib/cafe-shortcuts"
 import { HashLoader } from "@/components/ui/hash-loader"
 
 const DashboardWallet = dynamic(
@@ -74,6 +77,7 @@ export function DashboardContent() {
   const [showPending, setShowPending] = useState(false)
   const [refreshSlots, setRefreshSlots] = useState(false)
   const [activeDashboardTab, setActiveDashboardTab] = useState<DashboardTab>("live")
+  const [stationToShow, setStationToShow] = useState<number | null>(null)
   const { vendorId, landingData, refreshLanding, refreshConsoles } = useDashboardData()
   const [dashboardData, setDashboardData] = useState<any>(null)
   const [realTimeStats, setRealTimeStats] = useState<{
@@ -489,6 +493,8 @@ export function DashboardContent() {
                       <WalletCards className="h-4 w-4"/><span>Wallet top-up</span>
                     </button>}
                   </div>
+                  {can("booking.manage") && <DeskFindBooking vendorId={vendorId ? Number(vendorId) : null} onShowStation={id => { openDashboardTab("live"); setStationToShow(id) }}
+                    onBook={detail => { if (requestStationBooking(detail)) return; setPendingConsoleBooking(detail); openDashboardTab("live") }} />}
                   {can("booking.manage") && <DeskAddGamer vendorId={vendorId ? Number(vendorId) : null} />}
                 </div>
               </div>
@@ -525,6 +531,8 @@ export function DashboardContent() {
                 refreshSlots={refreshSlots}
                 setRefreshSlots={setRefreshSlots}
                 onOpenSchedule={() => openDashboardTab("booking")}
+                showStation={stationToShow}
+                onStationShown={() => setStationToShow(null)}
               />
               {/* New session form for the map's Start / Extend and "+ New session". */}
               <SlotManagement embedded formOnly />

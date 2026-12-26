@@ -156,15 +156,16 @@ export function shortcutKeyFromEvent(event: KeyboardEvent): string | null {
   return digit ? digit[1] : null
 }
 
-export function setPendingConsoleBooking(type: string) {
-  try { sessionStorage.setItem(PENDING_BOOKING_KEY, type) } catch { /* ignore */ }
+export function setPendingConsoleBooking(detail: BookConsoleEventDetail) {
+  try { sessionStorage.setItem(PENDING_BOOKING_KEY, JSON.stringify(detail)) } catch { /* ignore */ }
 }
 
-export function takePendingConsoleBooking(): string | null {
+export function takePendingConsoleBooking(): BookConsoleEventDetail | null {
   try {
-    const type = sessionStorage.getItem(PENDING_BOOKING_KEY)
-    if (type) sessionStorage.removeItem(PENDING_BOOKING_KEY)
-    return type
+    const saved = sessionStorage.getItem(PENDING_BOOKING_KEY)
+    if (saved) sessionStorage.removeItem(PENDING_BOOKING_KEY)
+    const detail = saved ? JSON.parse(saved) : null
+    return detail?.type ? detail : null
   } catch {
     return null
   }
