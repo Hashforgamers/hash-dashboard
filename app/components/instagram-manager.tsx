@@ -336,7 +336,7 @@ function CommentCard({ vendorId, comment, onChanged, showPost }: { vendorId: str
           <a href={comment.media.permalink} target="_blank" rel="noreferrer" className="shrink-0" title={comment.media.caption || "Open post"}>
             {comment.media.thumbnail
               // eslint-disable-next-line @next/next/no-img-element
-              ? <img src={comment.media.thumbnail} alt="" className="h-14 w-14 rounded-xl object-cover ring-1 ring-white/10" />
+              ? <img src={comment.media.thumbnail} loading="lazy" decoding="async" alt="" className="h-14 w-14 rounded-xl object-cover ring-1 ring-white/10" />
               : <span className="flex h-12 w-12 items-center justify-center rounded-md bg-muted"><Images className="h-4 w-4 text-muted-foreground" aria-hidden /></span>}
           </a>
         )}

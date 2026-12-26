@@ -11,6 +11,7 @@ import { MAX_LINE_QTY } from "@/lib/shop/shape"
 import type { ShopOption, ShopProductDetail, ShopVariant } from "@/lib/shop/shape"
 import { isColourOption, percentOff, rupees, swatchFor } from "./shop-utils"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
+import { originalPhoto, photo } from "@/lib/photo"
 
 type Props = {
   productId: string
@@ -112,7 +113,7 @@ export function ProductSheet({ productId, onClose, onAdd }: Props) {
                 <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg border border-border bg-muted">
                   {images[image] ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={images[image]} alt={product.title} className="h-full w-full object-contain" />
+                    <img src={photo(images[image], 1200)} onError={originalPhoto(images[image])} decoding="async" alt={product.title} className="h-full w-full object-contain" />
                   ) : (
                     <div className="flex h-full items-center justify-center text-muted-foreground"><Package className="h-8 w-8" /></div>
                   )}
@@ -124,7 +125,7 @@ export function ProductSheet({ productId, onClose, onAdd }: Props) {
                       <button key={src} type="button" onClick={() => setImage(i)} aria-label={`Photo ${i + 1}`} aria-pressed={i === image}
                         className={cn("h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2 bg-muted", i === image ? "border-primary" : "border-transparent opacity-70 hover:opacity-100")}>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={src} alt="" className="h-full w-full object-cover" />
+                        <img src={photo(src, 160)} onError={originalPhoto(src)} loading="lazy" decoding="async" alt="" className="h-full w-full object-cover" />
                       </button>
                     ))}
                   </div>

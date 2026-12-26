@@ -213,7 +213,7 @@ export function ContentPerformance({ vendorId, onOpen }: { vendorId: string; onO
                       <button type="button" onClick={() => (onOpen ? onOpen(item) : item.permalink && window.open(item.permalink, "_blank", "noopener"))} className="flex min-w-0 items-center gap-3 text-left">
                         <span className="w-5 shrink-0 text-xs tabular-nums text-muted-foreground">{i + 1}</span>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        {thumb(item) ? <img src={thumb(item)} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover ring-1 ring-white/10" /> : <span className="h-10 w-10 shrink-0 rounded-lg bg-muted" />}
+                        {thumb(item) ? <img src={thumb(item)} loading="lazy" decoding="async" alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover ring-1 ring-white/10" /> : <span className="h-10 w-10 shrink-0 rounded-lg bg-muted" />}
                         <span className="min-w-0">
                           <span className="block max-w-[260px] truncate text-sm text-foreground group-hover:underline">{item.caption?.split("\n")[0] || "No caption"}</span>
                           <span className="mt-1 block h-1 w-28 rounded-full bg-white/[0.06]"><span className="block h-1 rounded-full bg-[#ec4899]" style={{ width: `${best ? (value / best) * 100 : 0}%` }} /></span>
@@ -348,7 +348,7 @@ export function BoostDialog({ vendorId, media, onClose, onBoosted }: { vendorId:
             {media && (
               <div className="mt-4 overflow-hidden rounded-xl ring-1 ring-white/10">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                {thumb(media) ? <img src={thumb(media)} alt="" className="aspect-[4/5] w-full object-cover" /> : <div className="aspect-[4/5] bg-muted" />}
+                {thumb(media) ? <img src={thumb(media)} loading="lazy" decoding="async" alt="" className="aspect-[4/5] w-full object-cover" /> : <div className="aspect-[4/5] bg-muted" />}
                 <p className="line-clamp-2 bg-black/30 px-3 py-2 text-xs text-muted-foreground">{media.caption || "No caption"}</p>
               </div>
             )}
@@ -481,7 +481,7 @@ function PostPicker({ vendorId, open, onClose, onPick }: { vendorId: string; ope
               <li key={m.id}>
                 <button type="button" onClick={() => onPick(m)} className="group relative block aspect-[4/5] w-full overflow-hidden rounded-xl bg-muted ring-1 ring-white/[0.07] hover:ring-primary/60">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  {thumb(m) && <img src={thumb(m)} alt={m.caption?.slice(0, 60) || "Post"} className="h-full w-full object-cover transition group-hover:scale-[1.03]" />}
+                  {thumb(m) && <img src={thumb(m)} loading="lazy" decoding="async" alt={m.caption?.slice(0, 60) || "Post"} className="h-full w-full object-cover transition group-hover:scale-[1.03]" />}
                   <span className="absolute inset-x-0 bottom-0 flex gap-2 bg-gradient-to-t from-black/80 to-transparent px-2 pb-1.5 pt-6 text-[11px] font-semibold text-white/90">
                     <span className="inline-flex items-center gap-0.5"><Heart className="h-3 w-3 fill-white/90" aria-hidden />{compact(m.like_count)}</span>
                     <span className="inline-flex items-center gap-0.5"><MessageCircle className="h-3 w-3 fill-white/90" aria-hidden />{compact(m.comments_count)}</span>
@@ -601,7 +601,7 @@ function CampaignRow({ c, currency, adAccount, onToggle, busy }: { c: AdCampaign
       <div className="flex flex-wrap items-start gap-4">
         {c.boost?.thumbnail
           // eslint-disable-next-line @next/next/no-img-element
-          ? <img src={c.boost.thumbnail} alt="" className="h-16 w-16 shrink-0 rounded-xl object-cover ring-1 ring-white/10" />
+          ? <img src={c.boost.thumbnail} loading="lazy" decoding="async" alt="" className="h-16 w-16 shrink-0 rounded-xl object-cover ring-1 ring-white/10" />
           : <span className="grid h-16 w-16 shrink-0 place-items-center rounded-xl bg-white/[0.04] ring-1 ring-white/[0.07]"><Megaphone className="h-5 w-5 text-muted-foreground" aria-hidden /></span>}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">

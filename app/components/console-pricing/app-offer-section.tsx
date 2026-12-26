@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Smartphone } from "lucide-react";
+import { SectionSkeleton } from "@/components/ui/section-skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -127,7 +128,7 @@ export function AppOfferSection({ vendorId }: { vendorId: number }) {
       {loadError ? (
         <p role="alert" className="text-sm text-amber-200">{loadError} <button type="button" className="underline" onClick={() => void load()}>Try again</button></p>
       ) : offers === null ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <SectionSkeleton rows={1} label="Loading app offers" />
       ) : (
         offers.map((offer) => (
           <div key={offer.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border px-3 py-2">

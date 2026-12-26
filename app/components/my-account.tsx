@@ -54,6 +54,7 @@ import { FlexBookingSettings } from "@/app/components/flex-booking-settings";
 import { UnusedTimeSettings } from "@/app/components/unused-time-settings";
 import { CafeBookingLink } from "@/app/components/cafe-booking-link";
 import { lengthError, nameError, phoneError, urlError } from "@/lib/validation";
+import { originalPhoto, photo } from "@/lib/photo";
 
 /** Checks for the editable business details on Settings. */
 const businessFieldError = (key: string, value: string) => {
@@ -1928,7 +1929,10 @@ const ToggleSwitch = ({
               className="relative group aspect-square flex items-center justify-center border border-border rounded-md overflow-hidden shadow-sm"
             >
               <img
-                src={image || "/placeholder.svg"}
+                src={photo(image, 480) || "/placeholder.svg"}
+                onError={originalPhoto(image)}
+                loading="lazy"
+                decoding="async"
                 alt={`Cafe Image ${index + 1}`}
                 className="object-cover w-full h-full rounded-md"
               />

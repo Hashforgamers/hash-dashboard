@@ -19,6 +19,7 @@ import { OrderSheet } from "./order-sheet"
 import { ProductSheet } from "./product-sheet"
 import { orderStatusLabel, orderStatusVariant, percentOff, rupees, swatchFor } from "./shop-utils"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
+import { originalPhoto, photo } from "@/lib/photo"
 
 const VIEWS = ["products", "cart", "orders"] as const
 type ShopView = typeof VIEWS[number]
@@ -214,7 +215,7 @@ function ProductCard({ product, onOpen }: { product: ShopProduct; onOpen: () => 
       <div className="relative aspect-square w-full bg-muted">
         {product.thumbnail ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={product.thumbnail} alt="" loading="lazy" className={cn("h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]", soldOut && "opacity-50")} />
+          <img src={photo(product.thumbnail, 640)} onError={originalPhoto(product.thumbnail)} alt="" loading="lazy" className={cn("h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]", soldOut && "opacity-50")} />
         ) : <div className="flex h-full items-center justify-center text-muted-foreground"><Package className="h-6 w-6" /></div>}
         {off > 0 && <Badge variant="danger" className="absolute left-2 top-2">−{off}%</Badge>}
         {soldOut && <Badge variant="neutral" className="absolute right-2 top-2">Sold out</Badge>}

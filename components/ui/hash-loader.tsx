@@ -35,7 +35,7 @@ export function HashLoader({
       )}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img ref={logo} src="/hash_for_gamer_logo.png" alt="" width={44} height={44} className="hash-loader-logo h-11 w-11 rounded-[10px]" />
+      <img ref={logo} src="/hash_for_gamer_logo.webp" alt="" width={44} height={44} className="hash-loader-logo h-11 w-11 rounded-[10px]" />
       <p className="text-sm text-muted-foreground">{label}</p>
     </div>
   )

@@ -245,7 +245,7 @@ function PcCard({ pc, selected, onToggle, onOpen, onActions, onScreen, onRemote,
       {playing ? (
         <div className="relative mx-4 mt-3 h-[68px] overflow-hidden rounded-xl ring-1 ring-white/10">
           {cover
-            ? <img src={cover} alt="" className="absolute inset-0 h-full w-full scale-105 object-cover" />
+            ? <img src={cover} loading="lazy" decoding="async" alt="" className="absolute inset-0 h-full w-full scale-105 object-cover" />
             : <div className="absolute inset-0 bg-[#1e3a8a]/50" />}
           <div className="absolute inset-0" style={{ background: "linear-gradient(90deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.62) 55%, rgba(0,0,0,0.25) 100%)" }} />
           <div className="relative flex h-full items-center gap-2.5 px-3">

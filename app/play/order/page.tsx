@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { Loader2, Minus, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { PhoneError, basket, phoneCall, type Menu, type OrderReceipt } from "@/lib/tv-phone"
+import { originalPhoto, photo } from "@/lib/photo"
 
 /** Opened by the "Order food" QR on a console TV. The server decides every price. */
 export default function OrderFoodPage() {
@@ -66,7 +67,7 @@ export default function OrderFoodPage() {
                 return (
                   <div key={i.itemId} className="flex items-center gap-3 rounded-2xl border p-3">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {i.imageUrl && <img src={i.imageUrl} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" />}
+                    {i.imageUrl && <img src={photo(i.imageUrl, 240)} onError={originalPhoto(i.imageUrl)} loading="lazy" decoding="async" alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" />}
                     <div className="min-w-0 flex-1"><p className="break-words font-medium">{i.name}</p>
                       <p className="text-sm text-muted-foreground"><span className="tabular-nums">₹{i.price}</span>{!i.available && " · Sold out"}</p></div>
                     {i.available && (

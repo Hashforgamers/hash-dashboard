@@ -75,6 +75,8 @@ export function MenuPhotoPicker({ vendorId, name, selected, onSelect, disabled }
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={photo.thumb_url}
+                  loading="lazy"
+                  decoding="async"
                   alt=""
                   referrerPolicy="no-referrer"
                   onError={() => setPhotos(list => list.filter(p => p.url !== photo.url))}

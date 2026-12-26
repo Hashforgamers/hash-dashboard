@@ -19,6 +19,7 @@ import { useModuleCache } from '@/app/hooks/useModuleCache';
 import { useDashboardData } from '@/app/context/DashboardDataContext';
 import { Badge } from '@/components/ui/badge';
 import { STATUS_LABEL, STATUS_TONE, gameLabel, rupees } from '@/lib/tournament-setup';
+import { originalPhoto, photo } from "@/lib/photo"
 
 const PER_PAGE = 10;
 
@@ -189,7 +190,7 @@ export default function TournamentsPage() {
                       <div className="flex items-center gap-3">
                         {ev.banner_image_url ? (
                           // eslint-disable-next-line @next/next/no-img-element
-                          <img src={ev.banner_image_url} alt="" className="h-10 w-10 flex-shrink-0 rounded-lg border border-border object-cover" />
+                          <img src={photo(ev.banner_image_url, 120)} onError={originalPhoto(ev.banner_image_url)} loading="lazy" decoding="async" alt="" className="h-10 w-10 flex-shrink-0 rounded-lg border border-border object-cover" />
                         ) : (
                           <div className="icon-blue flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg"><Trophy className="icon-md text-primary" /></div>
                         )}
