@@ -41,6 +41,8 @@ export type IgBreakdownRow = { label: string; value: number };
 export type IgInsights = {
   days: number;
   totals: Partial<Record<"reach" | "views" | "accounts_engaged" | "total_interactions" | "profile_links_taps", number | null>>;
+  /** The same totals for the period before; missing until the server update is live. */
+  previous?: IgInsights["totals"];
   follows: { followed?: number; unfollowed?: number } | null;
   reach_daily: { date: string; value: number }[];
   audience: { city: IgBreakdownRow[] | null; age: IgBreakdownRow[] | null; gender: IgBreakdownRow[] | null };
@@ -173,6 +175,71 @@ export type IgStory = {
 
 export type IgContentItem = IgMedia & { metrics: IgMetrics | null };
 export type IgMediaInsights = { id: string; media_product_type: string; metrics: IgMetrics | null };
+
+/* ---------------------------------------------------------------- growth: next steps, ideas, results */
+
+export type IgActionDo = "copy_link" | "ideas" | "boost" | "story_idea" | "compose" | "pricing" | "messages" | "comments";
+export type IgAction = {
+  id: string; score: number; title: string; detail: string; do: IgActionDo; label: string;
+  kind?: IgPostKind; post?: IgMedia;
+};
+export type IgIdea = {
+  id: string; why: string; title: string; format: "image" | "reel"; captions: string[];
+  /** Words for the ready-made picture; null for reels, which the cafe films. */
+  art: { headline: string; subline: string; badge: string; footer: string } | null;
+  shots: string[] | null;
+};
+export type IgFormat = "reel" | "photo" | "carousel";
+export type IgGrowth = {
+  days: number;
+  cafe_name: string;
+  results: {
+    /** null until the tap counter's table exists. */
+    taps: { total: number; previous: number; by_source: Record<string, number> } | null;
+    bookings: { bookings: number; bookings_previous: number; new_gamers: number; new_gamers_previous: number } | null;
+    post_days: { with_post: number; without: number; days_with_post: number; days_without: number } | null;
+  };
+  patterns: {
+    days_since_post: number | null; posts_28d: number; posts_28d_capped: boolean;
+    formats: { format: IgFormat; posts: number; avg_reach: number }[];
+    best_time: { label: string; basis: "posts" | "cafe"; peak?: string } | null;
+  };
+  actions: IgAction[];
+  ideas: IgIdea[];
+};
+
+/** Chats whose last message is the customer's and that Instagram still lets the cafe answer (24 hours). */
+export function waitingChats(items: IgConversation[], now = Date.now()) {
+  const DAY = 864e5;
+  const waiting = items.flatMap((c) => {
+    if (!c.last_message || c.last_message.from_cafe || !c.last_message.created_time) return [];
+    const left = Date.parse(c.last_message.created_time.replace(/\+0000$/, "Z")) + DAY - now;
+    return left > 0 && left <= DAY ? [left] : [];
+  });
+  return { count: waiting.length, soonestHours: waiting.length ? Math.max(1, Math.floor(Math.min(...waiting) / 36e5)) : null };
+}
+
+/** People waiting for an answer come before everything else on the list. */
+export function replyActions(chats: { count: number; soonestHours: number | null } | null, comments: number | null): IgAction[] {
+  const out: IgAction[] = [];
+  if (chats?.count) out.push({
+    id: "dms", score: 100, do: "messages", label: "Reply",
+    title: chats.count === 1 ? "1 customer is waiting for a reply" : `${chats.count} customers are waiting for a reply`,
+    detail: `Instagram closes the first chat in ${chats.soonestHours} hour${chats.soonestHours === 1 ? "" : "s"}. After that you can't answer until they write again.`,
+  });
+  if (comments) out.push({
+    id: "comments", score: 80, do: "comments", label: "Answer",
+    title: comments === 1 ? "1 comment has no reply" : `${comments} comments have no reply`,
+    detail: "Other people read the answers too, so one reply on price or timing helps everyone who sees the post.",
+  });
+  return out;
+}
+
+/** Percent change, or null when the earlier number is missing or too small to compare with. */
+export function change(now?: number | null, before?: number | null) {
+  if (now == null || before == null || before < 5) return null;
+  return Math.round(((now - before) / before) * 100);
+}
 
 /* ---------------------------------------------------------------- Meta ads */
 

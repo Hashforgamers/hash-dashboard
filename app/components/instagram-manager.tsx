@@ -16,8 +16,9 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import {
   ago, compact, igCall, InstagramApiError, IgComment, IgConversation, IgInsights, IgMedia, IgPost, IgPostKind, IgStatus, IgThread,
-  AdsStatus,
+  AdsStatus, change, IgAction, IgGrowth, replyActions, waitingChats,
 } from "@/lib/instagram-api";
+import { ComposerPreset, GrowthPanel, markIdeaUsed } from "@/app/components/instagram-growth";
 import { Ads, ContentPerformance, PostInsights, Stories } from "@/app/components/instagram-business";
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
@@ -151,14 +152,17 @@ const STAT_TINTS = {
   orange: "bg-[#f97316]/15 text-[#fdba74] ring-[#f97316]/25",
 } as const;
 
-function Stat({ label, value, hint, icon: Icon, tint }: { label: string; value?: number | null; hint: React.ReactNode; icon: typeof BarChart3; tint: keyof typeof STAT_TINTS }) {
+function Stat({ label, value, before, hint, icon: Icon, tint }: { label: string; value?: number | null; before?: number | null; hint: React.ReactNode; icon: typeof BarChart3; tint: keyof typeof STAT_TINTS }) {
+  const pct = change(value, before);
   return (
     <div className="rounded-2xl border border-white/[0.07] bg-[var(--dash-module-surface-bg)] px-4 py-3.5">
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs font-medium text-muted-foreground">{label}</p>
         <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ring-1 ${STAT_TINTS[tint]}`}><Icon className="h-3.5 w-3.5" aria-hidden /></span>
       </div>
-      <p className="mt-1 text-2xl font-semibold leading-none tracking-tight tabular-nums text-foreground">{compact(value)}</p>
+      <p className="mt-1 text-2xl font-semibold leading-none tracking-tight tabular-nums text-foreground">{compact(value)}
+        {pct !== null && pct !== 0 && <span className={`ml-2 text-xs font-medium tracking-normal ${pct > 0 ? "text-emerald-400" : "text-amber-300"}`}>{pct > 0 ? "+" : ""}{pct}%</span>}
+      </p>
       <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p>
     </div>
   );
@@ -190,6 +194,11 @@ function Bars({ rows, title }: { rows: { label: string; value: number }[] | null
 const genderLabel = (value: string) => ({ F: "Women", M: "Men", U: "Not shared" } as Record<string, string>)[value] ?? value;
 
 const shortDate = (d: string) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+
+function NetFollowers({ followed, unfollowed }: { followed: number; unfollowed: number }) {
+  const net = followed - unfollowed;
+  return <><span className={net > 0 ? "text-emerald-400" : net < 0 ? "text-amber-300" : ""}>{net > 0 ? "+" : ""}{compact(net)} net</span> · {compact(unfollowed)} left</>;
+}
 
 /** Daily reach as a smooth area chart with the period's total, best day and day labels. */
 function ReachChart({ points }: { points: { date: string; value: number }[] }) {
@@ -245,8 +254,12 @@ function ReachChart({ points }: { points: { date: string; value: number }[] }) {
   );
 }
 
-function Overview({ vendorId }: { vendorId: string }) {
+function Overview({ vendorId, reloadKey, replies, onCompose, onBoost, onTab }: {
+  vendorId: string; reloadKey: number; replies: IgAction[]; onCompose: (preset: ComposerPreset) => void; onBoost: (item: IgMedia) => void; onTab: (tab: Tab) => void;
+}) {
   const [days, setDays] = useState<7 | 28>(7);
+  const [growth, setGrowth] = useState<IgGrowth | null>(null);
+  const [growthError, setGrowthError] = useState("");
   const [data, setData] = useState<IgInsights | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -261,12 +274,22 @@ function Overview({ vendorId }: { vendorId: string }) {
     return () => { live = false; };
   }, [vendorId, days]);
 
+  useEffect(() => {
+    let live = true;
+    igCall<IgGrowth>(vendorId, `/growth?days=${days}`, { timeoutMs: 45000 })
+      .then((d) => { if (live) { setGrowth(d); setGrowthError(""); } })
+      .catch((e) => { if (live) setGrowthError(errorText(e, "Could not load your next steps")); });
+    return () => { live = false; };
+  }, [vendorId, days, reloadKey]);
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      <GrowthPanel vendorId={vendorId} days={growth?.days ?? days} data={growth} error={growthError} replies={replies}
+        reach={{ now: data?.totals.reach, before: data?.previous?.reach }} onCompose={onCompose} onBoost={onBoost} onTab={onTab} />
       <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold tracking-tight text-foreground">Performance</h2>
-          <p className="text-xs text-muted-foreground">How your account did in the last {days} days.</p>
+          <p className="text-xs text-muted-foreground">Last {days} days{data?.previous?.reach ? `, compared with the ${days} days before` : ""}.</p>
         </div>
         <div className="inline-flex rounded-xl border border-white/[0.07] bg-white/[0.025] p-1" role="tablist" aria-label="Period">
           {([7, 28] as const).map((d) => (
@@ -281,13 +304,13 @@ function Overview({ vendorId }: { vendorId: string }) {
       {loading && !data ? <Spinner label="Loading insights…" /> : data && (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            <Stat label="Accounts reached" value={data.totals.reach} hint="Saw your posts or profile" icon={Users} tint="violet" />
-            <Stat label="Views" value={data.totals.views} hint="Times your content was seen" icon={Eye} tint="sky" />
-            <Stat label="Engaged accounts" value={data.totals.accounts_engaged} hint="Liked, commented, saved or shared" icon={Heart} tint="pink" />
-            <Stat label="Interactions" value={data.totals.total_interactions} hint="Likes, comments, saves, shares" icon={MessageCircle} tint="orange" />
-            <Stat label="Link taps" value={data.totals.profile_links_taps} hint="Taps on profile buttons" icon={MousePointerClick} tint="amber" />
+            <Stat label="Accounts reached" value={data.totals.reach} before={data.previous?.reach} hint="Saw your posts or profile" icon={Users} tint="violet" />
+            <Stat label="Views" value={data.totals.views} before={data.previous?.views} hint="Times your content was seen" icon={Eye} tint="sky" />
+            <Stat label="Engaged accounts" value={data.totals.accounts_engaged} before={data.previous?.accounts_engaged} hint="Liked, commented, saved or shared" icon={Heart} tint="pink" />
+            <Stat label="Interactions" value={data.totals.total_interactions} before={data.previous?.total_interactions} hint="Likes, comments, saves, shares" icon={MessageCircle} tint="orange" />
+            <Stat label="Contact taps" value={data.totals.profile_links_taps} hint="Call, email, text and directions buttons" icon={MousePointerClick} tint="amber" />
             {data.follows && <Stat label="New followers" value={data.follows.followed} icon={UserPlus} tint="emerald"
-              hint={<><span className="text-emerald-400">+{compact((data.follows.followed ?? 0) - (data.follows.unfollowed ?? 0))} net</span> · {compact(data.follows.unfollowed)} left</>} />}
+              hint={<NetFollowers followed={data.follows.followed ?? 0} unfollowed={data.follows.unfollowed ?? 0} />} />}
           </div>
           {data.reach_daily.length > 1 && <ReachChart points={data.reach_daily} />}
           <div className="grid gap-3 lg:grid-cols-3">
@@ -553,8 +576,8 @@ function Posts({ vendorId, reloadKey, pending, onBoost }: { vendorId: string; re
   );
 }
 
-function NewPostDialog({ vendorId, open, onOpenChange, onCreated, initialKind = "image" }: { vendorId: string; open: boolean; onOpenChange: (v: boolean) => void; onCreated: (p: IgPost) => void; initialKind?: IgPostKind }) {
-  const [kind, setKind] = useState<IgPostKind>(initialKind);
+function NewPostDialog({ vendorId, open, onOpenChange, onCreated, preset }: { vendorId: string; open: boolean; onOpenChange: (v: boolean) => void; onCreated: (p: IgPost) => void; preset: ComposerPreset }) {
+  const [kind, setKind] = useState<IgPostKind>(preset.kind);
   const [files, setFiles] = useState<File[]>([]);
   const [caption, setCaption] = useState("");
   const [busy, setBusy] = useState(false);
@@ -565,7 +588,7 @@ function NewPostDialog({ vendorId, open, onOpenChange, onCreated, initialKind = 
   useEffect(() => { postKey.current = ""; }, [kind, files, caption]);
   const previews = useMemo(() => files.map((f) => ({ name: f.name, url: URL.createObjectURL(f), video: f.type.startsWith("video/") })), [files]);
   useEffect(() => () => previews.forEach((p) => URL.revokeObjectURL(p.url)), [previews]);
-  useEffect(() => { if (!open) { setFiles([]); setCaption(""); setError(""); } else setKind(initialKind); }, [open, initialKind]);
+  useEffect(() => { if (!open) { setFiles([]); setCaption(""); setError(""); } else { setKind(preset.kind); setFiles(preset.files ?? []); setCaption(preset.caption ?? ""); } }, [open, preset]);
 
   const max = kind === "carousel" ? 10 : 1;
   const tags = (caption.match(/#/g) ?? []).length;
@@ -657,7 +680,7 @@ function NewPostDialog({ vendorId, open, onOpenChange, onCreated, initialKind = 
             <textarea id="ig-caption" value={caption} maxLength={CAPTION_LIMIT} rows={4} onChange={(e) => setCaption(e.target.value)} disabled={busy}
               placeholder="Weekend tournament this Saturday! Book your PC on Hash. #gaming #gamingcafe"
               className="mt-1 w-full rounded-lg border border-border bg-card p-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/60" />
-            <p className={`text-right text-[11px] ${tags > 30 ? "text-red-300" : "text-muted-foreground"}`}>{caption.length}/{CAPTION_LIMIT} · {tags}/30 hashtags</p>
+            <p className={`text-right text-[11px] ${tags > 30 ? "text-red-300" : tags > 5 ? "text-amber-300" : "text-muted-foreground"}`}>{caption.length}/{CAPTION_LIMIT} · {tags} hashtag{tags === 1 ? "" : "s"}{tags > 5 ? ". Instagram is limiting posts to 5." : ""}</p>
           </div>}
           {error && <Banner tone="error">{error}</Banner>}
           <div className="flex justify-end gap-2">
@@ -849,7 +872,8 @@ export function InstagramManager() {
   const [notice, setNotice] = useState<React.ReactNode>("");
   const [busy, setBusy] = useState(false);
   const [composer, setComposer] = useState(false);
-  const [composerKind, setComposerKind] = useState<IgPostKind>("image");
+  const [preset, setPreset] = useState<ComposerPreset>({ kind: "image" });
+  const [replies, setReplies] = useState<{ chats: ReturnType<typeof waitingChats> | null; comments: number | null }>({ chats: null, comments: null });
   const [adsStatus, setAdsStatus] = useState<AdsStatus | null>(null);
   const [boostTarget, setBoostTarget] = useState<IgMedia | null>(null);
   const [pending, setPending] = useState<IgPost[]>([]);
@@ -934,7 +958,8 @@ export function InstagramManager() {
     catch (e) { setError(errorText(e, "Could not start connecting Meta ads")); setBusy(false); }
   }
 
-  function compose(kind: IgPostKind) { setComposerKind(kind); setComposer(true); }
+  function composeWith(next: ComposerPreset) { setPreset(next); setComposer(true); }
+  const compose = (kind: IgPostKind) => composeWith({ kind });
 
   async function disconnect() {
     if (!vendorId || !(await confirmDialog("Disconnect Instagram from this cafe? Nothing is deleted on Instagram; you can connect again any time."))) return;
@@ -943,6 +968,7 @@ export function InstagramManager() {
   }
 
   function created(post: IgPost) {
+    if (preset.ideaId && vendorId) markIdeaUsed(vendorId, preset.ideaId);
     setTab(post.kind === "story" ? "stories" : "posts");
     if (post.status === "published") {
       setNotice(<>Posted to Instagram. {post.permalink && <a className="underline" href={post.permalink} target="_blank" rel="noreferrer">View it</a>}</>);
@@ -951,6 +977,21 @@ export function InstagramManager() {
   }
 
   const connected = !!status?.connected;
+
+  // Who is waiting for an answer: the tab counts and the first steps on the overview. Read again when
+  // the owner comes back to the overview, because they may just have replied.
+  const usable = connected && !status?.needs_reconnect;
+  useEffect(() => {
+    if (!vendorId || !usable || tab !== "overview") return;
+    let live = true;
+    setReplies({ chats: null, comments: null });
+    igCall<{ items: IgConversation[] }>(vendorId, "/conversations")
+      .then((r) => { if (live) setReplies((s) => ({ ...s, chats: waitingChats(r.items) })); }).catch(() => { /* the Messages tab explains it */ });
+    igCall<{ items: IgComment[] }>(vendorId, "/comments")
+      .then((r) => { if (live) setReplies((s) => ({ ...s, comments: r.items.filter((c) => !c.answered && !c.hidden).length })); }).catch(() => { /* the Comments tab explains it */ });
+    return () => { live = false; };
+  }, [vendorId, usable, tab]);
+  const replyList = useMemo(() => replyActions(replies.chats, replies.comments), [replies]);
   const actions = connected && vendorId ? (
     <>
       <Button variant="outline" onClick={() => compose("story")} disabled={!!status?.needs_reconnect}><CircleDot aria-hidden />Story</Button>
@@ -966,7 +1007,8 @@ export function InstagramManager() {
     </>
   ) : undefined;
 
-  const tabs = connected ? <SectionTabs label="Instagram" tabs={TABS} value={tab} onChange={setTab} /> : undefined;
+  const tabs = connected ? <SectionTabs label="Instagram" tabs={TABS.map((t) => (t.id === "messages" ? { ...t, badge: replies.chats?.count, badgeTone: "warn" as const }
+    : t.id === "comments" ? { ...t, badge: replies.comments, badgeTone: "warn" as const } : t))} value={tab} onChange={setTab} /> : undefined;
 
   return (
     <>
@@ -974,7 +1016,8 @@ export function InstagramManager() {
         <SectionTitle icon={Instagram} tint="instagram" title="Instagram" description="Grow your cafe on Instagram: insights, posts, stories, DMs and ads in one place." actions={actions} />
         {tabs}
       </header>
-      <SmartInsights page="instagram" className="mb-3" />
+      {/* Once connected, "Do this next" replaces the general tips. */}
+      {status && !connected && <SmartInsights page="instagram" className="mb-3" />}
       <div className="feature-page-content feature-page-content-scroll space-y-5 pb-6">
         {!allowed ? (
           <Banner tone="warn">Ask the cafe owner for Settings access to manage Instagram.</Banner>
@@ -1004,7 +1047,8 @@ export function InstagramManager() {
                 {tab === "overview" && <ProfileBar status={status} />}
                 {!status.needs_reconnect && (
                   <>
-                    {tab === "overview" && <Overview vendorId={vendorId} />}
+                    {tab === "overview" && <Overview vendorId={vendorId} reloadKey={reloadKey} replies={replyList} onCompose={composeWith} onTab={setTab}
+                      onBoost={(m) => { setBoostTarget(m); setTab("ads"); }} />}
                     {tab === "posts" && <Posts vendorId={vendorId} reloadKey={reloadKey} pending={pending} onBoost={(m) => { setBoostTarget(m); setTab("ads"); }} />}
                     {tab === "stories" && <Stories vendorId={vendorId} onNew={() => compose("story")} />}
                     {tab === "comments" && <Comments vendorId={vendorId} />}
@@ -1013,7 +1057,7 @@ export function InstagramManager() {
                       boostTarget={adsStatus?.ready ? boostTarget : null} setBoostTarget={setBoostTarget} />}
                   </>
                 )}
-                <NewPostDialog vendorId={vendorId} open={composer} onOpenChange={setComposer} onCreated={created} initialKind={composerKind} />
+                <NewPostDialog vendorId={vendorId} open={composer} onOpenChange={setComposer} onCreated={created} preset={preset} />
               </>
             )}
           </>

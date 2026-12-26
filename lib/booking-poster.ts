@@ -39,7 +39,7 @@ export const SHARE_SOURCE = { utm_source: "dashboard_link", utm_medium: "share" 
 // Same font stack as the dashboard (app/globals.css).
 const FONT = `-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", Inter, "Segoe UI", Roboto, Arial, sans-serif`;
 
-function loadImage(src: string, crossOrigin = false): Promise<HTMLImageElement | null> {
+export function loadImage(src: string, crossOrigin = false): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
     // Cafe logos live on another host (Cloudinary). Loading them with CORS keeps the canvas exportable;
@@ -50,7 +50,7 @@ function loadImage(src: string, crossOrigin = false): Promise<HTMLImageElement |
     img.src = src;
   });
 }
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -61,7 +61,7 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 }
 
 /** Splits text into at most maxLines lines that fit width, shrinking the font until they do. */
-function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, startPx: number, minPx: number, maxLines: number, weight = 800, family = FONT) {
+export function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, startPx: number, minPx: number, maxLines: number, weight = 800, family = FONT) {
   for (let px = startPx; px >= minPx; px -= 4) {
     ctx.font = `${weight} ${px}px ${family}`;
     const words = text.split(/\s+/).filter(Boolean);
@@ -126,7 +126,7 @@ export async function renderPosterCanvas(input: PosterInput, style: PosterStyle 
 }
 
 /** Hash's placeholder logo is what Settings shows when a cafe has not uploaded one. */
-function isCafeLogo(url?: string | null): url is string {
+export function isCafeLogo(url?: string | null): url is string {
   return !!url && /^(https?:|data:|blob:|\/)/.test(url) && !/hash_for_gamer_logo/i.test(url);
 }
 
@@ -204,7 +204,7 @@ function spacedText(ctx: CanvasRenderingContext2D, text: string, x: number, y: n
   return width;
 }
 
-function initials(name: string): string {
+export function initials(name: string): string {
   const words = name.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
   const pick = words.length > 1 ? [words[0], words[1]] : words;
   return pick.map((w) => Array.from(w)[0]).join("").toUpperCase().slice(0, 2) || "#";
