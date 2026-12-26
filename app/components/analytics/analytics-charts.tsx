@@ -1,14 +1,12 @@
 "use client";
 
-import { useState } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { cn } from "@/lib/utils";
 import { CohortRow, compactInr, inr, OwnerAnalytics } from "@/lib/analytics-api";
 
 // Dashboard chart tokens: --chart-1 (blue) for gaming, --chart-2 (emerald) for food & drinks.
 const GAMING = "hsl(var(--chart-1))";
 const FOOD = "hsl(var(--chart-2))";
-const BEFORE = "hsl(var(--muted-foreground))";
 const AXIS = { fontSize: 11, fill: "hsl(var(--muted-foreground))" };
 
 function ChartTooltip({ active, payload, label, money = true, suffix = "" }: any) {
@@ -26,12 +24,12 @@ function ChartTooltip({ active, payload, label, money = true, suffix = "" }: any
   );
 }
 
-export function Legend({ items }: { items: { label: string; color: string; dashed?: boolean }[] }) {
+export function Legend({ items }: { items: { label: string; color: string }[] }) {
   return (
     <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
       {items.map((i) => (
         <span key={i.label} className="inline-flex items-center gap-1.5">
-          {i.dashed ? <span className="w-4 border-t-2 border-dashed" style={{ borderColor: i.color }} /> : <span className="h-2.5 w-2.5 rounded-sm" style={{ background: i.color }} />}
+          <span className="h-2.5 w-2.5 rounded-sm" style={{ background: i.color }} />
           {i.label}
         </span>
       ))}
@@ -39,21 +37,19 @@ export function Legend({ items }: { items: { label: string; color: string; dashe
   );
 }
 
-/** Daily sales, gaming and food stacked, with the same weekday some weeks earlier as a dashed line. */
+/** Daily sales, gaming and food stacked. */
 export function SalesChart({ data }: { data: OwnerAnalytics["series"] }) {
-  const compare = data.some((d) => (d.previous || 0) > 0);
   return (
     <div className="h-64 w-full">
       <ResponsiveContainer>
-        <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap={data.length > 45 ? 1 : "18%"}>
+        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap={data.length > 45 ? 1 : "18%"}>
           <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={false} minTickGap={24} />
           <YAxis tick={AXIS} tickLine={false} axisLine={false} width={48} tickFormatter={compactInr} />
           <Tooltip content={<ChartTooltip />} cursor={{ fill: "hsl(var(--muted) / 0.5)" }} />
           <Bar dataKey="gaming" name="Gaming" stackId="s" fill={GAMING} maxBarSize={28} stroke="hsl(var(--card))" strokeWidth={data.length > 45 ? 0 : 1} />
           <Bar dataKey="fnb" name="Food & drinks" stackId="s" fill={FOOD} maxBarSize={28} radius={[3, 3, 0, 0]} stroke="hsl(var(--card))" strokeWidth={data.length > 45 ? 0 : 1} />
-          {compare && <Line type="linear" dataKey="previous" name="Same day earlier" stroke={BEFORE} strokeWidth={1.5} strokeDasharray="4 4" dot={false} activeDot={{ r: 3 }} />}
-        </ComposedChart>
+        </BarChart>
       </ResponsiveContainer>
     </div>
   );
@@ -85,26 +81,11 @@ export function SimpleBars({ data, x, y, name, money = false, suffix = "", heigh
 
 const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? "a" : "p"}`;
 
-/** Weekday × hour: how full the cafe is, or what each hour earns. One hue, light to dark; closed hours left blank. */
+/** Weekday × hour: how full the cafe is. One hue, light to dark; closed hours left blank. */
 export function OccupancyHeatmap({ rows }: { rows: OwnerAnalytics["heatmap"] }) {
-  const [view, setView] = useState<"busy" | "money">("busy");
   const openHours = Array.from({ length: 24 }, (_, h) => h).filter((h) => rows.some((r) => r.hours[h] !== null));
-  const hasMoney = rows.some((r) => r.money?.some((v) => (v || 0) > 0));
-  const money = hasMoney && view === "money";
-  const cells = (row: OwnerAnalytics["heatmap"][number]) => (money ? row.money! : row.hours);
-  const top = money ? Math.max(1, ...rows.flatMap((r) => r.money!.map((v) => v || 0))) : 100;
   return (
     <div>
-      {hasMoney && (
-        <div role="group" aria-label="Show" className="mb-3 inline-flex rounded-md border border-border p-0.5">
-          {([["busy", "How busy"], ["money", "What it earns"]] as const).map(([id, text]) => (
-            <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}
-              className={cn("rounded px-2.5 py-1 text-xs", view === id ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
-              {text}
-            </button>
-          ))}
-        </div>
-      )}
       <div className="overflow-x-auto">
         <table className="w-full border-separate" style={{ borderSpacing: 2 }}>
           <thead>
@@ -120,9 +101,9 @@ export function OccupancyHeatmap({ rows }: { rows: OwnerAnalytics["heatmap"] }) 
               <tr key={row.day}>
                 <th scope="row" className="pr-2 text-left text-xs font-normal text-muted-foreground">{row.day}</th>
                 {openHours.map((h) => {
-                  const v = cells(row)[h];
-                  const share = v === null ? 0 : Math.min(1, v / top);
-                  const text = v === null ? "closed" : money ? `${inr(v)} on average` : `${v}% of stations busy`;
+                  const v = row.hours[h];
+                  const share = v === null ? 0 : Math.min(1, v / 100);
+                  const text = v === null ? "closed" : `${v}% of stations in use`;
                   return (
                     <td
                       key={h}
@@ -133,7 +114,7 @@ export function OccupancyHeatmap({ rows }: { rows: OwnerAnalytics["heatmap"] }) 
                         color: share >= 0.55 ? "white" : "hsl(var(--muted-foreground))",
                       }}
                     >
-                      {v === null ? "" : money ? (v > 0 ? compactInr(v).replace("₹", "") : "") : v >= 10 ? v : ""}
+                      {v === null ? "" : v >= 10 ? v : ""}
                     </td>
                   );
                 })}
@@ -143,10 +124,10 @@ export function OccupancyHeatmap({ rows }: { rows: OwnerAnalytics["heatmap"] }) 
         </table>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-        <span>{money ? "Little" : "Quiet"}</span>
+        <span>Quiet</span>
         <span className="h-2 w-24 rounded-full" style={{ background: "linear-gradient(90deg, hsl(var(--chart-1) / 0.08), hsl(var(--chart-1) / 0.93))" }} />
-        <span>{money ? "Most" : "Full"}</span>
-        <span className="ml-2">{money ? "Average ₹ from gaming in that hour." : "Numbers are % of stations busy."}</span>
+        <span>Full</span>
+        <span className="ml-2">Numbers are % of stations in use.</span>
       </div>
     </div>
   );
@@ -218,23 +199,19 @@ export function CohortTable({ rows }: { rows: CohortRow[] }) {
 }
 
 /** Horizontal meter rows: label, bar, value. */
-export function MeterList({ rows, valueLabel, empty = "No data yet.", wide = false }: {
+export function MeterList({ rows, empty = "No data yet." }: {
   rows: { key: string | number; label: string; sub?: string; value: number; max?: number; display: string; tone?: "warn" | "good" }[];
-  valueLabel?: string;
   empty?: string;
-  /** More room for the text under each label, for full-width panels. */
-  wide?: boolean;
 }) {
   if (!rows.length) return <p className="py-6 text-center text-sm text-muted-foreground">{empty}</p>;
   const max = Math.max(1, ...rows.map((r) => r.max ?? r.value));
   return (
     <div className="space-y-2.5">
-      {valueLabel && <p className="text-right text-[11px] uppercase tracking-wide text-muted-foreground">{valueLabel}</p>}
       {rows.map((r) => (
-        <div key={r.key} className={cn("grid items-center gap-3", wide ? "grid-cols-[minmax(0,9rem)_1fr_auto] md:grid-cols-[minmax(0,22rem)_1fr_auto]" : "grid-cols-[minmax(0,11rem)_1fr_auto]")}>
+        <div key={r.key} className={"grid grid-cols-[minmax(0,11rem)_1fr_auto] items-center gap-3"}>
           <div className="min-w-0">
             <p className="truncate text-sm text-foreground">{r.label}</p>
-            {r.sub && <p className={cn("text-[11px] text-muted-foreground", !wide && "truncate")}>{r.sub}</p>}
+            {r.sub && <p className={"truncate text-[11px] text-muted-foreground"}>{r.sub}</p>}
           </div>
           <div className="h-2 rounded-full bg-muted/70">
             <div
@@ -249,4 +226,4 @@ export function MeterList({ rows, valueLabel, empty = "No data yet.", wide = fal
   );
 }
 
-export const CHART_COLORS = { gaming: GAMING, food: FOOD, before: BEFORE };
+export const CHART_COLORS = { gaming: GAMING, food: FOOD };
