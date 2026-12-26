@@ -209,7 +209,7 @@ export default function WhatsAppSettings() {
       }
       const checkout = new (window as any).Razorpay({
         key: order.key_id, order_id: order.order_id, amount: order.amount, currency: 'INR',
-        name: 'Hash for Gamers', description: `${data?.pack_size || 100} WhatsApp messages`, theme: { color: '#10b981' },
+        name: 'Hash for Gamers', description: `${order.credits || data?.pack_size || 100} WhatsApp messages`, theme: { color: '#10b981' },
         handler: async (result: unknown) => {
           try {
             const r = await fetch(`${BOOKING_URL}/api/vendor/${vendor}/whatsapp/payments/verify`, { method: 'POST', headers: creditAuthHeaders(), body: JSON.stringify(result) });
@@ -217,7 +217,7 @@ export default function WhatsAppSettings() {
             if (!r.ok) throw new Error(d.error);
             if (cafe.current === vendor) {
               orderKey.current = null;
-              toast.success(`${data?.pack_size || 100} messages added. Booking updates are on.`);
+              toast.success(`${d.credits_added || order.credits || data?.pack_size || 100} messages added. Booking updates are on.`);
               await refresh();
             }
           } catch (e) {
@@ -549,7 +549,7 @@ export default function WhatsAppSettings() {
                   {data.ledger.map(entry => (
                     <li key={entry.reference} className="flex justify-between gap-3">
                       <span className="text-muted-foreground">
-                        {entry.reference.startsWith('purchase:') ? 'Messages added' : entry.reference.startsWith('refund:') ? 'Refund for undelivered message' : 'Message sent'}
+                        {entry.reference.startsWith('purchase:') ? 'Messages added' : entry.reference.startsWith('plan:') ? 'Included in your plan' : entry.reference.startsWith('refund:') ? 'Refund for undelivered message' : 'Message sent'}
                         {' · '}{new Date(entry.created_at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
                       </span>
                       <span className={cn('tabular-nums', entry.delta > 0 ? 'text-emerald-300' : 'text-foreground')}>{entry.delta > 0 ? '+' : ''}{entry.delta}</span>

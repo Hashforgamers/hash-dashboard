@@ -7,6 +7,7 @@ export type Plan = {
     plan_features?: string[]; entitlements?: string[]; extra_pc_monthly?: number;
     quarterly_price_inr?: number; yearly_price_inr?: number;
     tagline?: string; popular?: boolean; shared_stations?: boolean; legacy?: boolean;
+    whatsapp_messages?: number;
   };
 };
 
@@ -35,6 +36,9 @@ export const PLAN_FEATURES: {key: string | null; label: string; hint: string}[] 
   {key: "marketing", label: "Instagram and Meta ads", hint: "Post, reply and boost from the dashboard"},
 ];
 export const featureLabel = (key: string) => PLAN_FEATURES.find((row) => row.key === key)?.label || key;
+
+/** Messages added to the cafe's WhatsApp balance every paid month. */
+export const includedMessages = (plan: Plan) => Number(plan.features.whatsapp_messages || 0);
 
 export const isLegacy = (plan: Plan) => Boolean(plan.legacy ?? plan.features.legacy);
 export const isShared = (plan?: Plan | null) => Boolean(plan?.features.shared_stations);
