@@ -37,6 +37,7 @@ import {
   squadRuleDefaults,
 } from "./console-pricing/constants";
 import { OfferFormModal } from "./console-pricing/offer-form-modal";
+import { AppOfferSection } from "./console-pricing/app-offer-section";
 import { OffersSection } from "./console-pricing/offers-section";
 import { ConsolePricingTabNav } from "./console-pricing/tab-nav";
 import type {
@@ -1423,6 +1424,8 @@ export default function ConsolePricing() {
           </>)}
         </motion.div>
       )}
+
+      {activeTab === "offers" && vendorId && <AppOfferSection vendorId={vendorId} />}
 
       {activeTab === "offers" && (
         <OffersSection

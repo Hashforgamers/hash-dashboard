@@ -69,7 +69,7 @@ export function OffersSection({
     >
       <div className="gaming-panel shrink-0 flex flex-wrap items-center justify-between gap-3 rounded-lg p-3">
         <div className="flex items-center gap-3">
-          <h2 className="section-title">Offers</h2>
+          <h2 className="section-title">Offers for everyone</h2>
 
           <div className="dashboard-module-tab-group flex items-center gap-1 rounded-lg p-1">
             <button
@@ -109,7 +109,7 @@ export function OffersSection({
         <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed py-8 border-border">
           <Sparkles className="w-6 h-6 text-muted-foreground" />
           <h3 className="section-title text-muted-foreground/80">No offers running</h3>
-          <p className="body-text-muted text-center">Add one to fill quiet hours or weekends. It shows in the app with the old price crossed out.</p>
+          <p className="body-text-muted text-center">Add one to fill quiet hours or weekends. Walk-ins, the kiosk and the app all pay the lower price.</p>
           <button onClick={() => setShowOfferForm(true)} className={`${secondaryButtonClass} mt-2`}>
             <Plus className="icon-md" />
             New offer

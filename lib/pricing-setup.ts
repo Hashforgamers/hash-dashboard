@@ -78,6 +78,26 @@ export function offerProblems(form: OfferWindow & { offer_name: string; offered_
 
 export const percentOff = (base: number, price: number) => (base > 0 && price >= 0 && price <= base ? Math.round(((base - price) / base) * 100) : 0)
 
+// ---------- Hash app offers ----------
+
+/** App price per slot: whole rupees, rounded down, exactly as the booking service charges it. */
+export const appOfferPrice = (base: number, percent: number) => (base > 0 ? Math.max(1, Math.floor((base * (100 - percent)) / 100)) : 0)
+
+/** Problems with an app offer draft, in the words the owner sees; empty when it can be saved. */
+export function appOfferProblems(form: OfferWindow & { name: string; percent_off: string }, now = new Date()) {
+  const problems: string[] = []
+  const percent = Number(form.percent_off)
+  if (!Number.isInteger(percent) || percent < 1 || percent > 90) problems.push("Enter a discount from 1 to 90 percent.")
+  if (!form.name.trim()) problems.push("Give the offer a name.")
+  if (!form.start_date || !form.start_time || !form.end_date || !form.end_time) problems.push("Choose when the offer starts and ends.")
+  else {
+    const end = new Date(`${form.end_date}T${form.end_time}`)
+    if (end <= new Date(`${form.start_date}T${form.start_time}`)) problems.push("The offer must end after it starts.")
+    else if (end <= now) problems.push("The offer must end in the future.")
+  }
+  return problems
+}
+
 // ---------- Group (squad) discounts ----------
 
 export type SquadRow = { players: number; discount: number; perPlayer: number; total: number; fullTotal: number }
