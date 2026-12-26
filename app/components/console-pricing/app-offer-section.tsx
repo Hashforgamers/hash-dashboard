@@ -29,9 +29,9 @@ interface Device {
   price: number;
 }
 
-const newForm = () => ({ name: "Hash app offer", percent_off: "30", ...offerPreset("week") });
+const newForm = () => ({ name: "Hash offer", percent_off: "30", ...offerPreset("week") });
 
-/** A percentage off for Hash app bookings only; walk-in, kiosk and website prices stay the same. */
+/** A percentage off for bookings made in the Hash app or on hashforgamers.com; walk-in and kiosk prices stay the same. */
 export function AppOfferSection({ vendorId }: { vendorId: number }) {
   const { reportError, clearError, confirmAction, feedback } = useActionFeedback();
   const { time: showClock } = useTimeFormat();
@@ -47,12 +47,12 @@ export function AppOfferSection({ vendorId }: { vendorId: number }) {
     try {
       const response = await fetch(url, { headers: creditAuthHeaders() });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(apiErrorText(data, "Could not load app offers."));
+      if (!response.ok) throw new Error(apiErrorText(data, "Could not load Hash offers."));
       setOffers(data.offers);
       setDevices(data.devices);
       setLoadError("");
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "Could not load app offers.");
+      setLoadError(error instanceof Error ? error.message : "Could not load Hash offers.");
     }
   }, [url]);
 
@@ -111,16 +111,16 @@ export function AppOfferSection({ vendorId }: { vendorId: number }) {
   const percent = form ? Number(form.percent_off) : 0;
 
   return (
-    <section aria-label="Hash app offer" className="gaming-panel shrink-0 space-y-3 rounded-lg p-3">
+    <section aria-label="Hash app and website offer" className="gaming-panel shrink-0 space-y-3 rounded-lg p-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-start gap-3">
           <Smartphone className="icon-md mt-0.5 shrink-0 text-primary" />
           <div>
-            <h2 className="section-title">Hash app offer</h2>
-            <p className="text-xs text-muted-foreground">Money off for bookings made in the Hash app, on every device. Walk-in, kiosk and website prices stay the same.</p>
+            <h2 className="section-title">Hash app and website offer</h2>
+            <p className="text-xs text-muted-foreground">Money off for bookings made in the Hash app or on hashforgamers.com, on every device. Walk-in and kiosk prices stay the same.</p>
           </div>
         </div>
-        {offers && !form && <Button onClick={() => { setProblems([]); setForm(newForm()); }}>New app offer</Button>}
+        {offers && !form && <Button onClick={() => { setProblems([]); setForm(newForm()); }}>New Hash offer</Button>}
       </div>
       {feedback}
 
@@ -165,7 +165,7 @@ export function AppOfferSection({ vendorId }: { vendorId: number }) {
           </div>
           <p className="text-xs text-muted-foreground">Times are India time and mean when the gamer plays: a slot gets the offer if all of it is before the end time.</p>
           {percent >= 1 && percent <= 90 && devices.length > 0 && (
-            <ul aria-label="Prices in the app" className="flex flex-wrap gap-2">
+            <ul aria-label="Prices in the app and on the website" className="flex flex-wrap gap-2">
               {devices.map((device) => (
                 <li key={device.game_id} className="rounded-md bg-muted px-2 py-1 text-xs text-foreground">
                   {getConsoleDisplayName(normalizeConsoleSlug(device.device), undefined)}: <s className="text-muted-foreground">₹{device.price}</s> ₹{appOfferPrice(device.price, percent)}
