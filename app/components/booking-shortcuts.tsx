@@ -19,7 +19,7 @@ export function requestConsoleBooking(type: string, navigate: (href: string) => 
     new CustomEvent<BookConsoleEventDetail>(BOOK_CONSOLE_EVENT, { detail: { type }, cancelable: true })
   )
   if (handled) return
-  setPendingConsoleBooking(type)
+  setPendingConsoleBooking({ type })
   navigate("/dashboard?tab=booking")
 }
 
