@@ -1,31 +1,28 @@
 "use client"
-// Encrypted API gateway (NEXT_PUBLIC_API_GATEWAY=true).
+// Browser half of the scrambled API gateway.
 //
-// Every backend call goes to POST /api/g as AES-256-GCM ciphertext, so DevTools
-// shows neither the backend hosts nor which endpoint a click calls, and request
-// and response bodies are unreadable on the wire view. The key comes from an ECDH
-// P-256 exchange with the server's static key (GET /api/g/hs) and this tab's own
-// ephemeral key, derived with HKDF-SHA256, and lives only in memory.
+// Every backend call goes to POST /api/g as ciphertext, so the Network tab shows
+// neither the backend hosts nor which endpoint a click calls, nor any readable
+// request or response. The key comes from an ECDH exchange between the build's
+// public key and this tab's own key, and lives only in memory.
 //
-// This is obfuscation, not access control: the browser holds the key, so a
-// determined user can still read their own traffic. Real protection stays on the
-// servers (signed tokens, permission and demo checks, rate limits).
+// This is obfuscation, not access control: the page itself holds the key, so a
+// determined person can still read their own traffic. Real protection stays on the
+// servers (signed tokens, permission checks, rate limits).
+import {
+  GATEWAY_VERSION, SALT_BYTES, concat, deriveKey, fromBase64, gzip, open, seal,
+  type RequestHead, type ResponseHead,
+} from "@/lib/gateway-wire"
 
 export const API_GATEWAY = process.env.NEXT_PUBLIC_API_GATEWAY === "true"
 const SERVICES = new Set(["dashboard", "login", "booking", "onboard", "user"])
 const PREFIX = "/api/hfg/"
-const INFO = new TextEncoder().encode("hfg-gateway-v1")
+// Vercel refuses function bodies above 4.5 MB; larger uploads use the plain proxy (middleware.ts).
+const MAX_SEALED_BODY = 4_000_000
 
-type Session = { key: CryptoKey; pub: string; salt: string }
+type Session = { key: CryptoKey; hello: Uint8Array }
 let session: Promise<Session> | null = null
-
-const b64 = (buf: ArrayBuffer | Uint8Array) => {
-  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf)
-  let s = ""
-  for (let i = 0; i < bytes.length; i += 1) s += String.fromCharCode(bytes[i])
-  return btoa(s)
-}
-const unb64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
+let serverKey = process.env.NEXT_PUBLIC_GATEWAY_PUBLIC_KEY || ""
 
 function pathOf(url: string) {
   try {
@@ -43,77 +40,64 @@ export function isGatewayUrl(url: string) {
   return SERVICES.has(parsed.pathname.slice(PREFIX.length).split("/")[0])
 }
 
-async function handshake(send: typeof fetch): Promise<Session> {
-  const res = await send("/api/g/hs", { method: "GET", cache: "no-store" })
-  if (!res.ok) throw new Error("Secure connection failed")
-  const { pk } = (await res.json()) as { pk: string }
-  const server = await crypto.subtle.importKey("raw", unb64(pk), { name: "ECDH", namedCurve: "P-256" }, false, [])
+async function startSession(): Promise<Session> {
   const mine = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"])
-  const shared = await crypto.subtle.deriveBits({ name: "ECDH", public: server }, mine.privateKey, 256)
-  const salt = crypto.getRandomValues(new Uint8Array(16))
-  const hkdf = await crypto.subtle.importKey("raw", shared, "HKDF", false, ["deriveKey"])
-  const key = await crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt, info: INFO }, hkdf,
-    { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"])
-  const pub = b64(await crypto.subtle.exportKey("raw", mine.publicKey))
-  return { key, pub, salt: b64(salt) }
+  const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES))
+  const key = await deriveKey(mine.privateKey, fromBase64(serverKey), salt)
+  return { key, hello: concat(new Uint8Array(await crypto.subtle.exportKey("raw", mine.publicKey)), salt) }
 }
 
-function getSession(send: typeof fetch) {
-  if (!session) session = handshake(send).catch((error) => { session = null; throw error })
+function getSession() {
+  if (!session) session = startSession().catch((error) => { session = null; throw error })
   return session
 }
 
-async function seal(key: CryptoKey, value: unknown) {
-  const iv = crypto.getRandomValues(new Uint8Array(12))
-  const data = new TextEncoder().encode(JSON.stringify(value))
-  return { i: b64(iv), c: b64(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data)) }
+/** The body as bytes, plus the content type the browser would have set for it. */
+async function readBody(body: BodyInit | null | undefined) {
+  if (body == null) return { bytes: null, type: null, form: false }
+  const wrapped = new Response(body)
+  return { bytes: new Uint8Array(await wrapped.arrayBuffer()), type: wrapped.headers.get("content-type"), form: body instanceof FormData }
 }
 
-async function open<T>(key: CryptoKey, box: { i: string; c: string }): Promise<T> {
-  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(box.i) }, key, unb64(box.c))
-  return JSON.parse(new TextDecoder().decode(plain)) as T
-}
-
-type Reply = { status: number; headers: Record<string, string>; body: string; b64?: boolean }
-
-async function bodyText(body: unknown): Promise<string | null> {
-  if (body == null) return null
-  if (typeof body === "string") return body
-  if (body instanceof URLSearchParams) return body.toString()
-  if (body instanceof Blob) return await body.text()
-  if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) return new TextDecoder().decode(body as ArrayBuffer)
-  // FormData and streams can't be sealed as text; the gateway refuses them.
-  throw new Error("This upload can't be sent through the secure gateway.")
-}
-
-/** Send one backend call through the encrypted gateway and rebuild the Response. */
-export async function gatewayFetch(url: string, init: RequestInit, send: typeof fetch, retried = false): Promise<Response> {
+/** Send one backend call through the gateway and rebuild the Response. */
+export async function gatewayFetch(url: string, init: RequestInit, send: typeof fetch): Promise<Response> {
   const parsed = pathOf(url)!
   const [service, ...rest] = parsed.pathname.slice(PREFIX.length).split("/")
   const headers: Record<string, string> = {}
-  new Headers(init.headers || undefined).forEach((value, name) => {
-    if (name !== "cookie") headers[name] = value
-  })
-  const { key, pub, salt } = await getSession(send)
-  const payload = {
-    service, path: "/" + rest.join("/"), query: parsed.search, method: (init.method || "GET").toUpperCase(),
-    headers, body: await bodyText(init.body), ts: Date.now(), n: b64(crypto.getRandomValues(new Uint8Array(12))),
+  new Headers(init.headers || undefined).forEach((value, name) => { headers[name] = value })
+  const { bytes, type, form } = await readBody(init.body)
+  // Only the encoded form knows its boundary.
+  if (type && (form || !headers["content-type"])) headers["content-type"] = type
+  const method = (init.method || "GET").toUpperCase()
+  if (bytes && bytes.length > MAX_SEALED_BODY) {
+    return send(url, { method, headers, body: bytes as BodyInit, signal: init.signal, cache: "no-store" })
   }
-  const res = await send("/api/g", {
-    method: "POST",
-    cache: "no-store",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ v: 1, k: pub, s: salt, ...(await seal(key, payload)) }),
-    signal: init.signal,
-  })
-  if (res.status === 409 && !retried) {
-    // The server's key changed (redeploy): agree on a new one and resend once.
-    session = null
-    return gatewayFetch(url, init, send, true)
+  const head: RequestHead = {
+    s: service, p: "/" + rest.join("/") + parsed.search, m: method, h: headers,
+    z: typeof DecompressionStream !== "undefined", b: bytes !== null,
   }
-  if (!res.ok) return new Response(JSON.stringify({ error: "Secure connection failed. Please retry." }), { status: 502, headers: { "Content-Type": "application/json" } })
-  const reply = await open<Reply>(key, await res.json())
-  const bytes = reply.b64 ? unb64(reply.body) : reply.body
-  const empty = reply.status === 204 || reply.status === 304
-  return new Response(empty ? null : bytes, { status: reply.status, headers: reply.headers })
+
+  for (let attempt = 0; ; attempt += 1) {
+    const { key, hello } = await getSession()
+    const res = await send("/api/g", {
+      method: "POST", cache: "no-store", headers: { "Content-Type": "application/octet-stream" },
+      body: concat(hello, await seal(key, head, bytes || new Uint8Array())) as BodyInit, signal: init.signal,
+    })
+    if (res.status === 409 && attempt === 0) {
+      // A new version went live and has another key. Nothing was forwarded, so resending is safe.
+      serverKey = ((await res.json()) as { k: string }).k
+      session = null
+      continue
+    }
+    const box = res.ok ? new Uint8Array(await res.arrayBuffer()) : new Uint8Array()
+    if (box[0] !== GATEWAY_VERSION) {
+      return new Response(JSON.stringify({ error: "The connection failed. Please retry." }), {
+        status: res.ok ? 502 : res.status, headers: { "Content-Type": "application/json" },
+      })
+    }
+    const reply = await open<ResponseHead>(key, box.slice(1))
+    const body = reply.head.z ? await gzip(reply.body, new DecompressionStream("gzip")) : reply.body
+    const empty = reply.head.s === 204 || reply.head.s === 205 || reply.head.s === 304
+    return new Response(empty ? null : (body as BodyInit), { status: reply.head.s, headers: reply.head.h })
+  }
 }

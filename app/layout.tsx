@@ -9,7 +9,7 @@ import "./shell.css";
 import "./auth.css";
 
 const dashboardBaseUrl =
-  process.env.NEXT_PUBLIC_DASHBOARD_URL || "https://dashboard.hashforgamers.com";
+  "https://dashboard.hashforgamers.com";
 
 export const metadata: Metadata = {
   metadataBase: new URL(dashboardBaseUrl),

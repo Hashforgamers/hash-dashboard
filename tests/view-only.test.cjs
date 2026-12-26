@@ -59,7 +59,7 @@ test('fetch and both axios clients never send a write in view only',async()=>{
   const fakeAxios={defaults:{headers:{common:{}}},interceptors:{request:{use:f=>interceptors.push(f)},response:{use(){}}},create:()=>({interceptors:{request:{use:f=>interceptors.push(f)}}})};
   const auth={shouldAttachAuth:()=>false,ensureFreshLoginToken:async()=>null,getPreferredAuthToken:()=>null,renewRequestAuthorization:async v=>v};
   const demo={demoInstagramAnswer:()=>null,shouldInterceptWrite:()=>false,isLocalDemoToken:()=>false};
-  const mocks={axios:{...fakeAxios,default:fakeAxios,AxiosError:axios.AxiosError,__esModule:true},'@/lib/api-gateway':{isGatewayUrl:()=>false},'@/lib/auth-session':auth,
+  const mocks={axios:{...fakeAxios,default:fakeAxios,AxiosError:axios.AxiosError,__esModule:true},'@/lib/api-gateway':{isGatewayUrl:()=>false},'@/lib/api-gateway-axios':{},'@/lib/auth-session':auth,
     '@/lib/demo':demo,'@/lib/view-only':s.view,'@/lib/view-only-axios':s.viewAxios};
   load('lib/network-runtime.ts',mocks,s.globals).installNetworkRuntime();
   load('lib/tv-http.ts',mocks,s.globals);
