@@ -127,6 +127,9 @@ interface NotificationPanelProps {
   notifications: DashboardNotification[]
   payAtCafeSummary?: PayAtCafeQueueSummary | null
   onRemoveNotification: (bookingId: number | string) => void
+  /** Hides notices from this panel only. Requests stay pending. */
+  onDismiss: (notifications: DashboardNotification[]) => void
+  hiddenRequestCount: number
   socket?: any
   onBookingAccepted?: (bookingData: any) => void
 }
@@ -139,6 +142,8 @@ export function NotificationPanel({
   notifications,
   payAtCafeSummary,
   onRemoveNotification,
+  onDismiss,
+  hiddenRequestCount,
   socket,
   onBookingAccepted
 }: NotificationPanelProps) {
@@ -536,6 +541,14 @@ export function NotificationPanel({
   ]
 
 
+  const dismissRequest = (notification: DashboardNotification) => (
+    <Button type="button" variant="ghost" size="sm" onClick={() => onDismiss([notification])}
+      aria-label="Dismiss, request stays pending" title="Dismiss (the request stays pending)"
+      className="h-7 w-7 rounded-full p-0 text-muted-foreground hover:bg-primary/15 hover:text-primary">
+      <X className="h-3.5 w-3.5" />
+    </Button>
+  )
+
   const panelContent = (
     <AnimatePresence>
       {isOpen && (
@@ -632,6 +645,16 @@ export function NotificationPanel({
                 )}
               </div>
 
+              {notifications.length > 0 && (
+                <div className={styles.sectionHead}>
+                  <p className={styles.sectionTitle}><Bell size={14} /> Alerts</p>
+                  <Button type="button" variant="ghost" size="sm" className={styles.queueLink}
+                    onClick={() => { onDismiss(notifications); panelRef.current?.querySelector<HTMLButtonElement>('button')?.focus() }}>
+                    Clear all
+                  </Button>
+                </div>
+              )}
+
               {notifications.length === 0 ? (
                 <div className="dashboard-module-card rounded-lg border border-border bg-card px-3 py-5 text-center">
                   <div className="mx-auto mb-2 flex h-8 w-8 items-center justify-center rounded-full border border-border bg-muted/70">
@@ -644,7 +667,7 @@ export function NotificationPanel({
                   {notifications.map((notification, index) => {
                     if(notification.kind==='cafe_continuation') {
                       return <div key={notification.notification_id} role="status" className="dashboard-module-card rounded-lg border border-amber-400/35 p-3">
-                        <p className="text-sm font-semibold">Owner approval needed</p>
+                        <div className="flex items-center justify-between"><p className="text-sm font-semibold">Owner approval needed</p>{dismissRequest(notification)}</div>
                         <p className="mt-1 text-xs">Gamer {notification.userId} requests {notification.minutes} more minutes for ₹{(notification.amount/100).toFixed(2)}, payable after play.</p>
                         <p className="mt-1 text-xs">Review in Live Sessions. Expires {showClock(new Date(notification.expiresAt))}.</p>
                         <Button variant="outline" className="mt-2 h-8 text-xs" onClick={()=>{onClose();window.location.href='/';}}>Open live sessions</Button>
@@ -698,7 +721,7 @@ export function NotificationPanel({
                             <div className="flex justify-end">
                               <Button variant="soft-info" size="sm"
                                 
-                                onClick={() => onRemoveNotification(mealNotice.notification_id)}
+                                onClick={() => onDismiss([mealNotice])}
                               >
                                 Dismiss
                               </Button>
@@ -731,7 +754,7 @@ export function NotificationPanel({
                               <p className={`text-sm font-semibold ${isVerified ? "text-emerald-100" : "text-red-100"}`}>{docNotice.title}</p>
                             </div>
                             <p className={`text-xs ${isVerified ? "text-emerald-100/90" : "text-red-100/90"}`}>{docNotice.message}</p>
-                            <div className="flex justify-end">
+                            <div className="flex justify-end gap-2">
                               <Button
                                 variant={isVerified ? "soft-success" : "soft-danger"} size="sm"
                                 
@@ -743,6 +766,13 @@ export function NotificationPanel({
                                 }}
                               >
                                 Review document <ArrowUpRight size={13} />
+                              </Button>
+                              <Button
+                                variant="outline"
+                                className="h-8 border-border bg-muted/30 text-xs text-foreground hover:bg-muted/50"
+                                onClick={() => onDismiss([docNotice])}
+                              >
+                                Dismiss
                               </Button>
                             </div>
                           </div>
@@ -794,7 +824,7 @@ export function NotificationPanel({
                               <Button
                                 variant="outline"
                                 className="h-8 border-border bg-muted/30 text-xs text-foreground hover:bg-muted/50"
-                                onClick={() => onRemoveNotification(lowStockNotice.notification_id)}
+                                onClick={() => onDismiss([lowStockNotice])}
                               >
                                 Dismiss
                               </Button>
@@ -827,13 +857,16 @@ export function NotificationPanel({
                               </p>
                             </div>
                             {/* ✅ CHANGED: "To Be Paid" badge instead of plain dot */}
-                            <Badge
-                              variant="outline"
-                              className="flex items-center gap-1 border-amber-400/50 bg-amber-500/10 text-xs text-amber-300"
-                            >
-                              <Wallet className="w-3 h-3" />
-                              To Be Paid
-                            </Badge>
+                            <div className="flex items-center gap-1">
+                              <Badge
+                                variant="outline"
+                                className="flex items-center gap-1 border-amber-400/50 bg-amber-500/10 text-xs text-amber-300"
+                              >
+                                <Wallet className="w-3 h-3" />
+                                To Be Paid
+                              </Badge>
+                              {dismissRequest(payNotice)}
+                            </div>
                           </div>
 
                           {/* Customer Name */}
@@ -918,6 +951,11 @@ export function NotificationPanel({
                     )
                   })}
                 </div>
+              )}
+              {hiddenRequestCount > 0 && (
+                <p role="status" className="mt-2 text-center text-xs text-muted-foreground">
+                  {hiddenRequestCount === 1 ? "1 dismissed request is" : `${hiddenRequestCount} dismissed requests are`} still waiting for an answer on the Overview page.
+                </p>
               )}
               <SessionExtensionWorkspace/>
             </div>
