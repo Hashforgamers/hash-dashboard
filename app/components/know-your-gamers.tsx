@@ -11,6 +11,7 @@ import { useAccess } from "@/app/context/AccessContext"
 import { GamerProfileSheet, tierBadgeVariant } from "@/app/components/gamer-profile-sheet"
 import { Badge } from "@/components/ui/badge"
 import GamerCampaignDialog from "@/app/components/gamer-campaign-dialog"
+import { NumberStatusBadge, useNumberStatus } from "@/app/components/whatsapp-number-status"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { readEnumParam, readStringParam, updateSearchParams } from "@/lib/deeplink"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
@@ -158,6 +159,8 @@ export function KnowYourGamers() {
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
   }
 
+  const { numbers, refresh: refreshNumbers } = useNumberStatus(vendorId, gamerData.map((gamer) => String(gamer.contact || "")), can("booking.manage") || can("account.manage"))
+
   const filteredData = gamerData.filter((gamer) => {
     const term = searchTerm.trim().toLowerCase()
     const matchesSearch =
@@ -244,6 +247,7 @@ export function KnowYourGamers() {
                 <div>
                   <p className="text-sm font-semibold text-primary">{gamer.name}</p>
                   <p className="text-xs text-muted-foreground">#{gamer.id} · {gamer.contact}</p>
+                  <NumberStatusBadge status={numbers[String(gamer.contact || "")]} />
                 </div>
                 <Badge variant={tierBadgeVariant(gamer.membershipTier)}>{gamer.membershipTier}</Badge>
               </button>
@@ -320,7 +324,7 @@ export function KnowYourGamers() {
                 <tr key={gamer.id} className="dashboard-module-row cursor-pointer" onClick={() => openGamer(gamer.id)} title="Open booking history">
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-foreground">{gamer.id}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm font-semibold text-primary">{gamer.name}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-sm text-foreground">{gamer.contact}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-sm text-foreground">{gamer.contact}<span className="ml-2"><NumberStatusBadge status={numbers[String(gamer.contact || "")]} /></span></td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-foreground">{gamer.totalSlots}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-foreground">₹{gamer.totalAmount.toLocaleString()}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-foreground">₹{gamer.averagePerSlot}</td>
@@ -349,7 +353,7 @@ export function KnowYourGamers() {
           gamers={gamerData}
           filtered={searchTerm || selectedTier !== "all" ? filteredData : null}
           single={promotionGamer}
-          onOpenChange={open => { setCampaignOpen(open); if (!open) setPromotionGamer(null) }}
+          onOpenChange={open => { setCampaignOpen(open); if (!open) { setPromotionGamer(null); refreshNumbers() } }}
         />
       )}
     </div>

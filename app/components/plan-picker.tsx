@@ -1,7 +1,7 @@
 "use client";
 import {Check, Minus, Plus, Sparkles} from "lucide-react";
 import {Button} from "@/components/ui/button";
-import {CYCLES, Cycle, PLAN_FEATURES, Plan, bestSaving, isShared, money, planPrice, recommendPlan, unitWord} from "@/lib/plans";
+import {CYCLES, Cycle, PLAN_FEATURES, Plan, bestSaving, includedMessages, isShared, money, planPrice, recommendPlan, unitWord} from "@/lib/plans";
 
 export type PlanAction = {label: string; disabled?: boolean; note?: string};
 
@@ -88,6 +88,7 @@ export function PlanPicker({plans, cycle, onCycle, stations, onStations, current
                 <p className={`text-base font-bold ${look.number}`}>{included} {unitWord(sharedPlan, included)}</p>
                 <p className="mt-0.5 text-muted-foreground">{qty > 0 ? `${plan.pc_limit} included + ${qty} extra at ${money(extraPrice)}/mo each` : sharedPlan ? "Any mix, with PC kiosk and TV lock" : "With PC kiosk lock"}</p>
                 <ul className="mt-4 space-y-2.5 border-t border-border pt-4">
+                  {includedMessages(plan) > 0 && <li className="flex items-start gap-2"><Check className={`mt-0.5 h-4 w-4 shrink-0 ${look.tick}`} />{includedMessages(plan).toLocaleString("en-IN")} WhatsApp messages every month</li>}
                   {bullets.map((text, i) => (
                     <li key={i} className={`flex items-start gap-2 ${/^everything in/i.test(text) ? "font-medium" : ""}`}><Check className={`mt-0.5 h-4 w-4 shrink-0 ${look.tick}`} />{text}</li>
                   ))}
@@ -106,6 +107,7 @@ export function PlanPicker({plans, cycle, onCycle, stations, onStations, current
               <thead className="text-xs text-muted-foreground"><tr><th scope="col" className="px-4 py-2.5 font-medium">Feature</th>{plans.map((plan) => <th scope="col" key={plan.code} className="w-24 px-3 py-2.5 text-center font-medium">{plan.name}</th>)}</tr></thead>
               <tbody className="divide-y divide-border">
                 <tr><th scope="row" className="px-4 py-2.5 font-normal">{shared ? "PCs and consoles included" : "PCs included"}</th>{plans.map((plan) => <td key={plan.code} className="px-3 py-2.5 text-center font-medium tabular-nums">{plan.pc_limit}</td>)}</tr>
+                {plans.some((plan) => includedMessages(plan) > 0) && <tr><th scope="row" className="px-4 py-2.5 font-normal">WhatsApp messages every month<span className="block text-xs text-muted-foreground">Unused messages stay in your balance</span></th>{plans.map((plan) => <td key={plan.code} className="px-3 py-2.5 text-center font-medium tabular-nums">{includedMessages(plan) > 0 ? includedMessages(plan).toLocaleString("en-IN") : <Minus aria-label="Not included" className="mx-auto h-4 w-4 text-zinc-600" />}</td>)}</tr>}
                 {PLAN_FEATURES.map((row) => (
                   <tr key={row.label}>
                     <th scope="row" className="px-4 py-2.5 font-normal">{row.label}<span className="block text-xs text-muted-foreground">{row.hint}</span></th>

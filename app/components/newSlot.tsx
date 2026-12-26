@@ -185,6 +185,7 @@ import { freeTime, memberCode, useMemberQuote, useMembership } from "@/lib/membe
 import SplitPaymentInput from "./split-payment-input"
 import { SPLIT_LABELS, splitState, squadPlayers, type SplitDraft } from "@/lib/split-payment"
 import { BookingMembershipPanel, SALE_MODES, useBookingMembershipSale } from "./booking-membership"
+import { WhatsAppConfirmationSwitch } from "@/app/components/whatsapp-number-status"
 import { TimeField } from "@/app/components/time-field"
 import {
   normalizeConsoleSlug as normalizeCatalogSlug,
@@ -618,6 +619,7 @@ export function SlotBookingForm({
   const [name, setName] = useState<string>('')
   const [email, setEmail] = useState<string>('')
   const [phone, setPhone] = useState<string>('')
+  const [sendWhatsApp, setSendWhatsApp] = useState(true)
   const [paymentType, setPaymentType] = useState<string>('Cash')
   const [splitDraft, setSplitDraft] = useState<SplitDraft>({})
   useEffect(() => {
@@ -942,7 +944,7 @@ export function SlotBookingForm({
   // so the next booking starts clean. Time and station are reset on open.
   useEffect(() => {
     if (isOpen) return
-    setName(""); setEmail(""); setPhone("")
+    setName(""); setEmail(""); setPhone(""); setSendWhatsApp(true)
     setFamilyMode(false); setFamily(null)
     setPhoneSuggestions([]); setNameSuggestions([]); setEmailSuggestions([]); setFocusedInput(""); setSuggestionError("")
     setIsSquadMode(false); setSquadPlayerCount(2); setSquadMembers([]); setSquadMemberSuggestions({}); setFocusedSquadMemberId(null)
@@ -2399,6 +2401,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         userId: soldPlan?.userId ?? matchedPrimaryUser?.id ?? null,
         // An extension inherits this from the booking it extends.
         staffFamilyMemberId: family && !isExtend ? family.memberId : undefined,
+        whatsappConfirmation: sendWhatsApp ? undefined : false,
         bookedDate: normalizeBookedDate(selectedSlots[0]?.date || ''),
         slotId: selectedSlots.map(slot => slot.slot_id),
         // UPI QR bookings start as pay-after-session; the QR payment then marks them paid.
@@ -3358,6 +3361,9 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
               {paymentHint && <p className="mt-1.5 text-xs text-muted-foreground">{paymentHint}</p>}
               {errors.payment && <p className="mt-1.5 text-xs text-red-500">{errors.payment}</p>}
             </div>
+            {bookingFieldConfig.phone.visible && !family && !isExtend && (
+              <WhatsAppConfirmationSwitch vendorId={settingsVendorId || null} phone={phone} checked={sendWhatsApp} onChange={setSendWhatsApp} disabled={isSubmitting} />
+            )}
             <Button type="submit" form="slot-booking-form" disabled={confirmBlocked} className="ui-action-primary h-12 w-full gap-2 text-base font-semibold disabled:opacity-50">
               {isSubmitting ? <><Loader2 className="h-4 w-4 animate-spin" />Booking…</> : <><CheckCircle className="h-4 w-4" />{priceKnown ? `Confirm · ${formatRupees(collectTotal)}` : "Confirm"}<kbd className="ml-1 hidden rounded border border-white/25 px-1.5 text-[10px] font-medium opacity-80 sm:inline">↵</kbd></>}
             </Button>
