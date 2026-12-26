@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
-  AlertTriangle, BarChart3, CheckCircle2, CircleDot, ExternalLink, Megaphone, Rocket, Eye, EyeOff, Heart, ImagePlus, Images, Instagram, Loader2,
+  AlertTriangle, BarChart3, CheckCircle2, ChevronRight, CircleDot, ExternalLink, Megaphone, Rocket, Eye, EyeOff, Heart, Home, ImagePlus, Images, Instagram, Loader2,
   LogOut, MessageCircle, MessagesSquare, MoreHorizontal, MousePointerClick, Play, RefreshCw, Send, Trash2, UserPlus, Users, X,
 } from "lucide-react";
 import { SectionTabs, SectionTitle } from "@/app/components/section-tabs";
@@ -18,18 +18,19 @@ import {
   ago, compact, igCall, InstagramApiError, IgComment, IgConversation, IgInsights, IgMedia, IgPost, IgPostKind, IgStatus, IgThread,
   AdsStatus, change, IgAction, IgGrowth, replyActions, waitingChats,
 } from "@/lib/instagram-api";
-import { ComposerPreset, GrowthPanel, markIdeaUsed } from "@/app/components/instagram-growth";
+import { Choice, ComposerPreset, GrowthPanel, markIdeaUsed, ResultsCard } from "@/app/components/instagram-growth";
 import { Ads, ContentPerformance, PostInsights, Stories } from "@/app/components/instagram-business";
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
-type Tab = "overview" | "posts" | "stories" | "comments" | "messages" | "ads";
-const TABS: { id: Tab; label: string; icon: typeof BarChart3 }[] = [
-  { id: "overview", label: "Overview", icon: BarChart3 },
-  { id: "posts", label: "Posts", icon: Images },
-  { id: "stories", label: "Stories", icon: CircleDot },
-  { id: "comments", label: "Comments", icon: MessageCircle },
-  { id: "messages", label: "Messages", icon: MessagesSquare },
-  { id: "ads", label: "Ads & boosts", icon: Megaphone },
+type Tab = "overview" | "results" | "posts" | "stories" | "comments" | "messages" | "ads";
+/** The five tabs. Two of them hold a pair of screens, picked with a small switch at the top. */
+type Group = "home" | "posts" | "inbox" | "results" | "ads";
+const GROUPS: { id: Group; label: string; icon: typeof BarChart3; tabs: { id: Tab; label: string }[] }[] = [
+  { id: "home", label: "Home", icon: Home, tabs: [{ id: "overview", label: "Home" }] },
+  { id: "posts", label: "Posts", icon: Images, tabs: [{ id: "posts", label: "Posts" }, { id: "stories", label: "Stories" }] },
+  { id: "inbox", label: "Inbox", icon: MessagesSquare, tabs: [{ id: "messages", label: "Messages" }, { id: "comments", label: "Comments" }] },
+  { id: "results", label: "Results", icon: BarChart3, tabs: [{ id: "results", label: "Results" }] },
+  { id: "ads", label: "Ads", icon: Megaphone, tabs: [{ id: "ads", label: "Ads" }] },
 ];
 const CAPTION_LIMIT = 2200;
 
@@ -101,45 +102,6 @@ function ConnectCard({ configured, busy, onConnect }: { configured: boolean; bus
 
 /** Instagram's own logo colours: used only for the brand marks (logo tile, profile ring), inline because the shell flattens gradient classes. */
 export const IG_BRAND: React.CSSProperties = { background: "radial-gradient(circle at 30% 110%, #fdf497 0%, #fd5949 45%, #d6249f 60%, #285AEB 95%)" };
-
-function ProfileBar({ status }: { status: IgStatus }) {
-  const p = status.profile;
-  const username = p?.username || status.username;
-  const renews = status.token_expires_at ? Math.max(0, Math.round((Date.parse(status.token_expires_at) - Date.now()) / 864e5)) : null;
-  return (
-    <section className="relative overflow-hidden rounded-2xl border border-white/[0.07] bg-[var(--dash-module-surface-bg)]">
-      <div className="relative flex flex-wrap items-center gap-5 px-5 py-5">
-        <span className="rounded-full p-[2.5px]" style={IG_BRAND}>
-          {p?.profile_picture_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={p.profile_picture_url} alt="" className="h-16 w-16 rounded-full border-[3px] border-background object-cover" />
-          ) : (
-            <span className="flex h-16 w-16 items-center justify-center rounded-full border-[3px] border-background bg-muted"><Instagram className="h-6 w-6 text-muted-foreground" aria-hidden /></span>
-          )}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="truncate text-lg font-semibold tracking-tight text-foreground">{p?.name || `@${username}`}</p>
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-400 ring-1 ring-emerald-400/20">
-              <CheckCircle2 className="h-3 w-3" aria-hidden />Connected
-            </span>
-          </div>
-          <a href={`https://instagram.com/${username}`} target="_blank" rel="noreferrer" className="text-sm text-muted-foreground hover:text-foreground">@{username}</a>
-          {p?.biography && <p className="mt-1.5 line-clamp-2 max-w-xl whitespace-pre-line text-xs leading-relaxed text-muted-foreground">{p.biography}</p>}
-          {renews != null && <p className="mt-1.5 text-[11px] text-muted-foreground/80">Login renews automatically · {renews} days left on the current one</p>}
-        </div>
-        <dl className="grid grid-cols-3 divide-x divide-white/[0.07] rounded-xl border border-white/[0.07] bg-black/20">
-          {[["Followers", p?.followers_count], ["Following", p?.follows_count], ["Posts", p?.media_count]].map(([label, value]) => (
-            <div key={label as string} className="flex flex-col-reverse px-5 py-2.5 text-center">
-              <dt className="text-[11px] font-medium text-muted-foreground">{label as string}</dt>
-              <dd className="text-xl font-semibold tabular-nums tracking-tight text-foreground">{compact(value as number | null | undefined)}</dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-    </section>
-  );
-}
 
 /* ------------------------------------------------------------------ overview */
 
@@ -254,8 +216,9 @@ function ReachChart({ points }: { points: { date: string; value: number }[] }) {
   );
 }
 
-function Overview({ vendorId, reloadKey, replies, onCompose, onBoost, onTab }: {
-  vendorId: string; reloadKey: number; replies: IgAction[]; onCompose: (preset: ComposerPreset) => void; onBoost: (item: IgMedia) => void; onTab: (tab: Tab) => void;
+/** Home and Results read the same numbers, so they share this and switching between them is instant. */
+function Overview({ view, vendorId, reloadKey, replies, onCompose, onBoost, onTab }: {
+  view: "home" | "results"; vendorId: string; reloadKey: number; replies: IgAction[]; onCompose: (preset: ComposerPreset) => void; onBoost: (item: IgMedia) => void; onTab: (tab: Tab) => void;
 }) {
   const [days, setDays] = useState<7 | 28>(7);
   const [growth, setGrowth] = useState<IgGrowth | null>(null);
@@ -282,43 +245,42 @@ function Overview({ vendorId, reloadKey, replies, onCompose, onBoost, onTab }: {
     return () => { live = false; };
   }, [vendorId, days, reloadKey]);
 
+  const reach = { now: data?.totals.reach, before: data?.previous?.reach };
+  if (view === "home") return (
+    <div className="max-w-4xl space-y-4">
+      <GrowthPanel vendorId={vendorId} data={growth} error={growthError} replies={replies} reach={reach} onCompose={onCompose} onBoost={onBoost} onTab={onTab} />
+    </div>
+  );
   return (
-    <div className="space-y-5">
-      <GrowthPanel vendorId={vendorId} days={growth?.days ?? days} data={growth} error={growthError} replies={replies}
-        reach={{ now: data?.totals.reach, before: data?.previous?.reach }} onCompose={onCompose} onBoost={onBoost} onTab={onTab} />
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold tracking-tight text-foreground">Performance</h2>
-          <p className="text-xs text-muted-foreground">Last {days} days{data?.previous?.reach ? `, compared with the ${days} days before` : ""}.</p>
-        </div>
-        <div className="inline-flex rounded-xl border border-white/[0.07] bg-white/[0.025] p-1" role="tablist" aria-label="Period">
-          {([7, 28] as const).map((d) => (
-            <button key={d} role="tab" aria-selected={days === d} onClick={() => setDays(d)}
-              className={`rounded-lg px-3 py-1 text-xs font-medium transition ${days === d ? "bg-white/[0.09] text-foreground ring-1 ring-white/[0.08]" : "text-muted-foreground hover:text-foreground"}`}>
-              {d} days
-            </button>
-          ))}
-        </div>
-      </div>
+    <div className="space-y-4">
+      <Choice label="Period" value={String(days) as "7" | "28"} onChange={(d) => setDays(d === "7" ? 7 : 28)} options={[{ id: "7", label: "Last 7 days" }, { id: "28", label: "Last 28 days" }]} />
+      {growthError && <Banner tone="error">{growthError}</Banner>}
+      {growth && <ResultsCard vendorId={vendorId} data={growth} reach={reach} days={growth.days} />}
       {error && <Banner tone="error">{error}</Banner>}
       {loading && !data ? <Spinner label="Loading insights…" /> : data && (
         <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            <Stat label="Accounts reached" value={data.totals.reach} before={data.previous?.reach} hint="Saw your posts or profile" icon={Users} tint="violet" />
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat label="Views" value={data.totals.views} before={data.previous?.views} hint="Times your content was seen" icon={Eye} tint="sky" />
-            <Stat label="Engaged accounts" value={data.totals.accounts_engaged} before={data.previous?.accounts_engaged} hint="Liked, commented, saved or shared" icon={Heart} tint="pink" />
-            <Stat label="Interactions" value={data.totals.total_interactions} before={data.previous?.total_interactions} hint="Likes, comments, saves, shares" icon={MessageCircle} tint="orange" />
+            <Stat label="Interactions" value={data.totals.total_interactions} before={data.previous?.total_interactions}
+              hint={data.totals.accounts_engaged != null ? `Likes, comments, saves and shares from ${compact(data.totals.accounts_engaged)} people` : "Likes, comments, saves and shares"} icon={Heart} tint="pink" />
             <Stat label="Contact taps" value={data.totals.profile_links_taps} hint="Call, email, text and directions buttons" icon={MousePointerClick} tint="amber" />
             {data.follows && <Stat label="New followers" value={data.follows.followed} icon={UserPlus} tint="emerald"
               hint={<NetFollowers followed={data.follows.followed ?? 0} unfollowed={data.follows.unfollowed ?? 0} />} />}
           </div>
-          {data.reach_daily.length > 1 && <ReachChart points={data.reach_daily} />}
-          <div className="grid gap-3 lg:grid-cols-3">
-            <Bars title="Top cities of followers" rows={data.audience.city} />
-            <Bars title="Followers by age" rows={data.audience.age} />
-            <Bars title="Followers by gender" rows={data.audience.gender} />
-          </div>
           <ContentPerformance vendorId={vendorId} />
+          <details className="group">
+            <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-primary hover:underline [&::-webkit-details-marker]:hidden">
+              <ChevronRight className="h-4 w-4 transition-transform group-open:rotate-90" aria-hidden />Daily reach and who follows you
+            </summary>
+            <div className="mt-3 space-y-3">
+              {data.reach_daily.length > 1 && <ReachChart points={data.reach_daily} />}
+              <div className="grid gap-3 lg:grid-cols-3">
+                <Bars title="Top cities of followers" rows={data.audience.city} />
+                <Bars title="Followers by age" rows={data.audience.age} />
+                <Bars title="Followers by gender" rows={data.audience.gender} />
+              </div>
+            </div>
+          </details>
         </>
       )}
     </div>
@@ -994,11 +956,11 @@ export function InstagramManager() {
   const replyList = useMemo(() => replyActions(replies.chats, replies.comments), [replies]);
   const actions = connected && vendorId ? (
     <>
-      <Button variant="outline" onClick={() => compose("story")} disabled={!!status?.needs_reconnect}><CircleDot aria-hidden />Story</Button>
       <Button onClick={() => compose("image")} disabled={!!status?.needs_reconnect}><ImagePlus aria-hidden />New post</Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild><Button variant="outline" size="icon" aria-label="More Instagram options"><MoreHorizontal aria-hidden /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <DropdownMenuItem disabled={!!status?.needs_reconnect} onSelect={() => compose("story")}><CircleDot className="mr-2 h-4 w-4" aria-hidden />Add a story</DropdownMenuItem>
           {status?.profile?.username && <DropdownMenuItem asChild><a href={`https://instagram.com/${status.profile.username}`} target="_blank" rel="noreferrer"><ExternalLink className="mr-2 h-4 w-4" aria-hidden />Open in Instagram</a></DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => void connect()}><RefreshCw className="mr-2 h-4 w-4" aria-hidden />Reconnect</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void disconnect()} className="text-red-300 focus:text-red-200"><LogOut className="mr-2 h-4 w-4" aria-hidden />Disconnect</DropdownMenuItem>
@@ -1007,13 +969,22 @@ export function InstagramManager() {
     </>
   ) : undefined;
 
-  const tabs = connected ? <SectionTabs label="Instagram" tabs={TABS.map((t) => (t.id === "messages" ? { ...t, badge: replies.chats?.count, badgeTone: "warn" as const }
-    : t.id === "comments" ? { ...t, badge: replies.comments, badgeTone: "warn" as const } : t))} value={tab} onChange={setTab} /> : undefined;
+  const group = GROUPS.find((g) => g.tabs.some((t) => t.id === tab)) ?? GROUPS[0];
+  const waiting: Partial<Record<Tab, number>> = { messages: replies.chats?.count ?? 0, comments: replies.comments ?? 0 };
+  const waitingIn = (list: { id: Tab }[]) => list.reduce((sum, t) => sum + (waiting[t.id] ?? 0), 0);
+  // Inbox opens on whichever side has someone waiting, messages first because Instagram closes them after a day.
+  const openGroup = (id: Group) => { const g = GROUPS.find((x) => x.id === id)!; setTab((g.tabs.find((t) => waiting[t.id]) ?? g.tabs[0]).id); };
+  const tabs = connected ? <SectionTabs label="Instagram" tabs={GROUPS.map((g) => ({ id: g.id, label: g.label, icon: g.icon, badge: waitingIn(g.tabs), badgeTone: "warn" as const }))}
+    value={group.id} onChange={openGroup} /> : undefined;
+  const username = status?.profile?.username || status?.username;
+  const followers = status?.profile?.followers_count;
+  const description = connected && username ? `@${username}${followers != null ? ` · ${compact(followers)} followers` : ""}`
+    : "Grow your cafe on Instagram: insights, posts, stories, DMs and ads in one place.";
 
   return (
     <>
       <header className="feature-page-header hash-page-header space-y-4">
-        <SectionTitle icon={Instagram} tint="instagram" title="Instagram" description="Grow your cafe on Instagram: insights, posts, stories, DMs and ads in one place." actions={actions} />
+        <SectionTitle icon={Instagram} tint="instagram" title="Instagram" description={description} actions={actions} />
         {tabs}
       </header>
       {/* Once connected, "Do this next" replaces the general tips. */}
@@ -1044,10 +1015,11 @@ export function InstagramManager() {
                       <Button size="sm" variant="soft-warning" onClick={connect} disabled={busy}>Reconnect Instagram</Button></span>
                   </Banner>
                 )}
-                {tab === "overview" && <ProfileBar status={status} />}
                 {!status.needs_reconnect && (
                   <>
-                    {tab === "overview" && <Overview vendorId={vendorId} reloadKey={reloadKey} replies={replyList} onCompose={composeWith} onTab={setTab}
+                    {group.tabs.length > 1 && <Choice label={group.label} value={tab} onChange={setTab}
+                      options={group.tabs.map((t) => ({ id: t.id, label: waiting[t.id] ? `${t.label} (${waiting[t.id]})` : t.label }))} />}
+                    {(tab === "overview" || tab === "results") && <Overview view={tab === "overview" ? "home" : "results"} vendorId={vendorId} reloadKey={reloadKey} replies={replyList} onCompose={composeWith} onTab={setTab}
                       onBoost={(m) => { setBoostTarget(m); setTab("ads"); }} />}
                     {tab === "posts" && <Posts vendorId={vendorId} reloadKey={reloadKey} pending={pending} onBoost={(m) => { setBoostTarget(m); setTab("ads"); }} />}
                     {tab === "stories" && <Stories vendorId={vendorId} onNew={() => compose("story")} />}
