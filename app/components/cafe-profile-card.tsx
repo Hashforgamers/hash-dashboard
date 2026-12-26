@@ -26,13 +26,15 @@ interface Props {
   logo: string;
   hasLogo: boolean;
   photos: string[];
+  /** Null until it is loaded: the checklist then leaves it out. */
+  publicProfile: { about: string; social_links: Record<string, string> } | null;
   uploading: boolean;
   uploadMessage: string | null;
   onUpload: (event: React.ChangeEvent<HTMLInputElement>) => void;
   onOpenSection: (section: string) => void;
 }
 
-export function CafeProfileCard({ vendorId, profile, business, hours, logo, hasLogo, photos, uploading, uploadMessage, onUpload, onOpenSection }: Props) {
+export function CafeProfileCard({ vendorId, profile, business, hours, logo, hasLogo, photos, publicProfile, uploading, uploadMessage, onUpload, onOpenSection }: Props) {
   const api = useApiClient();
   const { consoles, refreshConsoles, vendorId: loadedVendorId } = useDashboardData();
   const { format } = useTimeFormat();
@@ -84,8 +86,11 @@ export function CafeProfileCard({ vendorId, profile, business, hours, logo, hasL
     !business.phone && { label: "Add a phone number", section: "Business Details" },
     !address && { label: "Add your address", section: "Business Details" },
     !(Number(business.latitude) && Number(business.longitude)) && { label: "Pin your location", section: "Business Details" },
+    publicProfile && !Object.keys(publicProfile.social_links).length && { label: "Add your social accounts", section: "About & Social Accounts" },
+    publicProfile && !publicProfile.about && { label: "Say something about your café", section: "About & Social Accounts" },
   ].filter(Boolean) as { label: string; section: string | null }[];
   const next = missing[0];
+  const steps = publicProfile ? 8 : 6;
 
   const rows = [
     { icon: Clock, text: weeklyHours(hours, format), label: "Opening hours" },
@@ -151,8 +156,8 @@ export function CafeProfileCard({ vendorId, profile, business, hours, logo, hasL
 
         {next && (
           <div className="border-t border-border pt-3 text-xs">
-            <div className="flex justify-between text-muted-foreground"><span>Profile</span><span>{6 - missing.length} of 6 done</span></div>
-            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${((6 - missing.length) / 6) * 100}%` }} /></div>
+            <div className="flex justify-between text-muted-foreground"><span>Profile</span><span>{steps - missing.length} of {steps} done</span></div>
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${((steps - missing.length) / steps) * 100}%` }} /></div>
             {next.section
               ? <button type="button" onClick={() => onOpenSection(next.section!)} className="mt-2 text-primary hover:underline">{next.label}</button>
               : <label htmlFor="profile-image-upload" className="mt-2 block cursor-pointer text-primary hover:underline">{next.label}</label>}

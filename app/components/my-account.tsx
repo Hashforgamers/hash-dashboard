@@ -54,6 +54,7 @@ import { FlexBookingSettings } from "@/app/components/flex-booking-settings";
 import { UnusedTimeSettings } from "@/app/components/unused-time-settings";
 import { CafeBookingLink } from "@/app/components/cafe-booking-link";
 import { CafeProfileCard } from "@/app/components/cafe-profile-card";
+import { CafeSocialSettings, useCafePublicProfile } from "@/app/components/cafe-social-settings";
 import { lengthError, nameError, phoneError, urlError } from "@/lib/validation";
 import { originalPhoto, photo } from "@/lib/photo";
 
@@ -71,6 +72,7 @@ const businessFieldError = (key: string, value: string) => {
 const ACCOUNT_NAV_GROUPS = [
   { title: "Café profile", items: [
     { icon: Building2, label: "Business Details" },
+    { icon: Globe, label: "About & Social Accounts" },
     { icon: ImageIcon, label: "Cafe Gallery" },
     { icon: Clock, label: "Operating Hours" },
     { icon: FileCheck, label: "Verified Documents" },
@@ -142,6 +144,7 @@ export function MyAccount() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [vendorId, setVendorId] = useState(null);
+  const publicProfile = useCafePublicProfile(vendorId);
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
   const [previewDocument, setPreviewDocument] = useState<string | null>(null);
   const [previewDocumentName, setPreviewDocumentName] = useState<string>("");
@@ -1724,6 +1727,7 @@ const ToggleSwitch = ({
                 logo={profileImage || HFG_DEFAULT_LOGO}
                 hasLogo={Boolean(profileImage) && profileImage !== HFG_DEFAULT_LOGO}
                 photos={cafeImages}
+                publicProfile={publicProfile.profile}
                 uploading={uploadingProfile}
                 uploadMessage={profileUploadMessage}
                 onUpload={handleProfileImageUpload}
@@ -1783,6 +1787,9 @@ const ToggleSwitch = ({
 {page === "Keyboard Shortcuts" && <CafeKeyboardShortcuts />}
 {page === "Time Format" && <TimeFormatSettings />}
 {page === "Booking Link & QR" && <CafeBookingLink />}
+{page === "About & Social Accounts" && (
+  <CafeSocialSettings vendorId={vendorId} cafeName={cafeProfile?.name} profile={publicProfile.profile} failed={publicProfile.failed} onRetry={publicProfile.retry} onSaved={publicProfile.setProfile} />
+)}
 {page === "Session Timing" && <><FlexBookingSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /><UnusedTimeSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /></>}
 
  {page === "Cafe Gallery" && (
