@@ -2,6 +2,7 @@
 
 import { jwtDecode } from "jwt-decode"
 import { BOOKING_URL, DASHBOARD_URL, LOGIN_URL, USER_ONBOARD_URL, VENDOR_ONBOARD_URL } from "@/src/config/env"
+import { gatewayFetch, isGatewayUrl } from "@/lib/api-gateway"
 import { DEMO_MODE, clearDemoSession, isLocalDemoToken } from "@/lib/demo"
 
 const DEMO_BACKENDS = [DASHBOARD_URL, BOOKING_URL, VENDOR_ONBOARD_URL, USER_ONBOARD_URL]
@@ -91,12 +92,13 @@ function isLoginAuthEndpoint(url: string) {
 // Refresh calls bypass auth interceptors to avoid recursive refresh/deadlocks.
 async function requestRenewal(url: string, token: string, method = "POST") {
   const send = window.__hashOriginalFetch || window.fetch.bind(window)
-  const response = await send(url, {
+  const init: RequestInit = {
     method,
     signal: AbortSignal.timeout(12_000),
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json",
       "X-Client-Source": "dashboard", "X-Skip-Auth-Refresh": "1" },
-  })
+  }
+  const response = await (isGatewayUrl(url) ? gatewayFetch(url, init, send) : send(url, init))
   return { response, payload: await response.json().catch(() => null) }
 }
 

@@ -1,8 +1,9 @@
 "use client"
 
-import axios, { AxiosError } from "axios"
+import axios from "axios"
 import { refuseInViewOnly } from "@/lib/view-only-axios"
 import { gatewayFetch, isGatewayUrl } from "@/lib/api-gateway"
+import { gatewayAdapter } from "@/lib/api-gateway-axios"
 import { ensureFreshLoginToken, getPreferredAuthToken, refreshLoginToken, renewRequestAuthorization, shouldAttachAuth } from "@/lib/auth-session"
 import { viewOnlyRefusal } from "@/lib/view-only"
 import { demoInstagramAnswer, demoJsonResponse, isLocalDemoToken, recordDemoWrite, shouldInterceptWrite } from "@/lib/demo"
@@ -62,7 +63,7 @@ export function installNetworkRuntime() {
 
   const originalFetch = window.fetch.bind(window)
   window.__hashOriginalFetch = originalFetch
-  // Encrypted gateway mode: backend calls are sealed and posted to /api/g.
+  // Gateway mode: backend calls are scrambled and posted to /api/g.
   const send = async (input: RequestInfo | URL, init: RequestInit, url: string) => {
     if (!isGatewayUrl(url)) return originalFetch(input, init)
     const body = init.body ?? (input instanceof Request && !["GET", "HEAD"].includes(input.method) ? await input.clone().text() : undefined)
@@ -186,32 +187,7 @@ export function installNetworkRuntime() {
     }
     if (isGatewayUrl(fullUrl)) {
       // Runs after every interceptor, so the final headers (auth included) are sealed.
-      config.adapter = async (cfg) => {
-        const target = axios.getUri(cfg)
-        const headers: Record<string, string> = {}
-        Object.entries((cfg.headers as any)?.toJSON?.() ?? cfg.headers ?? {}).forEach(([name, value]) => {
-          if (value != null && typeof value !== "object") headers[name] = String(value)
-        })
-        const res = await gatewayFetch(target, {
-          method: String(cfg.method || "get").toUpperCase(), headers,
-          body: cfg.data == null ? undefined : typeof cfg.data === "string" ? cfg.data : JSON.stringify(cfg.data),
-          signal: (cfg.signal as AbortSignal | undefined) ?? (cfg.timeout ? AbortSignal.timeout(cfg.timeout) : undefined),
-        }, originalFetch)
-        const text = await res.text()
-        let data: unknown = text
-        if ((res.headers.get("content-type") || "").includes("json") && text) {
-          try { data = JSON.parse(text) } catch { /* keep the text */ }
-        }
-        const responseHeaders: Record<string, string> = {}
-        res.headers.forEach((value, name) => { responseHeaders[name] = value })
-        const response = { data, status: res.status, statusText: res.statusText, headers: responseHeaders, config: cfg, request: {} }
-        const ok = cfg.validateStatus ? cfg.validateStatus(res.status) : res.status >= 200 && res.status < 300
-        if (!ok) {
-          throw new AxiosError(`Request failed with status code ${res.status}`,
-            res.status >= 500 ? AxiosError.ERR_BAD_RESPONSE : AxiosError.ERR_BAD_REQUEST, cfg as any, {}, response as any)
-        }
-        return response as any
-      }
+      config.adapter = (cfg) => gatewayAdapter(cfg, originalFetch)
     }
     if (config.headers && !config.headers.Authorization && shouldAttachAuth(url)) {
       await ensureFreshLoginToken(90)

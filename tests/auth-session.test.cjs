@@ -14,7 +14,7 @@ function fixture(fetch) {
   const window = {...target,fetch,dispatchEvent:e=>events.push(e.type),setInterval:fn=>{intervals.set(1,fn);return 1},clearInterval:id=>intervals.delete(id)};
   const document = {...target,hidden:false,cookie:''};
   const module = {exports:{}};
-  vm.runInNewContext(source,{exports:module.exports,module,require:name=>name==='jwt-decode'?{jwtDecode:t=>JSON.parse(Buffer.from(t,'base64').toString())}:{LOGIN_URL:'https://login.test',DASHBOARD_URL:'https://dashboard.test',isLocalDemoToken:()=>false},
+  vm.runInNewContext(source,{exports:module.exports,module,require:name=>name==='jwt-decode'?{jwtDecode:t=>JSON.parse(Buffer.from(t,'base64').toString())}:{LOGIN_URL:'https://login.test',DASHBOARD_URL:'https://dashboard.test',isLocalDemoToken:()=>false,isGatewayUrl:()=>false},
     window,document,localStorage,navigator:{onLine:true},AbortSignal,CustomEvent:class {constructor(type){this.type=type}},Date,URL,Map});
   return {api:module.exports,data,events,listeners,intervals};
 }

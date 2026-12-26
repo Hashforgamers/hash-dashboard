@@ -1,3 +1,8 @@
+import { gatewayBuildEnv } from './scripts/gateway-env.mjs'
+
+// Must run before Next collects NEXT_PUBLIC_* values. The build's worker processes inherit them.
+Object.assign(process.env, gatewayBuildEnv(process.env))
+
 let userConfig = undefined
 try {
   userConfig = await import('./v0-user-next.config')
@@ -7,6 +12,11 @@ try {
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  poweredByHeader: false,
+  // Server only: read by app/api/g/route.ts and never referenced in browser code.
+  env: { GATEWAY_BUILD_KEY: process.env.GATEWAY_BUILD_KEY },
+  // Browser logs would repeat what the gateway hides.
+  compiler: { removeConsole: process.env.NODE_ENV === 'production' ? { exclude: ['error', 'warn'] } : false },
   eslint: {
     ignoreDuringBuilds: true,
   },
