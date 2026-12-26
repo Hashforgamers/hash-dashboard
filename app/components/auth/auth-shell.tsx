@@ -23,7 +23,7 @@ export function AuthShell({ children, wide = false, about = CAFE }: { children: 
       <main className="hx-auth-panel">
         <div className={wide ? "hx-auth-card wide" : "hx-auth-card"}>
           <div className="hx-auth-brand">
-            <Image src="/hash_for_gamer_logo.png" alt="" width={40} height={40} priority />
+            <Image src="/hash_for_gamer_logo.webp" alt="" width={40} height={40} priority />
             <div>
               <strong>Hash</strong>
               <span>{about.label}</span>

@@ -556,7 +556,7 @@ export default function SelectCafePage() {
         <div className="hx-arena-glow" aria-hidden="true" />
         <header className="hx-arena-top">
           <div className="hx-auth-brand">
-            <Image src="/hash_for_gamer_logo.png" alt="" width={36} height={36} priority />
+            <Image src="/hash_for_gamer_logo.webp" alt="" width={36} height={36} priority />
             <div>
               <strong>Hash</strong>
               <span>Cafe dashboard</span>

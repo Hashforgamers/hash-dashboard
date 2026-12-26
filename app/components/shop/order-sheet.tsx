@@ -11,6 +11,7 @@ import { shopCall } from "@/lib/shop/client"
 import type { ShopOrderDetail } from "@/lib/shop/shape"
 import { rupees, stageLabel, stageVariant } from "./shop-utils"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
+import { originalPhoto, photo } from "@/lib/photo"
 
 const when = (at: string | null | undefined, pattern = "dd MMM yyyy, HH:mm") => {
   if (!at) return ""
@@ -114,7 +115,7 @@ export function OrderSheet({ orderId, onClose, onChanged }: { orderId: string; o
                     <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-muted">
                       {item.thumbnail ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={item.thumbnail} alt="" className="h-full w-full object-cover" />
+                        <img src={photo(item.thumbnail, 160)} onError={originalPhoto(item.thumbnail)} loading="lazy" decoding="async" alt="" className="h-full w-full object-cover" />
                       ) : <div className="flex h-full items-center justify-center text-muted-foreground"><Package className="h-4 w-4" /></div>}
                     </div>
                     <div className="min-w-0 flex-1">

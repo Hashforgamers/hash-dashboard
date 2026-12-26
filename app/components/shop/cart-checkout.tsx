@@ -10,6 +10,7 @@ import { MAX_LINE_QTY, addressFromBuyer, type SavedAddress, type ShopAddress, ty
 import { addressLines, addressReady, belowMinimum, deliveryLabel, payButton, validateAddress, type AddressErrors, type PayStep } from "@/lib/shop/checkout-state"
 import { loadRazorpayScript } from "@/lib/razorpay"
 import { rupees } from "./shop-utils"
+import { originalPhoto, photo } from "@/lib/photo"
 
 const EMPTY: ShopAddress = { first_name: "", last_name: "", company: "", address_1: "", address_2: "", city: "", province: "", postal_code: "", phone: "" }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -304,7 +305,7 @@ export function CartCheckout({ cart, cartId, onCart, onBrowse, onOrdered }: Prop
                     <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-muted">
                       {item.thumbnail ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={item.thumbnail} alt="" className="h-full w-full object-cover" />
+                        <img src={photo(item.thumbnail, 160)} onError={originalPhoto(item.thumbnail)} loading="lazy" decoding="async" alt="" className="h-full w-full object-cover" />
                       ) : <div className="flex h-full items-center justify-center text-muted-foreground"><Package className="h-5 w-5" /></div>}
                     </div>
                     <div className="min-w-0 flex-1">

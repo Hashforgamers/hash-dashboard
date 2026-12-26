@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Medal } from "lucide-react";
+import { SectionSkeleton } from "@/components/ui/section-skeleton";
 import { confirmDialog } from "@/app/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { publishResults, savePoints, type PublishedWinner } from "@/lib/event-api";
@@ -65,7 +66,7 @@ export function ResultsTab({ detail, token, run, busy, winners }: TabProps & { w
     return <p className="py-10 text-center text-[13px] text-muted-foreground">{event.status === "draft" ? "Publish the tournament first." : "This tournament was canceled."}</p>;
   }
   if (!teams.length) return <p className="py-10 text-center text-[13px] text-muted-foreground">Nobody has entered yet.</p>;
-  if (winners === null) return <p className="py-10 text-center text-[13px] text-muted-foreground">Loading…</p>;
+  if (winners === null) return <SectionSkeleton rows={3} label="Loading results" />;
 
   if (published && !editing) {
     return (

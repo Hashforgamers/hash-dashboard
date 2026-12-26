@@ -190,7 +190,7 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
         >
           <div className="shell-sidebar-brand">
             <Image
-              src="/hash_for_gamer_logo.png"
+              src="/hash_for_gamer_logo.webp"
               alt="Hash For Gamers"
               width={28}
               height={28}

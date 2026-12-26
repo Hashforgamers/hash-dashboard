@@ -206,15 +206,23 @@ function ReviewsPageContent() {
 
   const handleToggleStatus = async (reviewId: string, status: "published" | "hidden") => {
     if (!token) return;
+    const previous = reviews.find((review) => review.id === reviewId)?.status;
+    const showStatus = (value: typeof status) =>
+      setReviews((rows) => rows.map((row) => (row.id === reviewId ? { ...row, status: value } : row)));
+    // Show the change at once; put it back if the server refuses.
+    showStatus(status);
     setActioningId(reviewId);
+    let saved = false;
     try {
       await updateReviewStatus(token, reviewId, status);
+      saved = true;
       await refreshReviews();
       await refreshSummary();
       setReviewsError(null);
       setSummaryError(null);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to update review status";
+      if (!saved && previous) showStatus(previous);
       setReviewsError(message);
     } finally {
       setActioningId(null);

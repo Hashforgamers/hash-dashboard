@@ -703,6 +703,12 @@ body {
   .profile-checklist-track, .profile-checklist-title span { display: none; }
 }
 
+/* A page fades in when it opens. Opacity only: a transform would move fixed dialogs. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-dashboard-scroll-root] > * { animation: page-fade 160ms ease-out; }
+}
+@keyframes page-fade { from { opacity: 0.35; } }
+
 /* Hash logo loader (matches the super-admin console). */
 .hash-loader-logo { animation: hash-loader-pulse 1.4s ease-in-out infinite; }
 @keyframes hash-loader-pulse { 50% { opacity: 0.45; transform: scale(0.96); } }

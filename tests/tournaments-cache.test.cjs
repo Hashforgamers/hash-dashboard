@@ -34,6 +34,7 @@ function harness() {
     '@/components/ui/hash-loader': { HashLoader: 'loader' },
     '@/components/ui/badge': { Badge: 'badge' },
     '@/app/components/smart-insights': { SmartInsights: 'insights' },
+    '@/lib/photo': { photo: (url) => url, originalPhoto: () => undefined },
     '@/lib/cafe-id': { cafeIdFromToken: () => 1 },
     '@/app/components/page-header': { PageHeader: 'header' },
     '@/lib/event-api': { withEffectiveEventStatus: e => e, listEvents: async () => {

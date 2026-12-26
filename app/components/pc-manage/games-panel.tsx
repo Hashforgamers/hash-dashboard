@@ -18,6 +18,7 @@ import { SectionSkeleton } from "@/components/ui/section-skeleton"
 import { launcherMonogram, type LauncherKey } from "@/lib/kiosk-settings"
 import type { StartOptions } from "@/lib/pc-remote-control"
 import { RemoteConnectDialog, RemoteDesktopView, type RemoteRequest } from "./remote-desktop"
+import { originalPhoto, photo } from "@/lib/photo"
 
 const STATE: Record<string, { tone: "ok" | "warn" | "bad" | "busy" | "off"; label: string }> = {
   up_to_date: { tone: "ok", label: "Up to date" }, update_available: { tone: "warn", label: "Update available" },
@@ -117,7 +118,7 @@ export function GamesPanel({ vendorId }: { vendorId: number }) {
               <div className={cn("flex flex-wrap items-center gap-3 px-4 py-3 transition hover:bg-white/[0.02]", expanded && "bg-white/[0.03]")}>
                 <button type="button" onClick={() => setOpen(expanded ? null : key)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                   {game.image_url
-                    ? <img src={game.image_url} alt="" className="h-12 w-[86px] shrink-0 rounded-lg object-cover ring-1 ring-white/10" />
+                    ? <img src={photo(game.image_url, 240)} onError={originalPhoto(game.image_url)} loading="lazy" decoding="async" alt="" className="h-12 w-[86px] shrink-0 rounded-lg object-cover ring-1 ring-white/10" />
                     : <span className="flex h-12 w-[86px] shrink-0 items-center justify-center rounded-lg bg-muted ring-1 ring-white/10"><Gamepad2 className="h-4 w-4 text-muted-foreground" /></span>}
                   <span className="min-w-0">
                     <span className="block truncate font-semibold tracking-tight">{game.name}</span>
@@ -363,7 +364,7 @@ function InstallDialog({ vendorId, game, pcs, onClose, onSent, onSignIn }: {
                     {results.map(r => (
                       <button key={`${r.store}:${r.game_id}`} type="button" onClick={() => setPick(r)}
                         className="group flex items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.02] p-2 text-left transition hover:border-primary/50 hover:bg-primary/[0.05]">
-                        {r.image_url ? <img src={r.image_url} alt="" className="h-11 w-[78px] shrink-0 rounded-lg object-cover ring-1 ring-white/10" />
+                        {r.image_url ? <img src={photo(r.image_url, 240)} onError={originalPhoto(r.image_url)} loading="lazy" decoding="async" alt="" className="h-11 w-[78px] shrink-0 rounded-lg object-cover ring-1 ring-white/10" />
                           : <span className="grid h-11 w-[78px] shrink-0 place-items-center rounded-lg bg-white/[0.04] ring-1 ring-white/10"><LauncherMark store={r.store} size="sm" /></span>}
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium">{r.name}</span>
