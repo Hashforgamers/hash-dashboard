@@ -10,7 +10,7 @@ import {DASHBOARD_URL} from "@/src/config/env";
 import {Button} from "@/components/ui/button";
 import {Badge} from "@/components/ui/badge";
 import {PlanPicker, type PlanAction} from "@/app/components/plan-picker";
-import {CYCLES, featureLabel, isLegacy, isShared, money as rupees, planPrice, unitWord, type Cycle, type Plan} from "@/lib/plans";
+import {CYCLES, PLAN_FEATURES, featureLabel, isLegacy, isShared, money as rupees, planPrice, unitWord, type Cycle, type Plan} from "@/lib/plans";
 import {noticeText} from "@/lib/plan-notice";
 import {confirmDialog} from "@/app/components/confirm-dialog";
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
@@ -325,14 +325,18 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
       return sameCycle ? {label: `Add ${qty - (terms.extra_pcs || 0)} ${unitWord(sharedNow, qty - (terms.extra_pcs || 0))}`} : {label: `Add ${unit}`, disabled: true, note: `Choose ${termsCycle.label} above to add ${unit} now`};
     }
     // Moving plans mid-period only works upwards and on the same billing period.
-    if (!sameCycle) return {label: `Upgrade to ${plan.name}`, disabled: true, note: `Choose ${termsCycle.label} above to upgrade now`};
+    // A plan that is no longer sold may already cover as much, so moving off it is not always an upgrade.
+    const bigger = plan.pc_limit + qty > limit || !legacyPlan || currentCode !== legacyPlan.code;
+    const move = `${bigger ? "Upgrade" : "Switch"} to ${plan.name}`;
+    if (!sameCycle) return {label: move, disabled: true, note: `You pay ${termsCycle.label.toLowerCase()} now. Choose ${termsCycle.label} above to change plan`};
     // Extra PCs can make a smaller plan cost more than the current one; that is still a move down.
     const smaller = Boolean(currentPlan && !isLegacy(currentPlan) && plan.pc_limit < currentPlan.pc_limit);
     if (smaller || Math.round(planPrice(plan, cycle, qty).total * 100) <= recurring || plan.pc_limit + qty < (terms.pc_limit || 0)) return {label: `Get ${plan.name}`, disabled: true, note: `You can move to this plan after ${date(paidThrough)}`};
-    return {label: `Upgrade to ${plan.name}`, note: "Pay only the difference until your renewal date"};
+    const loses = PLAN_FEATURES.filter((row) => row.key && terms.entitlements?.includes(row.key) && !(plan.features.entitlements || []).includes(row.key)).map((row) => row.label);
+    return {label: move, loses, note: `Today you pay only ${recurring > 0 ? "the price difference " : ""}for the days left until ${date(paidThrough)}`};
   }
 
-  const status: {label: string; tone: Tone} = autopay?.status === "pending" ? {label: "Payment retrying", tone: "warning"} : autopayOn ? {label: "Autopay on", tone: "success"} : {label: "Autopay off", tone: "info"};
+  const status: {label: string; tone: Tone} = autopay?.status === "pending" ? {label: "Payment retrying", tone: "warning"} : autopayOn ? {label: "Autopay on", tone: "success"} : {label: "Autopay off", tone: "neutral"};
 
   // Demo cafes are always open, so there is nothing to buy or renew.
   if (current?.demo_access) return (
@@ -372,8 +376,13 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
               {autopayOn
                 ? <>Renews automatically on {date(autopay?.next_charge_at || paidThrough)} for {money(autopay?.amount_paise || recurring)}{method ? ` by ${method}` : ""}.</>
                 : <>Paid until {date(paidThrough)}{recurring ? `, ${money(nextAmount)} / ${termsCycle.per}` : ""}.</>}
-              {" "}<span className={usage >= 100 ? "text-amber-400" : ""}>{linked} of {limit} {unitWord(sharedNow, limit)} in use.</span>
             </p>
+            {limit > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <div aria-hidden="true" className="h-1.5 w-40 overflow-hidden rounded-full bg-white/10"><div className={`h-full rounded-full ${usage >= 100 ? "bg-amber-400" : "bg-primary"}`} style={{width: `${usage}%`}} /></div>
+                <span className={usage >= 100 ? "text-amber-400" : "text-muted-foreground"}>{linked} of {limit} {unitWord(sharedNow, limit)} in use{usage >= 100 ? ". To link more, add PCs or move to a bigger plan." : ""}</span>
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             {!autopayOn && !withdrawn && recurring >= 100 && currentCode && (
@@ -439,10 +448,10 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
         onAutopay={() => void startAutopay(preview)} onPayOnce={() => void payOnce(preview)}
         onInvoice={() => void invoice(preview)} onClose={() => setPreview(null)} />}
 
-      {showTabs && <nav aria-label="Subscription sections" className="flex gap-1 rounded-lg border border-border bg-card/40 p-1">
-        {([["plans", "Plans"], ...(hasPlan ? [["licences", addLabel]] : []), ["billing", "Invoices"]] as [Tab, string][]).map(([key, label]) => (
+      {showTabs && <nav aria-label="Subscription sections" className="flex gap-6 border-b border-border">
+        {([["plans", "Change plan"], ...(hasPlan ? [["licences", addLabel]] : []), ["billing", "Invoices"]] as [Tab, string][]).map(([key, label]) => (
           <button key={key} type="button" aria-pressed={view === key} onClick={() => { setTab(key); setPreview(null); }}
-            className={`flex-1 rounded-md px-3 py-2 text-sm font-medium transition-colors ${view === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>{label}</button>
+            className={`-mb-px border-b-2 px-0.5 py-2.5 text-sm font-medium transition-colors ${view === key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{label}</button>
         ))}
       </nav>}
 
@@ -455,9 +464,9 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
 
       {view === "plans" && legacyPlan && (
         <section aria-label="Your earlier plan" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/60 p-4">
-          <div className="min-w-0">
-            <p className="font-medium">{legacyPlan.name} is no longer sold, but you can keep it</p>
-            <p className="text-muted-foreground">Same price and features: {rupees(planPrice(legacyPlan, legacyCycle, legacyExtra).total)} every {CYCLES[legacyCycle].per}. {hasPlan ? "Compare it with the new plans below." : "This offer ends 30 days after your plan ended."}</p>
+          <div className="min-w-0 flex-1 basis-72">
+            <p className="font-medium">{hasPlan ? `Happy with ${legacyPlan.name}? You can keep it` : `You can still renew ${legacyPlan.name}`}</p>
+            <p className="mt-0.5 text-muted-foreground">New cafes can no longer buy it, but you still can, with the same features, for {rupees(planPrice(legacyPlan, legacyCycle, legacyExtra).total)} every {CYCLES[legacyCycle].per}. {hasPlan ? "Or move to a new plan below." : "This offer ends 30 days after your plan ended."}</p>
           </div>
           {autopayOn ? <Badge variant="success">Renews automatically</Badge> : <Button variant="outline" disabled={locked} onClick={() => review(legacyPlan, {cycle: legacyCycle, extraPcs: legacyExtra})}>Renew {legacyPlan.name}</Button>}
         </section>
@@ -473,16 +482,16 @@ export function SubscriptionManager({embedded = false}: {embedded?: boolean}) {
         <section aria-label={addLabel} className="space-y-4 rounded-xl border border-border bg-card/40 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div><h2 className="!text-base font-semibold">{addLabel}</h2><p className="text-muted-foreground">Link new ones from {sharedNow ? <><Link href="/pc-kiosk" className="underline">PC Kiosk</Link> and <Link href="/ps-tv" className="underline">PS TV</Link></> : <Link href="/gaming" className="underline">Gaming consoles</Link>}.</p></div>
-            <Badge variant={usage >= 100 ? "warning" : "neutral"}>{Math.max(0, limit - linked)} available</Badge>
+            <Badge variant={usage >= 100 ? "warning" : "neutral"}>{limit > linked ? `${limit - linked} not used yet` : "All in use"}</Badge>
           </div>
           {currentPlan && extraPcPrice > 0 ? (
             <div className="flex flex-wrap items-end gap-3">
-              <label className="text-xs text-muted-foreground">How many
+              <label className="text-xs text-muted-foreground">How many more
                 <input className="mt-1 block w-28 rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground" type="number" min="1" max="10000" step="1" value={addPcs}
                   onChange={(e) => { setAddPcs(Number(e.target.value)); setPreview(null); }} />
               </label>
-              <Button disabled={locked || !Number.isInteger(addPcs) || addPcs < 1} onClick={() => review(currentPlan, {addPcs: true})}>Review</Button>
-              <p className="w-full text-xs text-muted-foreground">{money(extraPcPrice * 100)} per {unitWord(sharedNow, 1)} per month. You pay the prorated amount until {date(paidThrough)}; {autopayOn ? "autopay then debits the new total." : "your renewal date stays the same."}</p>
+              <Button disabled={locked || !Number.isInteger(addPcs) || addPcs < 1} onClick={() => review(currentPlan, {addPcs: true})}>See price</Button>
+              <p className="w-full text-xs text-muted-foreground">{money(extraPcPrice * 100)} per {unitWord(sharedNow, 1)} per month. Today you pay only for the days left until {date(paidThrough)}; {autopayOn ? "autopay then debits the new total." : "your renewal date stays the same."}</p>
             </div>
           ) : (
             <p className="text-muted-foreground">Your plan does not offer extra {unit}. Upgrade to a larger plan or contact Hash.</p>
