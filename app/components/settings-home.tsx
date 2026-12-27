@@ -33,7 +33,7 @@ export const SETTINGS_GROUPS: { title: string; items: SettingItem[] }[] = [
     { icon: QrCode, label: "Booking Link & QR", title: "Booking link & QR", description: "Share your link or print a QR poster", intro: "Gamers open this link or scan the QR to book a slot at your café.", keywords: "poster print share website" },
     { icon: CreditCard, label: "Payment Methods", title: "Ways to pay", description: "Choose how gamers can pay you", intro: "Turn on the ways gamers can pay you for bookings.", keywords: "payment methods upi cash card online pay at cafe pass" },
     { icon: QrCode, label: "Self QR & Wallet", title: "Your UPI QR & wallet", description: "Your own QR, gamer wallet and auto-extend", intro: "Let gamers start and pay for sessions themselves.", keywords: "self qr upi wallet auto extend scan" },
-    { icon: Timer, label: "Session Timing", title: "Session timing", description: "When sessions start, end and what happens if a gamer leaves early", intro: "When desk sessions may start and end, and what happens to time a gamer did not play.", keywords: "early unused time grace flex" },
+    { icon: Timer, label: "Session Timing", title: "Session timing", description: "Start and end times, leaving early and charging extra time", intro: "When desk sessions may start and end, what happens to time a gamer did not play, and whether extra time is charged.", keywords: "early unused time grace flex extra time overtime charge past booked end" },
   ] },
   { title: "Money from Hash", items: [
     { icon: Building2, label: "Bank Details", title: "Bank account", description: "Where Hash sends your money", keywords: "bank details ifsc upi account number" },

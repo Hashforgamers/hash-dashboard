@@ -11,6 +11,7 @@ import { BOOKING_URL } from "@/src/config/env";
 import SplitPaymentInput from "./split-payment-input";
 import { draftUsesCredit, rosterPlayers, splitState, takeParts, type PaymentPart, type SplitDraft, type SplitMode, type SplitPlayer } from "@/lib/split-payment";
 import { playersUrl } from "@/lib/session-players";
+import { SessionTimingLink } from "./session-timing-link";
 import CreditAccountModal, { type MonthlyCreditAccountSummary } from "./credit-account-modal";
 import { UpiQrPanel, cancelUpiQr, createUpiQr, useUpiQrPolling, type UpiQrState } from "./upi-qr-collect";
 import { useTimeFormat } from "@/app/hooks/useTimeFormat";
@@ -73,6 +74,8 @@ interface OvertimeQuote {
   rate_card?: { name?: string | null; profile?: string | null; revision?: number | null } | null;
   booked_minutes?: number;
   players?: number;
+  // false: the cafe chose not to charge extra time (Settings > Session timing).
+  charge_extra_time?: boolean;
 }
 
 // Kiosk-metered play past the booking, billed by the dashboard session engine.
@@ -973,6 +976,9 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const overtimeMinutes = quotedMinutes ?? Math.round(computedExtraSeconds / 60);
   const playedMinutes = releaseQuote ? releaseQuote.played_minutes + (releaseQuote.unused_minutes === 0 ? overtimeMinutes : 0) : null;
   const bookedPaid = releaseQuote ? releaseQuote.paid_amount : paidInitialAmount;
+  // The setting opens in a new tab; coming back to this one prices the bill again.
+  const repriceOnReturn = () => window.addEventListener("focus", () => setSummaryVersion((v) => v + 1), { once: true });
+  const extraTimeSetting = <SessionTimingLink setting="extra-time" onClick={repriceOnReturn}>Charge extra time: Yes / No</SessionTimingLink>;
   const rowCls = "flex items-baseline justify-between gap-3 py-1.5";
   const chip = (active: boolean) => `rounded-md border px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-50 ${active ? "border-primary bg-primary/15 text-primary" : "border-border bg-card text-foreground hover:bg-muted"}`;
   const methods = [
@@ -1098,6 +1104,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                         <span className="min-w-0">
                           <span className="text-foreground">Extra time{strip && strip.extra > 0 ? ` ${durationLabel(strip.extra)}` : ""}</span>
                           <span className="block text-xs text-muted-foreground">Metered by the PC{runtimeBill && !runtimeBill.ended_at ? " · live" : ""}{countOffline && offlinePlay ? " · incl. unmetered play" : ""}</span>
+                          <span className="block text-xs">{extraTimeSetting}</span>
                         </span>
                         <span className="tabular-nums text-foreground">{runtimeBill ? fmt(kioskDue) : runtimeError ? "Unavailable" : "…"}</span>
                       </div>
@@ -1120,7 +1127,8 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                       <div className={rowCls}>
                         <span className="min-w-0">
                           <span className="text-foreground">Extra time {durationLabel(overtimeMinutes)}</span>
-                          {overtimeQuote ? <span className="block text-xs text-muted-foreground">₹{overtimeQuote.rate_per_hour.toFixed(0)}/h{overtimeQuote.pricing_source === "rate_card" ? ` · ${overtimeQuote.rate_card?.name || "rate card"}` : ""}{overtimeQuote.already_recorded > 0 ? ` · ${fmt(overtimeQuote.already_recorded)} already billed` : ""}</span> : null}
+                          {overtimeQuote ? <span className="block text-xs text-muted-foreground">{overtimeQuote.charge_extra_time === false ? "Not charged at your cafe" : <>₹{overtimeQuote.rate_per_hour.toFixed(0)}/h{overtimeQuote.pricing_source === "rate_card" ? ` · ${overtimeQuote.rate_card?.name || "rate card"}` : ""}{overtimeQuote.already_recorded > 0 ? ` · ${fmt(overtimeQuote.already_recorded)} already billed` : ""}</>}</span> : null}
+                          <span className="block text-xs">{extraTimeSetting}</span>
                         </span>
                         <span className="tabular-nums text-foreground">{quoteLoading && !overtimeQuote ? "…" : fmt(computedExtraAmount)}</span>
                       </div>

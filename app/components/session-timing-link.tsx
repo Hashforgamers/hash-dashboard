@@ -37,8 +37,8 @@ export function SettingBlock({ id, title, children }: { id: SessionTimingSetting
 }
 
 /** Opens in a new tab, so a check-in or a half-filled booking form is not lost. */
-export function SessionTimingLink({ setting, children }: { setting: SessionTimingSetting; children: ReactNode }) {
-  return <a href={sessionTimingHref(setting)} target="_blank" rel="noopener" className="font-medium text-primary underline underline-offset-2">{children}</a>
+export function SessionTimingLink({ setting, children, onClick }: { setting: SessionTimingSetting; children: ReactNode; onClick?: () => void }) {
+  return <a href={sessionTimingHref(setting)} onClick={onClick} target="_blank" rel="noopener" className="font-medium text-primary underline underline-offset-2">{children}</a>
 }
 
 /** At check-in: how late the gamer is, when they will stop, and where to change the rule. */

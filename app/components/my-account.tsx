@@ -51,6 +51,7 @@ import { CafeKeyboardShortcuts } from "@/app/components/cafe-keyboard-shortcuts"
 import { CafeLocationEditor } from "@/app/components/cafe-location-editor";
 import { FlexBookingSettings } from "@/app/components/flex-booking-settings";
 import { UnusedTimeSettings } from "@/app/components/unused-time-settings";
+import { ExtraTimeSettings } from "@/app/components/extra-time-settings";
 import { CafeBookingLink } from "@/app/components/cafe-booking-link";
 import { CafeBusinessSettings, type BusinessChanges } from "@/app/components/cafe-business-settings";
 import { CafeHoursSettings } from "@/app/components/cafe-hours-settings";
@@ -1506,7 +1507,7 @@ const ToggleSwitch = ({
 {page === "About & Social Accounts" && (
   <CafeSocialSettings vendorId={vendorId} cafeName={cafeProfile?.name} phone={businessDetails?.phone} stations={stations} profile={publicProfile.profile} failed={publicProfile.failed} onRetry={publicProfile.retry} onSaved={publicProfile.setProfile} />
 )}
-{page === "Session Timing" && <><FlexBookingSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /><UnusedTimeSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /></>}
+{page === "Session Timing" && <><FlexBookingSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /><UnusedTimeSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /><ExtraTimeSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /></>}
 
  {page === "Cafe Gallery" && (
   <div>
