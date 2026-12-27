@@ -83,7 +83,7 @@ export function PlanPicker({plans, cycle, onCycle, stations, onStations, current
                   {action.label}
                   {price.saved > 0 && !action.disabled && <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white">−{price.savedPercent}% | Save {money(price.saved)}</span>}
                 </Button>
-                <p className="mt-2.5 min-h-8 text-center text-xs text-white/85">{action.note || (price.total && cycle !== "monthly" ? `${money(price.total)} every ${CYCLES[cycle].per}` : price.total ? "Cancel any time" : "")}</p>
+                <p className="mt-2.5 min-h-[36px] text-center text-xs text-white/85">{action.note || (price.total && cycle !== "monthly" ? `${money(price.total)} every ${CYCLES[cycle].per}` : price.total ? "Cancel any time" : "")}</p>
               </div>
 
               <div className="flex flex-1 flex-col p-5">
