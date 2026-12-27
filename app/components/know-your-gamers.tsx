@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { format } from "date-fns"
-import { Users, TrendingUp, Award, Clock, Search, Filter, Megaphone } from "lucide-react"
+import { Users, TrendingUp, Award, Clock, Search, Filter, Megaphone, Merge } from "lucide-react"
 import { DASHBOARD_URL } from "@/src/config/env"
 import { cafeIdFromToken } from "@/lib/cafe-id"
 import { MobileCompactCard } from "@/components/ui/mobile-compact-card"
@@ -11,6 +11,8 @@ import { useAccess } from "@/app/context/AccessContext"
 import { GamerProfileSheet, tierBadgeVariant } from "@/app/components/gamer-profile-sheet"
 import { Badge } from "@/components/ui/badge"
 import GamerCampaignDialog from "@/app/components/gamer-campaign-dialog"
+import { CombineGamersDialog } from "@/app/components/combine-gamers-dialog"
+import { hasPhone, repeatedGamers, type GamerRow } from "@/lib/combine-gamers"
 import { NumberStatusBadge, useNumberStatus } from "@/app/components/whatsapp-number-status"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { readEnumParam, readStringParam, updateSearchParams } from "@/lib/deeplink"
@@ -38,6 +40,8 @@ export function KnowYourGamers() {
   const [vendorId, setVendorId] = useState<number | null>(null)
   const [promotionGamer, setPromotionGamer] = useState<any | null>(null)
   const [campaignOpen, setCampaignOpen] = useState(false)
+  const [combining, setCombining] = useState<GamerRow[] | null>(null)
+  const [reload, setReload] = useState(0)
   const [deepLinkReady, setDeepLinkReady] = useState(false)
   const linkedGamer = Number(readStringParam(searchParams, "gamer", "")) || null
 
@@ -139,7 +143,7 @@ export function KnowYourGamers() {
     pollingInterval = setInterval(() => { if (!document.hidden) void loadGamerData(false); }, POLL_INTERVAL)
 
     return () => clearInterval(pollingInterval)
-  }, [vendorId])
+  }, [vendorId, reload])
 
   useEffect(() => {
     if (!deepLinkReady) return
@@ -159,7 +163,7 @@ export function KnowYourGamers() {
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
   }
 
-  const { numbers, refresh: refreshNumbers } = useNumberStatus(vendorId, gamerData.map((gamer) => String(gamer.contact || "")), can("booking.manage") || can("account.manage"))
+  const { numbers, refresh: refreshNumbers } = useNumberStatus(vendorId, gamerData.filter(hasPhone).map((gamer) => String(gamer.contact)), can("booking.manage") || can("account.manage"))
 
   const filteredData = gamerData.filter((gamer) => {
     const term = searchTerm.trim().toLowerCase()
@@ -168,6 +172,8 @@ export function KnowYourGamers() {
     const matchesTier = selectedTier === "all" || gamer.membershipTier.toLowerCase() === selectedTier.toLowerCase()
     return matchesSearch && matchesTier
   })
+
+  const repeats = can("booking.manage") ? repeatedGamers(gamerData as GamerRow[]) : []
 
   return (
     <div className="dashboard-module dashboard-typography flex h-full min-h-0 flex-col gap-3">
@@ -223,6 +229,11 @@ export function KnowYourGamers() {
               <option value="silver">Silver</option>
             </select>
           </div>
+          {can("booking.manage") && (
+            <Button variant="outline" className="h-10 w-full sm:w-auto sm:flex-shrink-0" disabled={gamerData.length < 2} onClick={() => setCombining([])}>
+              <Merge className="mr-2 h-4 w-4" />Combine
+            </Button>
+          )}
           {can("account.manage") && (
             <Button className="w-full bg-emerald-600 text-white hover:bg-emerald-500 sm:w-auto sm:flex-shrink-0" disabled={!gamerData.length}
               onClick={() => { setPromotionGamer(null); setCampaignOpen(true) }}>
@@ -231,6 +242,16 @@ export function KnowYourGamers() {
           )}
         </div>
       </div>
+
+      {repeats.length > 0 && !loading && (
+        <div role="status" className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-2.5 text-sm">
+          <span>
+            <b>{repeats[0][0].name}</b> is saved {repeats[0].length} times with no phone number.
+            {repeats.length > 1 && <span className="text-muted-foreground"> {repeats.length - 1} more {repeats.length === 2 ? "name is" : "names are"} repeated.</span>}
+          </span>
+          <Button size="sm" variant="outline" onClick={() => setCombining(repeats[0])}>Same person? Combine</Button>
+        </div>
+      )}
 
       {/* Data Table */}
       <div className="md:hidden space-y-3">
@@ -246,7 +267,7 @@ export function KnowYourGamers() {
               <button type="button" className="flex w-full items-start justify-between gap-2 text-left" onClick={() => openGamer(gamer.id)}>
                 <div>
                   <p className="text-sm font-semibold text-primary">{gamer.name}</p>
-                  <p className="text-xs text-muted-foreground">#{gamer.id} · {gamer.contact}</p>
+                  <p className="text-xs text-muted-foreground">#{gamer.id} · {hasPhone(gamer) ? gamer.contact : "No phone"}</p>
                   <NumberStatusBadge status={numbers[String(gamer.contact || "")]} />
                 </div>
                 <Badge variant={tierBadgeVariant(gamer.membershipTier)}>{gamer.membershipTier}</Badge>
@@ -324,7 +345,7 @@ export function KnowYourGamers() {
                 <tr key={gamer.id} className="dashboard-module-row cursor-pointer" onClick={() => openGamer(gamer.id)} title="Open booking history">
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-foreground">{gamer.id}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm font-semibold text-primary">{gamer.name}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-sm text-foreground">{gamer.contact}<span className="ml-2"><NumberStatusBadge status={numbers[String(gamer.contact || "")]} /></span></td>
+                  <td className="whitespace-nowrap px-4 py-3 text-sm text-foreground">{hasPhone(gamer) ? gamer.contact : <span className="text-sm text-muted-foreground">No phone</span>}<span className="ml-2"><NumberStatusBadge status={numbers[String(gamer.contact || "")]} /></span></td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-foreground">{gamer.totalSlots}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-foreground">₹{gamer.totalAmount.toLocaleString()}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-foreground">₹{gamer.averagePerSlot}</td>
@@ -346,6 +367,10 @@ export function KnowYourGamers() {
       </div>
 
       <GamerProfileSheet vendorId={vendorId} gamerId={linkedGamer} onOpenChange={open => { if (!open) openGamer(null) }} />
+      {can("booking.manage") && (
+        <CombineGamersDialog vendorId={vendorId} open={combining !== null} gamers={gamerData as GamerRow[]} initial={combining || []}
+          onOpenChange={open => { if (!open) setCombining(null) }} onChanged={() => setReload(value => value + 1)} />
+      )}
       {can("account.manage") && (
         <GamerCampaignDialog
           vendorId={vendorId}
