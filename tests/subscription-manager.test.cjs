@@ -255,3 +255,22 @@ test('a demo cafe sees no plans or prices',()=>{
  assert.match(page,/This is a demo cafe/);assert.doesNotMatch(page,/₹/);
  assert.equal(t.button('Get Pro'),undefined);
 });
+
+test('plan buttons avoid the colour classes that Settings repaints',()=>{
+ const t=setup({plans:sold,current:onStarter});
+ for(const card of ['Starter','Growth','Pro']){
+  const article=t.nodes.find(n=>n.type==='article'&&n.props['aria-label']===card);
+  const find=n=>!n||typeof n!=='object'?null:Array.isArray(n)?n.map(find).find(Boolean):n.type==='button'?n:find(n.props?.children);
+  assert.doesNotMatch(find(article).props.className,/bg-(zinc|blue|purple)-/);
+ }
+});
+
+test('leaving a plan that is no longer sold says switch or upgrade, and what is lost',()=>{
+ const old={...plan,code:'grow',name:'Grow Plan',price:2499,cyclePrices:{monthly:2499},features:{...plan.features,legacy:true}};
+ const current={...activePlan,commercial_terms:{...activePlan.commercial_terms,package_name:'Grow Plan',package_code:'grow',recurring_paise:0,entitlements:['kiosk','passes','insights']}};
+ const t=setup({plans:[...sold,old],current,stations:10});
+ assert.ok(t.button('Switch to Starter'));assert.ok(t.button('Upgrade to Growth'));
+ assert.match(text(t,'Starter'),/pay only for the days left until 31 Dec 2026/);
+ assert.match(text(t,'Starter'),/You would lose: Passes and memberships, Owner analytics and growth coach/);
+ assert.doesNotMatch(text(t,'Pro'),/You would lose/);
+});
