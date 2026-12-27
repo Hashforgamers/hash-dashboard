@@ -1,11 +1,12 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { jwtDecode } from "jwt-decode";
 import { Permission, ROLE_PERMISSIONS, StaffRole } from "@/lib/rbac";
 import { accessApi, Role } from "@/lib/access-api";
 import { endCafeStaffSession } from "@/lib/cafe-api";
-import { ensureFreshAccessToken } from "@/lib/auth-session";
+import { ensureFreshAccessToken, staleTabDestination } from "@/lib/auth-session";
 import { LOGIN_URL } from "@/src/config/env";
 
 export interface StaffProfile {
@@ -172,6 +173,7 @@ function toRole(value: string): Role {
 }
 
 export function AccessProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname() || "";
   const [selectedCafeId, setSelectedCafeId] = useState<string | null>(null);
   const [staffProfiles, setStaffProfiles] = useState<StaffProfile[]>([]);
   const [rolePermissions, setRolePermissions] = useState<RolePermissionMatrix>(DEFAULT_ROLE_PERMISSIONS);
@@ -339,6 +341,28 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("storage", storage);
     };
   }, [selectedCafeId]);
+
+  // Follow a login, logout or cafe change made in another tab, once this tab is looked at. A full load
+  // drops the old cafe's data and socket.
+  useEffect(() => {
+    let leaving = false;
+    const follow = () => {
+      if (leaving || document.hidden) return;
+      const destination = staleTabDestination(selectedCafeId, pathname);
+      if (!destination) return;
+      leaving = true;
+      window.location.replace(destination);
+    };
+    follow();
+    window.addEventListener("storage", follow);
+    window.addEventListener("focus", follow);
+    document.addEventListener("visibilitychange", follow);
+    return () => {
+      window.removeEventListener("storage", follow);
+      window.removeEventListener("focus", follow);
+      document.removeEventListener("visibilitychange", follow);
+    };
+  }, [selectedCafeId, pathname]);
 
   const can = (permission: Permission) => {
     if (!activeStaff) return false;
