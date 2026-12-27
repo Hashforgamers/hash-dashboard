@@ -670,6 +670,7 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
   onDetails: () => void
   onClose: () => void
 }) {
+  const { activeStaff } = useAccess()
   const live = isLiveState(s.state)
   const walkIn = walkInWindow(s.upcoming[0]?.start, now, ms => showClock(istClockOf(ms)))
   const overtime = live && s.remainingMs !== null && s.remainingMs < 0
@@ -779,6 +780,7 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
         ) : <p className="mt-1 text-xs text-muted-foreground">Nothing booked on this station.</p>}
       </div>
 
+      {activeStaff && !canBook && <p className="px-4 pt-3 text-xs text-amber-300">Your role can't manage bookings. Ask the owner, or switch user.</p>}
       <div className="flex items-center gap-2 px-4 py-3">
         {s.state === "booked" && s.upcoming[0] ? (
           <div className="flex flex-1 flex-col gap-1.5">

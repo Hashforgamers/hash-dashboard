@@ -259,6 +259,17 @@ export function stopBackgroundTokenRefresh() {
   removeWakeListeners = null
 }
 
+/** Where a tab must go when another tab logged out or opened another cafe: the login is shared by all tabs,
+ * so this one would keep showing the old floor with every action off. Null when it is still current. */
+export function staleTabDestination(tabCafeId: string | null, pathname: string): string | null {
+  if (["/login", "/select-cafe"].some((path) => pathname === path || pathname.startsWith(`${path}/`))) return null
+  if (!localStorage.getItem(LOGIN_TOKEN_KEY)) return "/login"
+  if (!tabCafeId) return null
+  const cafeId = localStorage.getItem("selectedCafe")
+  if (!cafeId) return "/select-cafe"
+  return cafeId === tabCafeId ? null : "/dashboard"
+}
+
 export function shouldAttachAuth(url: string) {
   if (!url || isLoginAuthEndpoint(url)) return false
   if (url.startsWith("/")) return true

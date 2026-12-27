@@ -92,3 +92,13 @@ test('a disabled staff member is signed out at the next access check',async()=>{
   await f.api.syncStaffAccess();
   assert.equal(f.data.size,0);assert.ok(f.events.includes('auth:expired'));
 });
+test('a tab follows a logout or cafe change made in another tab',()=>{
+  const f=fixture(async()=>response(200,{}));const go=f.api.staleTabDestination;
+  assert.equal(go('41','/dashboard'),'/login');
+  assert.equal(go('41','/login'),null);assert.equal(go('41','/select-cafe'),null);
+  f.data.set('jwtToken','x');
+  assert.equal(go('41','/dashboard'),'/select-cafe');
+  assert.equal(go(null,'/dashboard'),null);
+  f.data.set('selectedCafe','41');assert.equal(go('41','/dashboard'),null);
+  f.data.set('selectedCafe','7');assert.equal(go('41','/gaming'),'/dashboard');
+});
