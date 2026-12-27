@@ -210,6 +210,51 @@ export function initials(name: string): string {
   return pick.map((w) => Array.from(w)[0]).join("").toUpperCase().slice(0, 2) || "#";
 }
 
+/**
+ * The colour to put behind a logo. A logo with its own solid background continues that colour. A see-through
+ * logo gets white or the dashboard's dark base, whichever hides less of it: white and silver logos vanish on
+ * white, black ones on dark. `data` is RGBA pixels, `size` the width and height of that square sample.
+ */
+export function logoBackdrop(data: ArrayLike<number>, size: number): string {
+  const at = (x: number, y: number) => (y * size + x) * 4;
+  const last = size - 1;
+  const corners = [at(0, 0), at(last, 0), at(0, last), at(last, last)];
+  if (corners.every((i) => data[i + 3] > 250)) {
+    const [r, g, b] = [0, 1, 2].map((c) => corners.map((i) => data[i + c]));
+    const same = [r, g, b].every((v) => Math.max(...v) - Math.min(...v) < 24);
+    return same ? `rgb(${[r, g, b].map((v) => Math.round(v.reduce((a, n) => a + n, 0) / 4)).join(", ")})` : "#ffffff";
+  }
+  const linear = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+  let lostOnWhite = 0, lostOnDark = 0;
+  for (let i = 0; i < size * size * 4; i += 4) {
+    const alpha = data[i + 3] / 255;
+    if (alpha < 0.2) continue;
+    const lum = 0.2126 * linear(data[i]) + 0.7152 * linear(data[i + 1]) + 0.0722 * linear(data[i + 2]);
+    // Below 2:1 contrast a shape is hard to make out. 0.004 is the luminance of the dark base.
+    if (1.05 / (lum + 0.05) < 2) lostOnWhite += alpha;
+    if ((lum + 0.05) / (0.004 + 0.05) < 2) lostOnDark += alpha;
+  }
+  return lostOnWhite > lostOnDark ? DARK.bg : "#ffffff";
+}
+
+/** Fills the current clip with the logo's backdrop and draws the logo centred in a box of the given size. */
+export function drawLogoOnBackdrop(ctx: CanvasRenderingContext2D, logo: HTMLImageElement, cx: number, cy: number, r: number, box: number) {
+  let backdrop = "#ffffff";
+  try {
+    const sample = document.createElement("canvas");
+    sample.width = sample.height = 64;
+    const sctx = sample.getContext("2d")!;
+    sctx.drawImage(logo, 0, 0, 64, 64);
+    backdrop = logoBackdrop(sctx.getImageData(0, 0, 64, 64).data, 64);
+  } catch { /* pixels not readable: keep white */ }
+  ctx.fillStyle = backdrop;
+  ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  const scale = Math.min(box / logo.naturalWidth, box / logo.naturalHeight);
+  const w = logo.naturalWidth * scale, h = logo.naturalHeight * scale;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(logo, cx - w / 2, cy - h / 2, w, h);
+}
+
 /** The cafe logo in a round frame, like the Cafe Profile avatar in Settings; initials when there is none. */
 function drawCafeLogo(ctx: CanvasRenderingContext2D, t: PosterTheme, logo: HTMLImageElement | null, name: string, cx: number, cy: number, r: number) {
   // Ring
@@ -239,14 +284,7 @@ function drawCafeLogo(ctx: CanvasRenderingContext2D, t: PosterTheme, logo: HTMLI
   ctx.closePath();
   ctx.clip();
   if (logo) {
-    // Logos are usually drawn for a white background, as Settings shows them.
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-    const box = r * 2 * 0.86;
-    const scale = Math.min(box / logo.naturalWidth, box / logo.naturalHeight);
-    const w = logo.naturalWidth * scale, h = logo.naturalHeight * scale;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(logo, cx - w / 2, cy - h / 2, w, h);
+    drawLogoOnBackdrop(ctx, logo, cx, cy, r, r * 2 * 0.86);
   } else {
     if (t.dark) {
       const fill = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);

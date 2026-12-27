@@ -1,4 +1,4 @@
-import { fitText, initials, isCafeLogo, loadImage, roundRect } from "@/lib/booking-poster";
+import { drawLogoOnBackdrop, fitText, initials, isCafeLogo, loadImage, roundRect } from "@/lib/booking-poster";
 
 /** Ready-to-post pictures for Instagram, drawn in the browser from the cafe's own name, logo and offer. */
 
@@ -89,13 +89,11 @@ export async function renderInstagramArt({ cafeName, logoUrl, photoUrl, text, st
   const r = 46, cx = M + r, cy = top + r;
   ctx.save();
   ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
-  ctx.fillStyle = logo ? "#ffffff" : t.from;
-  ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
   if (logo) {
-    const scale = Math.min((r * 1.8) / logo.naturalWidth, (r * 1.8) / logo.naturalHeight);
-    const lw = logo.naturalWidth * scale, lh = logo.naturalHeight * scale;
-    ctx.drawImage(logo, cx - lw / 2, cy - lh / 2, lw, lh);
+    drawLogoOnBackdrop(ctx, logo, cx, cy, r, r * 1.8);
   } else {
+    ctx.fillStyle = t.from;
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
     ctx.fillStyle = "#ffffff"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `800 38px ${BODY}`;
     ctx.fillText(initials(cafeName), cx, cy + 2);
   }
