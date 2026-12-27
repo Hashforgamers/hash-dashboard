@@ -1,5 +1,6 @@
 "use client"
 import { useEffect, useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { toast } from "sonner"
 import {
   AlarmClock, AlertTriangle, CalendarClock, ChevronRight, X, Eye, EyeOff, IndianRupee, LayoutGrid, List, MonitorPlay, Plus, Wallet,
@@ -9,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { useDashboardData } from "@/app/context/DashboardDataContext"
 import { useTimeFormat } from "@/app/hooks/useTimeFormat"
 import { availabilitySummary, buildStations, istClockOf, phoneTail, remainingLabel } from "@/lib/station-map"
-import { bookingWindowOf, dedupeBookings, needsAttention, overviewKpis, paymentLabel, type WindowBooking } from "@/lib/schedule-map"
+import { bookingWindowOf, dedupeBookings, istDayOf, needsAttention, overviewKpis, paymentLabel, type WindowBooking } from "@/lib/schedule-map"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import type { Station } from "@/lib/station-map"
@@ -18,11 +19,13 @@ import { durationLabel, formatRupees } from "@/lib/desk-bill"
 import { StationMapView, focusStation, requestStationBooking } from "../station-map/station-map-view"
 import { FrontDeskScreens } from "./front-desk-screens"
 import { useAccess } from "@/app/context/AccessContext"
-import { CurrentSlots } from "../current-slot"
+import { calculateExtraAmount, calculateExtraTime, CurrentSlots, formatTime, releaseSlot, unpaidSessions } from "../current-slot"
+import ExtraBookingOverlay from "../extraBookingOverlay"
 import PayAtCafeRequests from "../pay-at-cafe-requests"
 import { FRESH_ROW, RailCard, RailEmpty, useFreshKeys } from "./rail-card"
 import { heldConsoleIds, needsMove } from "@/lib/station-move"
 import { requestTimeRange } from "@/lib/pay-at-cafe"
+import { dayLabel } from "@/lib/find-booking"
 import { groupVisits, visitMembers } from "@/lib/booking-visits"
 
 type View = "map" | "list" | "screens"
@@ -86,8 +89,12 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
     return groupVisits(open, paymentLabel)
   }, [landing, now, stations])
   const attention = useMemo(() => needsAttention(stations), [stations])
+  // Ended but never paid: the station is free again, so the floor has nothing to show for it.
+  const unpaid = useMemo(() => unpaidSessions(landing?.currentSlots).map(row => ({ row, window: bookingWindowOf(row) }))
+    .sort((a, b) => (b.window?.end ?? 0) - (a.window?.end ?? 0)), [landing])
+  const [bill, setBill] = useState<any | null>(null)
   const soon = upcoming.filter(b => b.start <= now + 3 * 3600_000).slice(0, 12)
-  const freshAttention = useFreshKeys(attention.map(item => `${item.kind}-${item.stationId}`))
+  const freshAttention = useFreshKeys([...attention.map(item => `${item.kind}-${item.stationId}`), ...unpaid.map(({ row }) => `due-${row.bookId}`)])
   const freshSoon = useFreshKeys(soon.map(b => `${b.bookingId}-${b.start}`))
   const [openBooking, setOpenBooking] = useState<string | null>(null)
   // Drag a Coming up booking onto a free tile (or pick it, then tap a tile) to start it there.
@@ -175,8 +182,9 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
 
         {/* Rail */}
         <aside className="overview-rail min-w-0 xl:col-span-4 xl:overflow-y-auto 2xl:col-span-3" aria-label="Needs attention and upcoming">
-          <div className="rail-slot rail-slot-attention"><RailCard title="Needs attention" count={attention.length} icon={AlertTriangle}>
-            {attention.length === 0 ? <RailEmpty text="All sessions on track" /> : attention.map(item => (
+          <div className="rail-slot rail-slot-attention"><RailCard title="Needs attention" count={attention.length + unpaid.length} icon={AlertTriangle}>
+            {attention.length + unpaid.length === 0 && <RailEmpty text="All sessions on track" />}
+            {attention.map(item => (
               <RailRow key={`${item.kind}-${item.stationId}`} fresh={freshAttention.has(`${item.kind}-${item.stationId}`)} onClick={() => openStation(item.stationId)}
                 lead={<span className={cn("dash-chip",
                   item.kind === "overtime" ? "bg-red-500/15 text-red-300" : item.kind === "ending" ? "bg-amber-500/15 text-amber-300" : "bg-muted text-muted-foreground")}>{item.code}</span>}
@@ -184,6 +192,14 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
                 meta={item.kind === "unpaid" ? `${formatRupees(item.amountDue)} due · ${remainingLabel(item.remainingMs)}` : `${remainingLabel(item.remainingMs)}${item.amountDue > 0 ? ` · ${formatRupees(item.amountDue)} due` : ""}`}
                 tone={item.kind === "overtime" ? "text-red-300" : item.kind === "ending" ? "text-amber-300" : "text-muted-foreground"} />
             ))}
+            {unpaid.map(({ row, window }) => {
+              const day = window && dayLabel(istDayOf(window.end), now)
+              return <RailRow key={`due-${row.bookId}`} fresh={freshAttention.has(`due-${row.bookId}`)} onClick={() => setBill(row)}
+                lead={<span className="dash-chip bg-amber-500/15 text-amber-300">{stationCode(Number(row.consoleId)) || "Unpaid"}</span>}
+                title={row.username || "Guest"}
+                meta={`Not paid yet${window ? ` · ended ${day === "Today" ? "" : `${day}, `}${showClock(istClockOf(window.end))}` : ""}`}
+                tone="text-amber-300" />
+            })}
           </RailCard></div>
 
           <div id="overview-pay-at-cafe" className="rail-slot rail-slot-pay rounded-xl transition-shadow"><PayAtCafeRequests vendorId={vendorId} onCount={setPayAtCafe}
@@ -248,6 +264,11 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
         </aside>
       </div>
       {actions.host}
+      {bill && createPortal(
+        <ExtraBookingOverlay showOverlay setShowOverlay={next => { if (!next) setBill(null) }} selectedSlot={bill} setSelectedSlot={setBill} vendorId={vendorId}
+          setRefreshSlots={refreshDashboard} calculateExtraTime={calculateExtraTime} calculateExtraAmount={calculateExtraAmount} formatTime={formatTime} releaseSlot={releaseSlot} />,
+        document.body,
+      )}
       <Dialog open={!!confirmPlace} onOpenChange={next => { if (!next && !starting) setConfirmPlace(null) }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
