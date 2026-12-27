@@ -23,9 +23,14 @@ test('The note works over midnight and stays away when nobody is late',()=>{
  assert.equal(note(...night,'2026-12-22T01:40'),null)
 })
 test('Every linkable setting is on the Session Timing page',()=>{
- const page=read('app/components/flex-booking-settings.tsx')+read('app/components/unused-time-settings.tsx')
- for(const id of ['custom-start','shortest-session','duration-step','slot-overlap','late-arrival','closing-time','ending-early']){
+ const page=read('app/components/flex-booking-settings.tsx')+read('app/components/unused-time-settings.tsx')+read('app/components/extra-time-settings.tsx')
+ for(const id of ['custom-start','shortest-session','duration-step','slot-overlap','late-arrival','closing-time','ending-early','extra-time']){
   assert.ok(page.includes(`"${id}"`),id)
   assert.equal(sessionTimingHref(id),`/account?section=session-timing&setting=${id}`)
  }
+})
+test('The End session bill links to the extra time setting on both kinds of extra time',()=>{
+ const bill=read('app/components/extraBookingOverlay.tsx')
+ assert.match(bill,/<SessionTimingLink setting="extra-time"/)
+ assert.equal(bill.split('{extraTimeSetting}').length-1,2)
 })
