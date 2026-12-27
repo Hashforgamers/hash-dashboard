@@ -24,7 +24,7 @@ type Kind =
 type PrefKey =
   | 'confirmations' | 'reminders' | 'cancellations' | 'invoices' | 'memberships' | 'credit_dues'
   | 'booking_link' | 'updates' | 'promotions';
-type Preferences = Record<PrefKey, boolean> & { reminder_minutes: number; booking_url: string };
+type Preferences = Record<PrefKey, boolean> & { reminder_minutes: number; booking_url: string; desk_confirmation_default?: boolean };
 type CatalogItem = { kind: Kind; purpose: PrefKey; title: string; description: string; ready: boolean; preview: string };
 type Message = {
   id: string; recipient: string; label?: string; template: string; purpose?: string; automatic?: boolean;
@@ -377,6 +377,24 @@ export default function WhatsAppSettings() {
                           {items.some(item => !item.ready) && <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-300">Hash is setting this up</span>}
                         </div>
                         <p className="text-xs text-muted-foreground">{description}</p>
+
+                        {pref === 'confirmations' && on && typeof prefs.desk_confirmation_default === 'boolean' && (
+                          <div className="mt-3">
+                            <p className="text-xs font-medium text-foreground">For new front desk bookings, the WhatsApp switch starts</p>
+                            <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label="WhatsApp switch on new front desk bookings">
+                              {[true, false].map(value => (
+                                <button key={String(value)} type="button" role="radio" aria-checked={prefs.desk_confirmation_default === value}
+                                  disabled={savingKey !== null}
+                                  onClick={() => savePref({ desk_confirmation_default: value }, 'desk_confirmation_default', `The WhatsApp switch now starts ${value ? 'on' : 'off'} for new front desk bookings.`)}
+                                  className={cn('rounded-full border px-3 py-1 text-xs transition-colors',
+                                    prefs.desk_confirmation_default === value ? 'border-primary/60 bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:text-foreground')}>
+                                  {value ? 'On' : 'Off'}
+                                </button>
+                              ))}
+                            </div>
+                            <p className="mt-1.5 text-xs text-muted-foreground">Staff can still change it for each booking. While it is off, that booking gets no confirmation or reminder.</p>
+                          </div>
+                        )}
 
                         {pref === 'reminders' && on && (
                           <div className="mt-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Send reminder before the session">

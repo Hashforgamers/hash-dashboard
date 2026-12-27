@@ -18,8 +18,8 @@ const LOOKS: Record<NumberStatus, { label: string; hint: string; tone: string }>
 }
 
 const LIMIT = 5000
-type Lookup = { numbers: Record<string, NumberStatus>; confirmations: boolean }
-const EMPTY: Lookup = { numbers: {}, confirmations: false }
+type Lookup = { numbers: Record<string, NumberStatus>; confirmations: boolean; confirmationDefault: boolean }
+const EMPTY: Lookup = { numbers: {}, confirmations: false, confirmationDefault: true }
 
 /** Status per phone number, exactly as written in the gamers list. Empty while loading or not allowed. */
 export function useNumberStatus(vendorId: number | null, phones: string[], enabled: boolean) {
@@ -33,7 +33,7 @@ export function useNumberStatus(vendorId: number | null, phones: string[], enabl
     })
     if (!response.ok) return EMPTY
     const body = await response.json()
-    return { numbers: body.numbers || {}, confirmations: body.confirmations === true }
+    return { numbers: body.numbers || {}, confirmations: body.confirmations === true, confirmationDefault: body.confirmation_default !== false }
   }, [vendorId, enabled, key])
   const refresh = useMemo(() => () => { void load().then(setData).catch(() => undefined) }, [load])
   useEffect(() => {
@@ -50,13 +50,14 @@ export function NumberStatusBadge({ status }: { status?: NumberStatus }) {
   return <span title={look.hint} className={cn("inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs", look.tone)}>{look.label}</span>
 }
 
-/** Booking form switch. Hidden while the cafe sends no confirmations or before a full mobile number is typed. */
-export function WhatsAppConfirmationSwitch({ vendorId, phone, checked, onChange, disabled }: {
-  vendorId: number | null; phone: string; checked: boolean; onChange: (value: boolean) => void; disabled?: boolean
+/** Booking form switch. `choice` is null until staff touch it, and then it shows the cafe's default. Hidden while the cafe sends no confirmations or before a full mobile number is typed. */
+export function WhatsAppConfirmationSwitch({ vendorId, phone, choice, onChange, disabled }: {
+  vendorId: number | null; phone: string; choice: boolean | null; onChange: (value: boolean) => void; disabled?: boolean
 }) {
   const number = normalizePhone(phone)
-  const { numbers, confirmations } = useNumberStatus(vendorId, number ? [number] : [], Boolean(number))
+  const { numbers, confirmations, confirmationDefault } = useNumberStatus(vendorId, number ? [number] : [], Boolean(number))
   if (!number || !confirmations) return null
+  const checked = choice ?? confirmationDefault
   const status = numbers[number]
   const blocked = status === "unreachable" || status === "invalid" || status === "stopped"
   return (
