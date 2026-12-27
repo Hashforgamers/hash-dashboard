@@ -36,3 +36,16 @@ test('Unpaid bookings without PC time still fold into one bill',()=>{
  const live=list([row(1,{awaitingPayment:false,consoleNumber:'2'}),row(2)])
  assert.equal(live.length,1);assert.equal(live[0].paymentDue,true)
 })
+
+const pick=name=>source.statements.find(s=>ts.isVariableStatement(s)&&s.declarationList.declarations[0].name.text===name).getText()
+const front={mergeConsecutiveBookings,groupAwaitingPayment:context.out,normalizeLiveSlot:r=>r,out:null}
+vm.runInNewContext(ts.transpile(`${pick('unpaidSessions')}\nout=unpaidSessions`,{target:ts.ScriptTarget.ES2020}),front)
+test('Front Desk lists ended unpaid sessions, never live ones',()=>{
+ const rows=front.out([row(1),row(2,{userId:8,username:'B',consoleNumber:'2'}),row(3,{userId:9,username:'C',consoleNumber:'3',awaitingPayment:false})])
+ assert.deepEqual(Array.from(rows,r=>r.bookId).sort(),[1,2])
+ assert.equal(front.out(undefined).length,0)
+})
+test('A gamer playing again still shows the session they have not paid for',()=>{
+ const rows=front.out([row(1,{awaitingPayment:false,consoleNumber:'2'}),row(2)])
+ assert.deepEqual(Array.from(rows,r=>r.bookId),[2])
+})

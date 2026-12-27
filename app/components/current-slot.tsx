@@ -580,6 +580,13 @@ const normalizeLiveSlot = (slot: any) => {
   };
 };
 
+// Ended sessions still waiting for payment, one row per bill.
+// Live rows are left out first, so a gamer who is playing again still shows.
+const unpaidSessions = (slots: any[]): any[] =>
+  groupAwaitingPayment(mergeConsecutiveBookings(
+    (Array.isArray(slots) ? slots : []).filter((slot) => slot?.awaitingPayment).map(normalizeLiveSlot)
+  ));
+
 const releaseSlot = async (consoleType: string, gameId: string, consoleId: string, vendorId: any, setRefreshSlots: any) => {
   try {
     const response = await fetch(`${DASHBOARD_URL}/api/releaseDevice/consoleTypeId/${gameId}/console/${consoleId}/vendor/${vendorId}`, {
@@ -1986,4 +1993,4 @@ export function CurrentSlots({ currentSlots: initialSlots, historyBookings: init
 }
 
 // Shared with the station map so it opens the same End session flow.
-export { formatTime, calculateExtraTime, calculateExtraAmount, releaseSlot, normalizeLiveSlot };
+export { formatTime, calculateExtraTime, calculateExtraAmount, releaseSlot, normalizeLiveSlot, unpaidSessions };
