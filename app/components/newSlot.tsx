@@ -721,6 +721,8 @@ export function SlotBookingForm({
   const suggestionAbortRef = useRef<AbortController | null>(null)
   const suggestionVersionRef = useRef(0)
   const [suggestionError, setSuggestionError] = useState('')
+  // The gamer staff chose from the list. With no phone or email saved, their name alone can't find them again.
+  const [pickedUser, setPickedUser] = useState<UserSuggestion | null>(null)
 
   useEffect(() => {
     setPortalReady(true)
@@ -945,7 +947,7 @@ export function SlotBookingForm({
   // so the next booking starts clean. Time and station are reset on open.
   useEffect(() => {
     if (isOpen) return
-    setName(""); setEmail(""); setPhone(""); setSendWhatsApp(null)
+    setName(""); setEmail(""); setPhone(""); setPickedUser(null); setSendWhatsApp(null)
     setFamilyMode(false); setFamily(null)
     setPhoneSuggestions([]); setNameSuggestions([]); setEmailSuggestions([]); setFocusedInput(""); setSuggestionError("")
     setIsSquadMode(false); setSquadPlayerCount(2); setSquadMembers([]); setSquadMemberSuggestions({}); setFocusedSquadMemberId(null)
@@ -1332,6 +1334,7 @@ useEffect(() => {
     setEmail(user.email || "")
     setPhone(user.phone || "")
     setName(user.name || "")
+    setPickedUser(user)
     upsertUsersInCache([user])
     setEmailSuggestions([])
     setPhoneSuggestions([])
@@ -1345,13 +1348,16 @@ useEffect(() => {
     const normalizedEmail = email.trim().toLowerCase()
     const normalizedPhone = phone.trim()
     const normalizedName = name.trim().toLowerCase()
+    // Still the gamer staff picked, until they type something else.
+    if (pickedUser?.id && normalizedName === (pickedUser.name || "").trim().toLowerCase()
+      && normalizedPhone === (pickedUser.phone || "").trim() && normalizedEmail === (pickedUser.email || "").trim().toLowerCase()) return pickedUser
     return userList.find((user) => {
       const byEmail = normalizedEmail && user.email?.trim().toLowerCase() === normalizedEmail
       const byPhone = normalizedPhone && user.phone?.trim() === normalizedPhone
       const byName = normalizedName && user.name?.trim().toLowerCase() === normalizedName
       return Boolean(byEmail || byPhone || (byName && (normalizedEmail || normalizedPhone)))
     }) || null
-  }, [userList, email, phone, name, family, familyMode])
+  }, [userList, pickedUser, email, phone, name, family, familyMode])
   // Gamer credit is the payer's: the employee's own account for a family session.
   const creditUserId = family ? family.creditUserId : matchedPrimaryUser?.id
   const creditCustomer = family
@@ -3054,7 +3060,7 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                                     </div>
                                     <div>
                                       <p className="font-medium text-foreground text-sm">{user.name}</p>
-                                      <p className="text-muted-foreground text-xs">{user.phone || user.email}</p>
+                                      <p className="text-muted-foreground text-xs">{user.phone || user.email || "No phone saved"}</p>
                                     </div>
                                   </div>
                                 </motion.li>

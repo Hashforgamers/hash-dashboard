@@ -78,3 +78,23 @@ test('cancel on selection or close discards late results and scheduled work', as
   f.cancelSuggestionFetch();
   assert.equal(f.timers.size, 0);
 });
+
+// The matchedPrimaryUser memo, run on its own: its id is what the booking is saved under.
+function match(state) {
+  const source = fs.readFileSync('app/components/newSlot.tsx', 'utf8');
+  const body = source.match(/const matchedPrimaryUser = useMemo\(\(\) => \{([\s\S]*?)\n  \}, \[/)[1];
+  const js = ts.transpileModule(`globalThis.run = () => {${body}}`, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
+  const context = { family: null, familyMode: false, email: '', phone: '', name: '', pickedUser: null, userList: [], ...state };
+  vm.createContext(context);
+  vm.runInContext(js, context);
+  return context.run()?.id ?? null;
+}
+
+test('a picked gamer with no phone or email keeps their own record', () => {
+  const bhanu = { id: 7500, name: 'Bhanu', phone: null, email: null };
+  const userList = [{ ...bhanu, id: 7641 }, bhanu];
+  assert.equal(match({ name: 'Bhanu', pickedUser: bhanu, userList }), 7500);
+  assert.equal(match({ name: 'Bhanu K', pickedUser: bhanu, userList }), null); // retyped: someone else
+  assert.equal(match({ name: 'Bhanu', phone: '9845654785', pickedUser: bhanu, userList: [] }), null);
+  assert.equal(match({ name: 'Pankaj', phone: '9845654785', pickedUser: bhanu, userList: [{ id: 7501, name: 'Pankaj', phone: '9845654785', email: '' }] }), 7501);
+});
