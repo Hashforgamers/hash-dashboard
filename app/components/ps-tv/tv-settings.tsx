@@ -111,7 +111,7 @@ export function TvSettingsPanel({ vendorId, role }: { vendorId: number; role?: R
           )}
         </Card>
 
-        <Card title="Before time runs out" hint="Warnings over the game. The TV still locks at the paid end.">
+        <Card title="Before time runs out" hint="Warnings over the game, before the paid time ends.">
           <Row label="Warn at" hint="Minutes before the end, e.g. 5, 1">
             <Input className={cn("w-32", !warnMinutes && "border-red-400")} value={warnText}
               onChange={e => { setWarnText(e.target.value); const v = parseWarnMinutes(e.target.value); if (v) set("warnings", "minutes_before_end", v) }} />
@@ -122,8 +122,13 @@ export function TvSettingsPanel({ vendorId, role }: { vendorId: number; role?: R
 
         <Card title="When a session ends">
           {draft.session_end.staff_card !== undefined && (
-            <Row label="Ask staff before the end" hint="5 minutes before a booking ends, staff can extend it, end it, or ask the next gamer to come later. The TV still locks on time if nobody answers.">
+            <Row label="Ask staff before the end" hint={`5 minutes before a booking ends, staff can extend it, end it, or ask the next gamer to come later. ${draft.session_end.hold_open ? "" : "The TV still locks on time if nobody answers."}`}>
               <Switch checked={draft.session_end.staff_card} onCheckedChange={v => set("session_end", "staff_card", v)} />
+            </Row>
+          )}
+          {draft.session_end.staff_card && draft.session_end.hold_open !== undefined && (
+            <Row label="Keep playing if nobody answers" hint="Like a PC: the TV stays open for the hold minutes set under session end settings (10 by default), billed at the desk for the minutes played. Never runs into the next booking.">
+              <Switch checked={draft.session_end.hold_open} onCheckedChange={v => set("session_end", "hold_open", v)} />
             </Row>
           )}
           <Row label="Console" hint="Uses HDMI-CEC; works on TVs that report console power">
