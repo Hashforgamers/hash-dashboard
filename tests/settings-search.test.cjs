@@ -15,7 +15,7 @@ const {SETTINGS_GROUPS}=load(source,{DEMO_MODE:false,...Object.fromEntries(names
 const items=[...SETTINGS_GROUPS].flatMap(g=>[...g.items]);
 const first=q=>searchSettings(items,q)[0]?.label;
 test('the words cafes use find the right setting first',()=>{
- for(const [query,label] of [['timings','Operating Hours'],['close','Operating Hours'],['upi','Self QR & Wallet'],['photos','Cafe Gallery'],['phone','Business Details'],['insta','About & Social Accounts'],['bank','Bank Details'],['password','Owner Security'],['café name','Business Details'],['GST','GST Setup'],['plan','Subscription Details']]) assert.equal(first(query),label,query);
+ for(const [query,label] of [['timings','Operating Hours'],['close','Operating Hours'],['upi','Self QR & Wallet'],['photos','Cafe Gallery'],['phone','Business Details'],['insta','About & Social Accounts'],['bank','Bank Details'],['password','Owner Security'],['café name','Business Details'],['GST','GST Setup'],['plan','Subscription Details'],['maintenance','Stations Open for Booking']]) assert.equal(first(query),label,query);
 });
 test('every word must match, and an empty search finds nothing',()=>{
  assert.equal(searchSettings(items,'bank zebra').length,0);
