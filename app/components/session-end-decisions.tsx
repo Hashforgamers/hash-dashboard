@@ -6,8 +6,8 @@
  * booking's paid time runs out and, with no decision, holds the PC open. This
  * shows one card per PC until staff choose Extend (pay at desk), End now, or
  * push the next booked gamer back (a strike against the cafe; Hash sets the
- * limit). PCs need the hold turned on in Settings. TVs are never held open: with
- * no decision they lock at the paid end (PS TV > TV settings turns the card off).
+ * limit). PCs need the hold turned on in Settings. TVs have their own switch under
+ * PS TV > TV settings; without it they lock at the paid end.
  */
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {useAccess} from '@/app/context/AccessContext';

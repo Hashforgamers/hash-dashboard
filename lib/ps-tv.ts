@@ -228,7 +228,7 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
 export type TvSettings = {
   lock_screen: { style: "cafe_brand" | "slideshow" | "clock"; message: string; show_booking_qr: boolean; show_rates: boolean; image_urls: string[] }
   warnings: { minutes_before_end: number[]; overlay: boolean; sound: boolean }
-  session_end: { console_action: "none" | "standby"; show_extend_qr: boolean; review_url?: string; staff_card?: boolean }
+  session_end: { console_action: "none" | "standby"; show_extend_qr: boolean; review_url?: string; staff_card?: boolean; /** Missing on a server older than the PC parity update. */ hold_open?: boolean }
   idle: { screen_off_minutes: number; console_standby_minutes: number }
   volume: { lock_screen_level: number; max_level: number }
   maintenance: { default_minutes: number; max_minutes: number }
