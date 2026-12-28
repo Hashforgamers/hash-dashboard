@@ -52,6 +52,7 @@ import { CafeLocationEditor } from "@/app/components/cafe-location-editor";
 import { FlexBookingSettings } from "@/app/components/flex-booking-settings";
 import { UnusedTimeSettings } from "@/app/components/unused-time-settings";
 import { ExtraTimeSettings } from "@/app/components/extra-time-settings";
+import { OnlineStationsSettings } from "@/app/components/online-stations-settings";
 import { CafeBookingLink } from "@/app/components/cafe-booking-link";
 import { CafeBusinessSettings, type BusinessChanges } from "@/app/components/cafe-business-settings";
 import { CafeHoursSettings } from "@/app/components/cafe-hours-settings";
@@ -1447,6 +1448,7 @@ const ToggleSwitch = ({
   const isAllowed = (label: string) =>
     (label !== "Owner Security" || activeStaff?.role === "owner") &&
     (label !== "Staff Activity" || can("transactions.view")) &&
+    (label !== "Stations Open for Booking" || can("gaming.manage") || can("account.manage")) &&
     (label !== "Self QR & Wallet" || can("account.manage")) &&
     ((label !== "Session Timing" && label !== "Booking Link & QR") || can("booking.manage") || can("account.manage"));
 
@@ -1507,6 +1509,7 @@ const ToggleSwitch = ({
 {page === "About & Social Accounts" && (
   <CafeSocialSettings vendorId={vendorId} cafeName={cafeProfile?.name} phone={businessDetails?.phone} stations={stations} profile={publicProfile.profile} failed={publicProfile.failed} onRetry={publicProfile.retry} onSaved={publicProfile.setProfile} />
 )}
+{page === "Stations Open for Booking" && <OnlineStationsSettings vendorId={vendorId ? Number(vendorId) : null} canLimit={can("account.manage")} canRepair={can("gaming.manage")} />}
 {page === "Session Timing" && <><FlexBookingSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /><UnusedTimeSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /><ExtraTimeSettings vendorId={vendorId ? Number(vendorId) : null} canEdit={can("account.manage")} /></>}
 
  {page === "Cafe Gallery" && (

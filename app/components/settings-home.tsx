@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, BellRing, Building2, Calendar, ChevronRight, Clock, CreditCard, DollarSign, FileCheck, Gamepad2, Globe, ImageIcon, Keyboard, Laptop, LifeBuoy, type LucideIcon, Monitor, QrCode, Receipt, Search, Shield, Timer, UserPlus, UtensilsCrossed, Wallet, X } from "lucide-react";
+import { Activity, BellRing, Building2, Calendar, ChevronRight, Clock, CreditCard, DollarSign, FileCheck, Gamepad2, Globe, ImageIcon, Keyboard, Laptop, LifeBuoy, type LucideIcon, Monitor, MonitorCheck, QrCode, Receipt, Search, Shield, Timer, UserPlus, UtensilsCrossed, Wallet, X } from "lucide-react";
 import Link from "@/components/ui/app-link";
 import { Input } from "@/components/ui/input";
 import { DEMO_MODE } from "@/lib/demo";
@@ -21,7 +21,6 @@ export type SettingItem = {
   keywords?: string;
 };
 
-/** Groups of four, so the tiles fill every row on a wide screen. */
 export const SETTINGS_GROUPS: { title: string; items: SettingItem[] }[] = [
   { title: "Your café", items: [
     { icon: Building2, label: "Business Details", title: "Name, phone & address", description: "Café name, phone, website and map pin", intro: "Shown to gamers on the Hash app and website.", keywords: "business details location contact number map display" },
@@ -31,6 +30,7 @@ export const SETTINGS_GROUPS: { title: string; items: SettingItem[] }[] = [
   ] },
   { title: "Bookings & payments", items: [
     { icon: QrCode, label: "Booking Link & QR", title: "Booking link & QR", description: "Share your link or print a QR poster", intro: "Gamers open this link or scan the QR to book a slot at your café.", keywords: "poster print share website" },
+    { icon: MonitorCheck, label: "Stations Open for Booking", title: "Stations open for booking", description: "How many go online, and stations out of service", intro: "Choose how many of each type gamers can book on the Hash app and website at the same time. A station that is out of service cannot be booked anywhere, front desk included.", keywords: "online app website hide limit pc console playstation xbox vr broken repair maintenance not working stop" },
     { icon: CreditCard, label: "Payment Methods", title: "Ways to pay", description: "Choose how gamers can pay you", intro: "Turn on the ways gamers can pay you for bookings.", keywords: "payment methods upi cash card online pay at cafe pass" },
     { icon: QrCode, label: "Self QR & Wallet", title: "Your UPI QR & wallet", description: "Your own QR, gamer wallet and auto-extend", intro: "Let gamers start and pay for sessions themselves.", keywords: "self qr upi wallet auto extend scan" },
     { icon: Timer, label: "Session Timing", title: "Session timing", description: "Start and end times, leaving early and charging extra time", intro: "When desk sessions may start and end, what happens to time a gamer did not play, and whether extra time is charged.", keywords: "early unused time grace flex extra time overtime charge past booked end" },
