@@ -236,7 +236,7 @@ export function Frame({ pc, image, onBlack, large }: {
   const stale = Number.isFinite(t) && Date.now() - t > STALE_MS
   if (!large && inGame(pc) && watchablePcs([pc]).length) return (
     <div className="flex aspect-video flex-col items-center justify-center gap-1 overflow-hidden rounded-lg bg-black px-3 text-center">
-      <span className="max-w-full truncate text-xs font-medium text-foreground">{pc.now_playing?.game?.name || "In a game"}</span>
+      <span className="max-w-full truncate text-xs font-medium text-foreground">{pc.now_playing?.game?.name || (pc.whole_pc ? "Gamer has the whole PC" : "In a game")}</span>
       <span className="text-[11px] text-muted-foreground">Open to see the screen</span>
     </div>
   )

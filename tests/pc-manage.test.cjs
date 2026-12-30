@@ -197,5 +197,6 @@ test('the screen wall leaves PCs with a game alone until staff open one',()=>{
  assert.deepEqual(m.screenWatches(items,2),[{ids:[1,4,5],interval:5,max_width:480},{ids:[2],interval:5,max_width:1280}])
  assert.deepEqual(m.screenWatches(items,1),[{ids:[4,5],interval:5,max_width:480},{ids:[1],interval:2,max_width:1280}])
  assert.deepEqual(m.screenWatches([items[1]],null),[])
+ assert.deepEqual(m.screenWatches([pc({whole_pc:true}),pc({console_id:2,whole_pc:false})],null),[{ids:[2],interval:5,max_width:480}])
  assert.deepEqual(m.screenWatches(items,6),[{ids:[1,4,5],interval:5,max_width:480}])
 })
