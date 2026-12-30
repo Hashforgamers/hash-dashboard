@@ -5,6 +5,7 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {cafeCall, rupees, Shift} from '@/lib/cafe-api';
 import {DifferenceBadge, duration, istDateTime, minutesSince} from './shift-ui';
+import ShiftActivityDialog from './shift-activity-dialog';
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 const istDay = (offset = 0) => new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Kolkata'}).format(new Date(Date.now() + offset * 86400000));
@@ -22,6 +23,7 @@ export default function ShiftReport({vendorId}: {vendorId: number}) {
   const [rows, setRows] = useState<Shift[] | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [activityOf, setActivityOf] = useState<Shift | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
@@ -88,7 +90,7 @@ export default function ShiftReport({vendorId}: {vendorId: number}) {
         <thead className="border-b text-xs text-muted-foreground"><tr>{['Staff', 'Time', 'Opening', 'Cash in / out', 'Expected', 'Counted', 'To owner', 'UPI', 'Handover'].map(h => <th key={h} className="whitespace-nowrap px-3 py-2 font-medium">{h}</th>)}</tr></thead>
         <tbody>
           {rows?.map(r => <tr key={r.id} className="border-b align-top">
-            <td className="px-3 py-3"><p className="font-medium">{r.actor_name}</p>{!r.closed_at && <span className="mt-1 inline-flex rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">On shift</span>}</td>
+            <td className="px-3 py-3"><p className="font-medium">{r.actor_name}</p>{!r.closed_at && <span className="mt-1 inline-flex rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">On shift</span>}<Button type="button" variant="outline" size="sm" className="mt-2 block h-7 px-2 text-xs" aria-label={`Activity in ${r.actor_name}'s shift`} onClick={() => setActivityOf(r)}>Activity</Button></td>
             <td className="whitespace-nowrap px-3 py-3 text-xs"><p>{istDateTime(r.opened_at)}</p><p className="text-muted-foreground">{r.closed_at ? `→ ${istDateTime(r.closed_at)}` : 'Still open'} · {duration(r.closed_at ? r.duration_minutes : minutesSince(r.opened_at))}</p></td>
             <td className="px-3 py-3 tabular-nums">{rupees(r.opening_cash)}{!!r.opening_difference && <p className="text-[11px] text-amber-600 dark:text-amber-300">{r.opening_difference > 0 ? '+' : '−'}{rupees(Math.abs(r.opening_difference))} vs last count</p>}</td>
             <td className="whitespace-nowrap px-3 py-3 text-xs tabular-nums"><p>+ {rupees(r.totals?.cash_collected || 0)}</p>{!!r.totals?.cash_returned && <p className="text-muted-foreground">− {rupees(r.totals.cash_returned)}</p>}<p className="text-muted-foreground">{r.totals?.payments_count ?? 0} payments</p></td>
@@ -103,5 +105,6 @@ export default function ShiftReport({vendorId}: {vendorId: number}) {
         </tbody>
       </table>
     </div>
+    {activityOf && <ShiftActivityDialog vendorId={vendorId} shift={activityOf} onClose={() => setActivityOf(null)} />}
   </section>;
 }

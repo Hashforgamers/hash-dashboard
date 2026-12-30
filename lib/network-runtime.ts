@@ -4,7 +4,7 @@ import axios from "axios"
 import { refuseInViewOnly } from "@/lib/view-only-axios"
 import { gatewayFetch, isGatewayUrl } from "@/lib/api-gateway"
 import { gatewayAdapter } from "@/lib/api-gateway-axios"
-import { ensureFreshLoginToken, getPreferredAuthToken, refreshLoginToken, renewRequestAuthorization, shouldAttachAuth } from "@/lib/auth-session"
+import { ensureFreshLoginToken, getPreferredAuthToken, refreshLoginToken, renewRequestAuthorization, shouldAttachAuth, staffNameHeader } from "@/lib/auth-session"
 import { viewOnlyRefusal } from "@/lib/view-only"
 import { demoInstagramAnswer, demoJsonResponse, isLocalDemoToken, recordDemoWrite, shouldInterceptWrite } from "@/lib/demo"
 
@@ -115,6 +115,8 @@ export function installNetworkRuntime() {
       if (requestHeaders.has("Authorization")) {
         requestHeaders.set("Authorization", demoAuthorization(requestHeaders.get("Authorization")!))
       }
+      const staffName = await staffNameHeader(method, rawUrl, requestHeaders.get("Authorization"))
+      if (staffName) requestHeaders.set("X-Staff-Token", staffName)
       // httpJson owns its timeout and cancellation. Do not shorten a booking's
       // explicit deadline with the global fallback used for raw fetch callers.
       const requestedTimeout = (init as (RequestInit & { timeoutMs?: number }) | undefined)?.timeoutMs
@@ -198,6 +200,8 @@ export function installNetworkRuntime() {
     }
     if (config.headers?.Authorization) {
       config.headers.Authorization = demoAuthorization(await renewRequestAuthorization(String(config.headers.Authorization)))
+      const staffName = await staffNameHeader(method, fullUrl, String(config.headers.Authorization))
+      if (staffName) config.headers["X-Staff-Token"] = staffName
     }
     return config
   })

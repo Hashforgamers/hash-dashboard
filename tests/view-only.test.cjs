@@ -57,7 +57,7 @@ test('background calls are refused quietly',()=>{
 test('fetch and both axios clients never send a write in view only',async()=>{
   const s=setup();const axios=require('axios');const interceptors=[];
   const fakeAxios={defaults:{headers:{common:{}}},interceptors:{request:{use:f=>interceptors.push(f)},response:{use(){}}},create:()=>({interceptors:{request:{use:f=>interceptors.push(f)}}})};
-  const auth={shouldAttachAuth:()=>false,ensureFreshLoginToken:async()=>null,getPreferredAuthToken:()=>null,renewRequestAuthorization:async v=>v};
+  const auth={shouldAttachAuth:()=>false,ensureFreshLoginToken:async()=>null,getPreferredAuthToken:()=>null,renewRequestAuthorization:async v=>v,staffNameHeader:async()=>null};
   const demo={demoInstagramAnswer:()=>null,shouldInterceptWrite:()=>false,isLocalDemoToken:()=>false};
   const mocks={axios:{...fakeAxios,default:fakeAxios,AxiosError:axios.AxiosError,__esModule:true},'@/lib/api-gateway':{isGatewayUrl:()=>false},'@/lib/api-gateway-axios':{},'@/lib/auth-session':auth,
     '@/lib/demo':demo,'@/lib/view-only':s.view,'@/lib/view-only-axios':s.viewAxios};
