@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { useSocket } from "@/app/context/SocketContext"
 import { DASHBOARD_URL } from "@/src/config/env"
 import { cn } from "@/lib/utils"
-import { ago, inGame, pcStatus, remoteSupport, screenWatches, watchablePcs, type Pc, type RemoteMode } from "@/lib/pc-manage"
+import { ago, dueWatches, inGame, pcStatus, remoteSupport, screenWatches, watchablePcs, type Pc, type RemoteMode } from "@/lib/pc-manage"
 import { Empty, Tone, sendAction } from "./shared"
 
 const WATCH_SECONDS = 60
@@ -87,12 +87,19 @@ export function useScreenWatch({ vendorId, pcs, focusId, paused: pausedByCaller,
   useEffect(() => () => { Object.values(urls.current).forEach(u => URL.revokeObjectURL(u)) }, [])
 
   // Ask PCs to stream while the wall is open (renewed before it lapses).
+  const sent = useRef(new Map<number, { want: string; at: number }>())
+  useEffect(() => { sent.current.clear() }, [vendorId, paused])
   useEffect(() => {
     const watches = JSON.parse(watchKey) as ReturnType<typeof screenWatches>
     if (paused || !watches.length) return
-    const start = () => watches.forEach(({ ids, ...params }) => sendAction(vendorId, "screen_watch", ids, { seconds: watchSeconds, ...params }))
+    const renewMs = (watchSeconds - RENEW_EARLY) * 1000
+    const start = () => dueWatches(watches, sent.current, Date.now(), renewMs).forEach(async ({ ids, ...params }) => {
+      if (await sendAction(vendorId, "screen_watch", ids, { seconds: watchSeconds, ...params })) return
+      // Not sent (no connection, or the server refused): try again in 15 s.
+      ids.forEach(id => { const s = sent.current.get(id); if (s) s.at = Date.now() - renewMs + 15000 })
+    })
     start()
-    const t = setInterval(start, (watchSeconds - RENEW_EARLY) * 1000)
+    const t = setInterval(start, 5000)
     return () => clearInterval(t)
   }, [vendorId, watchKey, paused, watchSeconds])
 
