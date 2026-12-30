@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { useSocket } from "@/app/context/SocketContext"
 import { DASHBOARD_URL } from "@/src/config/env"
 import { cn } from "@/lib/utils"
-import { ago, pcStatus, remoteSupport, watchablePcs, type Pc, type RemoteMode } from "@/lib/pc-manage"
+import { ago, inGame, pcStatus, remoteSupport, screenWatches, watchablePcs, type Pc, type RemoteMode } from "@/lib/pc-manage"
 import { Empty, Tone, sendAction } from "./shared"
 
 const WATCH_SECONDS = 60
@@ -47,6 +47,7 @@ function usePageVisible() {
 }
 
 /** Keeps the online PCs of `pcs` streaming and holds their latest pictures. The focused PC streams faster and larger.
+ * PCs with a game open are only watched while focused (see inGame).
  * Shared by PC Kiosk > Screen wall and Front Desk > Screens. */
 export function useScreenWatch({ vendorId, pcs, focusId, paused: pausedByCaller, watchSeconds = WATCH_SECONDS }: {
   vendorId: number; pcs: Pc[]; focusId: number | null; paused: boolean
@@ -63,7 +64,8 @@ export function useScreenWatch({ vendorId, pcs, focusId, paused: pausedByCaller,
   const urls = useRef<Record<number, string>>({})
 
   const watchable = useMemo(() => watchablePcs(pcs), [pcs])
-  const watchKey = watchable.map(p => p.console_id).join(",")
+  // Text, so the effects below only run again when a request really changes.
+  const watchKey = JSON.stringify(screenWatches(pcs, focusId))
 
   const fetchImage = useCallback(async (consoleId: number) => {
     if (inflight.current.has(consoleId)) return
@@ -84,19 +86,15 @@ export function useScreenWatch({ vendorId, pcs, focusId, paused: pausedByCaller,
 
   useEffect(() => () => { Object.values(urls.current).forEach(u => URL.revokeObjectURL(u)) }, [])
 
-  // Ask PCs to stream while the wall is open (renewed before it lapses). Focused PC streams faster and larger.
+  // Ask PCs to stream while the wall is open (renewed before it lapses).
   useEffect(() => {
-    if (paused || !watchKey) return
-    const ids = watchKey.split(",").map(Number)
-    const start = () => {
-      const others = ids.filter(id => id !== focusId)
-      if (others.length) sendAction(vendorId, "screen_watch", others, { seconds: watchSeconds, interval: 5, max_width: 480 })
-      if (focusId != null && ids.includes(focusId)) sendAction(vendorId, "screen_watch", [focusId], { seconds: watchSeconds, interval: 2, max_width: 1280 })
-    }
+    const watches = JSON.parse(watchKey) as ReturnType<typeof screenWatches>
+    if (paused || !watches.length) return
+    const start = () => watches.forEach(({ ids, ...params }) => sendAction(vendorId, "screen_watch", ids, { seconds: watchSeconds, ...params }))
     start()
     const t = setInterval(start, (watchSeconds - RENEW_EARLY) * 1000)
     return () => clearInterval(t)
-  }, [vendorId, watchKey, focusId, paused, watchSeconds])
+  }, [vendorId, watchKey, paused, watchSeconds])
 
   useEffect(() => {
     if (!socket || paused) return
@@ -107,8 +105,8 @@ export function useScreenWatch({ vendorId, pcs, focusId, paused: pausedByCaller,
 
   // Fallback when the socket is down, and the first paint.
   useEffect(() => {
-    if (paused || !watchKey) return
-    const ids = watchKey.split(",").map(Number)
+    const ids = (JSON.parse(watchKey) as ReturnType<typeof screenWatches>).flatMap(w => w.ids)
+    if (paused || !ids.length) return
     ids.forEach(fetchImage)
     const t = setInterval(() => ids.forEach(fetchImage), 8000)
     return () => clearInterval(t)
@@ -133,6 +131,7 @@ export function ScreenWall({ vendorId, pcs, focusId, onFocus, liveOpen, selected
   const paused = pausedByUser || liveOpen
   const { images, markBlack, watchable } = useScreenWatch({ vendorId, pcs, focusId, paused })
 
+  const live = watchable.filter(p => !inGame(p) || p.console_id === focusId).length
   const focus = pcs.find(p => p.console_id === focusId) || null
   // Bring the big view into sight when a PC is opened from the grid or from a card's Screen button.
   const focusRef = useRef<HTMLDivElement>(null)
@@ -164,8 +163,8 @@ export function ScreenWall({ vendorId, pcs, focusId, onFocus, liveOpen, selected
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-2">
         <span className={cn("h-2 w-2 rounded-full", paused ? "bg-zinc-500" : "animate-pulse bg-emerald-400")} aria-hidden />
         <p className="text-sm text-muted-foreground">
-          {pausedByUser ? "Screen wall paused." : liveOpen ? "Paused while a remote session is open." : `Live from ${watchable.length} PC${watchable.length === 1 ? "" : "s"}.`}
-          <span className="hidden sm:inline"> Gamers see a small mark while their screen is viewed.</span></p>
+          {pausedByUser ? "Screen wall paused." : liveOpen ? "Paused while a remote session is open." : `Live from ${live} PC${live === 1 ? "" : "s"}.`}
+          <span className="hidden sm:inline"> PCs in a game aren't pictured until you open them, so the game stays smooth.</span></p>
         <Button size="sm" variant="ghost" className="ml-auto h-8" onClick={() => setPaused(p => !p)}>
           {pausedByUser ? <><Play className="mr-1.5 h-3.5 w-3.5" />Resume</> : <><Pause className="mr-1.5 h-3.5 w-3.5" />Pause</>}
         </Button>
@@ -235,6 +234,12 @@ export function Frame({ pc, image, onBlack, large }: {
   const at = takenAt(pc, image)
   const t = at ? Date.parse(at.endsWith("Z") || at.includes("+") ? at : at + "Z") : NaN
   const stale = Number.isFinite(t) && Date.now() - t > STALE_MS
+  if (!large && inGame(pc) && watchablePcs([pc]).length) return (
+    <div className="flex aspect-video flex-col items-center justify-center gap-1 overflow-hidden rounded-lg bg-black px-3 text-center">
+      <span className="max-w-full truncate text-xs font-medium text-foreground">{pc.now_playing?.game?.name || "In a game"}</span>
+      <span className="text-[11px] text-muted-foreground">Open to see the screen</span>
+    </div>
+  )
   return (
     <div className={cn("relative flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-black", large && "mx-auto w-full max-w-[calc(62vh*16/9)]")}>
       {image ? <img src={image.url} alt={`${pc.console_name} screen`} className={cn("h-full w-full object-contain", stale && "opacity-50")}

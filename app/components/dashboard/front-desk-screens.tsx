@@ -10,7 +10,7 @@ import { useDashboardData } from "@/app/context/DashboardDataContext"
 import { useSocket } from "@/app/context/SocketContext"
 import { cn } from "@/lib/utils"
 import { formatRupees } from "@/lib/desk-bill"
-import { ago, canControlPcs, canUnlockPcs, nowPlayingLabel, remoteSupport, sortPcs, type Pc, type RemoteMode } from "@/lib/pc-manage"
+import { ago, canControlPcs, canUnlockPcs, inGame, nowPlayingLabel, remoteSupport, sortPcs, type Pc, type RemoteMode } from "@/lib/pc-manage"
 import type { StartOptions } from "@/lib/pc-remote-control"
 import { canMoveSession } from "@/lib/session-move"
 import { STATION_STATE_LABEL, isLiveState, remainingLabel, type Station } from "@/lib/station-map"
@@ -91,8 +91,8 @@ export function FrontDeskScreens({ vendorId, stations, onManage }: {
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <span className={cn("h-2 w-2 shrink-0 rounded-full", paused ? "bg-zinc-500" : "animate-pulse bg-emerald-400")} aria-hidden />
         <span className="min-w-0 truncate">
-          {paused ? "Screens paused." : `Live from ${watchable.length} of ${pcs.length} PCs.`}
-          <span className="hidden sm:inline"> Gamers see a small mark while their screen is viewed.</span>
+          {paused ? "Screens paused." : `Live from ${watchable.filter(p => !inGame(p) || p.console_id === focusId).length} of ${pcs.length} PCs.`}
+          <span className="hidden sm:inline"> PCs in a game aren't pictured until you open them, so the game stays smooth.</span>
         </span>
         <Button type="button" size="sm" variant="ghost" className="ml-auto h-7 shrink-0 text-xs" onClick={() => setPaused(p => !p)}>
           {paused ? <><Play className="mr-1.5 h-3.5 w-3.5" />Resume</> : <><Pause className="mr-1.5 h-3.5 w-3.5" />Pause</>}
