@@ -319,7 +319,18 @@ export function screenWatches(items: Pc[], focusId: number | null): { ids: numbe
     ...(focus ? [{ ids: [focus.console_id], interval: inGame(focus) ? 5 : 2, max_width: 1280 }] : []),
   ]
 }
-
+/** The part of `watches` to send now: PCs not asked yet, asked for another picture, or due again after `renewMs`.
+ * Without this, one PC starting or ending a game made the wall ask every PC again. Updates `sent`. */
+export function dueWatches(watches: ReturnType<typeof screenWatches>, sent: Map<number, { want: string; at: number }>, now: number, renewMs: number) {
+  const wanted = new Set(watches.flatMap(w => w.ids))
+  sent.forEach((_, id) => { if (!wanted.has(id)) sent.delete(id) }) // asked again as soon as it is back
+  return watches.map(w => {
+    const want = `${w.max_width}/${w.interval}`
+    const ids = w.ids.filter(id => { const s = sent.get(id); return !s || s.want !== want || now - s.at >= renewMs })
+    ids.forEach(id => sent.set(id, { want, at: now }))
+    return { ...w, ids }
+  }).filter(w => w.ids.length)
+}
 
 // ----------------------------------------------------------------- admin PC control
 

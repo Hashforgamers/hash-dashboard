@@ -200,3 +200,13 @@ test('the screen wall leaves PCs with a game alone until staff open one',()=>{
  assert.deepEqual(m.screenWatches([pc({whole_pc:true}),pc({console_id:2,whole_pc:false})],null),[{ids:[2],interval:5,max_width:480}])
  assert.deepEqual(m.screenWatches(items,6),[{ids:[1,4,5],interval:5,max_width:480}])
 })
+test('a change on one PC does not ask every other PC for its screen again',()=>{
+ const sent=new Map(), wall=ids=>[{ids,interval:5,max_width:480}], big={ids:[1],interval:2,max_width:1280}
+ const due=(w,now)=>m.dueWatches(w,sent,now,105000).map(x=>[x.max_width,x.ids])
+ assert.deepEqual(due(wall([1,2,3]),0),[[480,[1,2,3]]])
+ assert.deepEqual(due(wall([1,3]),1000),[]) // PC 2 opened a game
+ assert.deepEqual(due(wall([1,2,3]),2000),[[480,[2]]]) // and closed it
+ assert.deepEqual(due([...wall([2,3]),big],3000),[[1280,[1]]]) // staff opened PC 1
+ assert.deepEqual(due(wall([1,2,3]),4000),[[480,[1]]])
+ assert.deepEqual(due(wall([1,2,3]),105000),[[480,[3]]]) // renewed on time
+})
