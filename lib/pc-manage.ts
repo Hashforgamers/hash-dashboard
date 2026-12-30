@@ -67,6 +67,8 @@ export type Pc = {
   screen_at: string | null; open_commands: Command[]
   /** Missing on servers before the admin-PC-control update. */
   now_playing?: NowPlaying | null; remote_sessions?: RemoteSession[]
+  /** The gamer has the Windows desktop, where the kiosk can't see which game is open. Missing on older servers. */
+  whole_pc?: boolean
   /** Game installs, updates, LAN copies and verifies on this PC. Missing on older servers. */
   downloads?: Download[]; last_download?: Download | null
   /** Heard by another PC of the cafe over the LAN (kiosk LAN heartbeat). Missing on older servers. */
@@ -303,9 +305,9 @@ export const watchablePcs = (items: Pc[]) => items.filter(p => p.online && p.lin
 
 /** A game is open or opening on this PC. Every screen picture makes the PC copy its whole screen and keep a mark on
  * top of the game, which can make the game stutter, so the wall leaves these PCs alone until staff open one.
- * Only the kiosk's own report counts: the guess from an inventory can be half an hour old. */
-export const inGame = (pc: Pc) => pc.now_playing?.source === "kiosk"
-  && (pc.now_playing.state === "playing" || pc.now_playing.state === "launching")
+ * A PC handed over to the gamer counts too. Otherwise only the kiosk's own report counts: the guess from an inventory can be half an hour old. */
+export const inGame = (pc: Pc) => !!pc.whole_pc || (pc.now_playing?.source === "kiosk"
+  && (pc.now_playing.state === "playing" || pc.now_playing.state === "launching"))
 
 /** The `screen_watch` requests for a wall: small pictures of the PCs without a game, plus the opened PC. */
 export function screenWatches(items: Pc[], focusId: number | null): { ids: number[]; interval: number; max_width: number }[] {

@@ -40,7 +40,7 @@ export function usePcFleet(vendorId: number | null) {
     if (!socket) return
     let timer: ReturnType<typeof setTimeout> | null = null
     const soon = () => { if (timer) return; timer = setTimeout(() => { timer = null; load() }, 2000) }
-    const events = ["pc.command.updated", "pc.inventory.updated", "kiosk.report.updated", "pc.activity.updated", "pc.remote_control.updated"]
+    const events = ["pc.command.updated", "pc.inventory.updated", "kiosk.report.updated", "pc.activity.updated", "pc.remote_control.updated", "pc.whole_session.updated"]
     events.forEach(e => socket.on(e, soon))
     return () => { events.forEach(e => socket.off(e, soon)); if (timer) clearTimeout(timer) }
   }, [socket, load])
