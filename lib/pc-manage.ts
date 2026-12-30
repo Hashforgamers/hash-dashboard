@@ -301,6 +301,23 @@ export function sortPcs(items: Pc[]): Pc[] {
 
 export const watchablePcs = (items: Pc[]) => items.filter(p => p.online && p.linked && p.supports.includes("screen_watch"))
 
+/** A game is open or opening on this PC. Every screen picture makes the PC copy its whole screen and keep a mark on
+ * top of the game, which can make the game stutter, so the wall leaves these PCs alone until staff open one.
+ * Only the kiosk's own report counts: the guess from an inventory can be half an hour old. */
+export const inGame = (pc: Pc) => pc.now_playing?.source === "kiosk"
+  && (pc.now_playing.state === "playing" || pc.now_playing.state === "launching")
+
+/** The `screen_watch` requests for a wall: small pictures of the PCs without a game, plus the opened PC. */
+export function screenWatches(items: Pc[], focusId: number | null): { ids: number[]; interval: number; max_width: number }[] {
+  const can = watchablePcs(items)
+  const wall = can.filter(p => p.console_id !== focusId && !inGame(p)).map(p => p.console_id)
+  const focus = can.find(p => p.console_id === focusId)
+  return [
+    ...(wall.length ? [{ ids: wall, interval: 5, max_width: 480 }] : []),
+    ...(focus ? [{ ids: [focus.console_id], interval: inGame(focus) ? 5 : 2, max_width: 1280 }] : []),
+  ]
+}
+
 
 // ----------------------------------------------------------------- admin PC control
 

@@ -188,3 +188,14 @@ test('a sent file\'s folder can be opened on the PC, and only a plain Windows pa
  assert.deepEqual(o.run.map(k=>k.t+k.code),['kdMetaLeft','kdKeyR','kuKeyR','kuMetaLeft'])
  assert.deepEqual(o.type,{t:'text',s:'"C:\\HashTransfers"\n'})
 })
+
+test('the screen wall leaves PCs with a game alone until staff open one',()=>{
+ const np=(state,source='kiosk')=>({state,game:{name:'CS2'},since:null,foreground:null,source,updated_at:null})
+ const items=[pc(),pc({console_id:2,now_playing:np('playing')}),pc({console_id:3,now_playing:np('launching')}),pc({console_id:4,now_playing:np('session')}),
+  pc({console_id:5,now_playing:np('playing','inventory')}),pc({console_id:6,online:false})]
+ assert.deepEqual(m.screenWatches(items,null),[{ids:[1,4,5],interval:5,max_width:480}])
+ assert.deepEqual(m.screenWatches(items,2),[{ids:[1,4,5],interval:5,max_width:480},{ids:[2],interval:5,max_width:1280}])
+ assert.deepEqual(m.screenWatches(items,1),[{ids:[4,5],interval:5,max_width:480},{ids:[1],interval:2,max_width:1280}])
+ assert.deepEqual(m.screenWatches([items[1]],null),[])
+ assert.deepEqual(m.screenWatches(items,6),[{ids:[1,4,5],interval:5,max_width:480}])
+})
