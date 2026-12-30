@@ -39,6 +39,14 @@ export function getPreferredAuthToken(): string | null {
   return localStorage.getItem(RBAC_TOKEN_KEY)
 }
 
+/** Names the signed-in staff member on a change that goes out under the cafe's shared login, for the
+ * activity log. It grants nothing. Same-origin only: a direct backend call would need a new CORS header. */
+export async function staffNameHeader(method: string, url: string, authorization: string | null | undefined): Promise<string | null> {
+  if (typeof window === "undefined" || ["GET", "HEAD"].includes(method.toUpperCase()) || !url.startsWith("/api/hfg/")) return null
+  if (!authorization || authorization !== `Bearer ${getLoginToken()}`) return null
+  return ensureFreshAccessToken()
+}
+
 function getTokenExpMs(token: string | null): number {
   if (!token) return 0
   try {
