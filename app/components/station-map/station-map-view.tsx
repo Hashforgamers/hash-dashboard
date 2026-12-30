@@ -25,6 +25,8 @@ import { WholePcSwitch, useWholePc } from "../whole-pc"
 import { bookingWindowOf, dropValidity, extensionStart, type WindowBooking } from "@/lib/schedule-map"
 import { BookingDetailsDialog } from "../dashboard/booking-card"
 import { AddPlayersDialog } from "../dashboard/session-players"
+import { MoveSessionDialog } from "../move-session-dialog"
+import { canMoveSession } from "@/lib/session-move"
 import { playersOfRow } from "@/lib/session-players"
 import { useCheckIn } from "../dashboard/booking-actions"
 import { needsMove, walkInWindow } from "@/lib/station-move"
@@ -123,6 +125,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   const [endKiosk, setEndKiosk] = useState<KioskEndTarget | null>(null)
   const [details, setDetails] = useState<Station | null>(null)
   const [addingPlayers, setAddingPlayers] = useState<{ bookingId: number; code: string } | null>(null)
+  const [moving, setMoving] = useState<Station | null>(null)
   const [meals, setMeals] = useState<{ bookingId: string; name: string; station?: string } | null>(null)
   // The tile under the pointer while placing a booking (drag or tap).
   const [dropHover, setDropHover] = useState<number | null>(null)
@@ -592,6 +595,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
                             </> : null}
                             now={now} showClock={showClock} canBook={canBook}
                             onStart={() => startSession(s)} onCheckIn={() => checkInBooking(s)} onExtend={m => extend(s, m)} onEnd={() => endSession(s)}
+                            onMove={canMoveSession(s, isLiveState(s.state)) ? () => { setOpenId(null); setMoving(s) } : undefined}
                             onAddPlayers={() => { setOpenId(null); if (s.bookingId) setAddingPlayers({ bookingId: s.bookingId, code: s.code }) }}
                             onDetails={() => { setOpenId(null); setDetails(s) }} onClose={() => setOpenId(null)}
                             onMeals={() => { setOpenId(null); if (s.bookingId) setMeals({ bookingId: String(s.bookingId), name: s.player || "Guest", station: s.code }) }}
@@ -639,6 +643,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
       {endKiosk && <KioskSessionEndDialog vendorId={vendorId} target={endKiosk} onClose={() => setEndKiosk(null)} onDone={refreshAll} />}
       {manageable && consoleActions.dialogs}
       {meals && <MealDetailsModal isOpen onClose={() => setMeals(null)} bookingId={meals.bookingId} customerName={meals.name} stationLabel={meals.station} initialMode="add" vendorId={vendorId ? String(vendorId) : undefined} />}
+      {moving && vendorId && <MoveSessionDialog vendorId={vendorId} station={moving} stations={stations} onClose={() => setMoving(null)} onDone={refreshAll} />}
       {addingPlayers && <AddPlayersDialog vendorId={vendorId} bookingId={addingPlayers.bookingId} station={addingPlayers.code} onClose={() => setAddingPlayers(null)} onDone={refreshAll} />}
       {details && (
         <BookingDetailsDialog live vendorId={vendorId} onMeals={() => { const d = details; setDetails(null); if (d.bookingId) setMeals({ bookingId: String(d.bookingId), name: d.player || "Guest", station: d.code }) }} code={details.code} name={details.fullName}
@@ -652,7 +657,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   )
 }
 
-function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckIn, onExtend, onEnd, onAddPlayers, onDetails, onClose, onMeals, manage, pcAccess }: {
+function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckIn, onExtend, onEnd, onMove, onAddPlayers, onDetails, onClose, onMeals, manage, pcAccess }: {
   /** Kiosk or whole PC, for a running PC session. */
   pcAccess?: React.ReactNode
   /** Console details and Edit / Release / More, as in the List view. */
@@ -666,6 +671,8 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
   onStart: () => void
   onExtend: (minutes: number) => void
   onEnd: () => void
+  /** Move the gamer to another PC; PCs with a running session only. */
+  onMove?: () => void
   onAddPlayers: () => void
   onDetails: () => void
   onClose: () => void
@@ -748,6 +755,12 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
             className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-card text-sm font-medium text-foreground transition-colors hover:border-primary/60 hover:bg-primary/10 disabled:opacity-45">
             <UtensilsCrossed className="h-3.5 w-3.5" />Add meal / snacks
           </button>
+          {canBook && onMove && (
+            <button type="button" onClick={onMove}
+              className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-card text-sm font-medium text-foreground transition-colors hover:border-primary/60 hover:bg-primary/10">
+              <ArrowRightLeft className="h-3.5 w-3.5" />Move to another PC
+            </button>
+          )}
           {canBook && s.end !== null && !s.qrSessionId && (
             <div>
               <p className={label}>Extend</p>
