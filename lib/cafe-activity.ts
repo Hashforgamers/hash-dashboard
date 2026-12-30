@@ -17,7 +17,7 @@ export const activityLabel = (action:string) => ({
   'booking.moved':'Moved to another station', 'booking.players':'Players changed', 'booking.changed':'Booking changed',
   'booking.extra_time':'Extra time added', 'booking.food_added':'Food added to booking',
   'booking.accepted':'Booking request accepted', 'booking.rejected':'Booking request declined',
-  'session.started':'Session started', 'session.extended':'Session extended', 'session.ended':'Session ended', 'session.ended_early':'Session ended early',
+  'session.started':'Session started', 'session.moved':'Moved to another PC', 'session.extended':'Session extended', 'session.ended':'Session ended', 'session.ended_early':'Session ended early',
   'payment.collected':'Payment collected', 'pc.command':'PC command sent', 'pc.remote_control':'PC remote control opened',
   'pass.created':'Pass created', 'pass.changed':'Pass changed', 'pass.deleted':'Pass deleted', 'pass.redeemed':'Pass used',
   'pricing.changed':'Prices or offers changed', 'staff.changed':'Team access changed',

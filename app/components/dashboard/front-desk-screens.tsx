@@ -1,7 +1,7 @@
 "use client"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "@/components/ui/app-link"
-import { ChevronLeft, ChevronRight, Eye, Monitor, MonitorOff, MonitorPlay, Pause, Play, Plus, Send, SlidersHorizontal } from "lucide-react"
+import { ArrowRightLeft, ChevronLeft, ChevronRight, Eye, Monitor, MonitorOff, MonitorPlay, Pause, Play, Plus, Send, SlidersHorizontal } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
@@ -12,12 +12,14 @@ import { cn } from "@/lib/utils"
 import { formatRupees } from "@/lib/desk-bill"
 import { ago, canControlPcs, canUnlockPcs, nowPlayingLabel, remoteSupport, sortPcs, type Pc, type RemoteMode } from "@/lib/pc-manage"
 import type { StartOptions } from "@/lib/pc-remote-control"
+import { canMoveSession } from "@/lib/session-move"
 import { STATION_STATE_LABEL, isLiveState, remainingLabel, type Station } from "@/lib/station-map"
 import { usePcFleet } from "../pc-manage/pcs-panel"
 import { Frame, takenAt, useScreenWatch } from "../pc-manage/screens-panel"
 import { ActionDialog } from "../pc-manage/action-dialog"
 import { RemoteConnectDialog, RemoteDesktopView, type RemoteRequest } from "../pc-manage/remote-desktop"
 import { Empty } from "../pc-manage/shared"
+import { MoveSessionDialog } from "../move-session-dialog"
 import { StartOnPc, usePcStarts } from "../pc-start"
 import { STATE_STYLE, StateDot } from "../station-map/station-tile"
 import { REFRESH_EVENTS, requestStationBooking } from "../station-map/station-map-view"
@@ -37,6 +39,7 @@ export function FrontDeskScreens({ vendorId, stations, onManage }: {
   const [focusId, setFocusId] = useState<number | null>(null)
   const [paused, setPaused] = useState(false)
   const [message, setMessage] = useState<Pc | null>(null)
+  const [moving, setMoving] = useState<Station | null>(null)
   const [connect, setConnect] = useState<RemoteRequest | null>(null)
   const [remote, setRemote] = useState<{ pc: Pc; opts: StartOptions } | null>(null)
   const [now, setNow] = useState(() => Date.now())
@@ -154,6 +157,9 @@ export function FrontDeskScreens({ vendorId, stations, onManage }: {
               ) : focusStation?.state === "free" && can("booking.manage") ? (
                 <Button type="button" size="sm" className="ui-action-primary h-9 gap-1.5" onClick={() => newSession(focusStation)}><Plus className="h-4 w-4" />New session</Button>
               ) : null}
+              {focusStation && canMoveSession(focusStation, isLiveState(focusStation.state)) && can("booking.manage") && (
+                <Button type="button" size="sm" variant="outline" className="h-9 gap-1.5" onClick={() => { setFocusId(null); setMoving(focusStation) }}><ArrowRightLeft className="h-4 w-4" />Move to another PC</Button>
+              )}
               {focus.online && focus.supports.includes("show_message") && (
                 <Button type="button" size="sm" variant="outline" className="h-9 gap-1.5" onClick={() => { setFocusId(null); setMessage(focus) }}><Send className="h-4 w-4" />Message</Button>
               )}
@@ -171,6 +177,8 @@ export function FrontDeskScreens({ vendorId, stations, onManage }: {
 
       {message && <ActionDialog open onOpenChange={open => { if (!open) setMessage(null) }} vendorId={vendorId} catalog={data.catalog}
         pcs={[message]} preset={{ action: "show_message" }} onSent={load} />}
+      {moving && <MoveSessionDialog vendorId={vendorId} station={moving} stations={stations} onClose={() => setMoving(null)}
+        onDone={() => { void refreshConsoles(true); void refreshLanding(true); void refreshStarts(); void load() }} />}
       {connect && <RemoteConnectDialog vendorId={vendorId} request={connect} canControl={canControlPcs(data.catalog)} mayUnlock={canUnlockPcs(data.catalog)}
         onClose={() => setConnect(null)} onStart={opts => { setRemote({ pc: connect.pc, opts }); setConnect(null) }} />}
       {remote && <RemoteDesktopView pc={remote.pc} opts={remote.opts} onClose={() => { setRemote(null); void load() }} />}
