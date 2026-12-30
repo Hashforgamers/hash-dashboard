@@ -66,6 +66,8 @@ interface ExtraServiceCategory {
   name: string
   description: string
   items: ExtraServiceMenu[]
+  /** Switched off or deleted: not on sale, and can be put back. */
+  hidden: ExtraServiceMenu[]
 }
 
 interface CategoryForm {
@@ -136,7 +138,7 @@ function StockControl({ item, onAdjust }: { item: ExtraServiceMenu; onAdjust: ()
 function StatusToggle({ item, busy, onToggle }: { item: ExtraServiceMenu; busy: boolean; onToggle: () => void }) {
   return (
     <button type="button" onClick={onToggle} disabled={busy}
-      title={item.is_active ? "Click to deactivate" : "Click to activate"}
+      title={item.is_active ? "Click to take off the menu (moves to Hidden items)" : "Click to put back on the menu"}
       aria-pressed={item.is_active}
       className={cn("inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60",
         item.is_active ? "bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20" : "bg-muted text-muted-foreground hover:text-foreground")}>
@@ -182,8 +184,8 @@ export default function ManageExtraServices() {
     if (!Array.isArray(categoriesData)) return []
     return categoriesData.map((cat: any, index: number) => {
       if (!cat || typeof cat !== 'object') return null
-      const transformedItems: ExtraServiceMenu[] = Array.isArray(cat.menus)
-        ? cat.menus.map((menu: any) => {
+      const toItems = (menus: any): ExtraServiceMenu[] => Array.isArray(menus)
+        ? menus.map((menu: any) => {
             if (!menu || typeof menu !== 'object') return null
             let imageUrl: string | null = null
             if (Array.isArray(menu.images) && menu.images.length > 0) {
@@ -201,20 +203,21 @@ export default function ManageExtraServices() {
               low_stock_threshold: typeof menu.low_stock_threshold === "number" ? menu.low_stock_threshold : 0,
               is_low_stock: Boolean(menu.is_low_stock),
             }
-          }).filter(Boolean)
+          }).filter(Boolean) as ExtraServiceMenu[]
         : []
       return {
         id: cat.id || index + 1,
         name: cat.name || `Category ${index + 1}`,
         description: cat.description || '',
-        items: transformedItems,
+        items: toItems(cat.menus),
+        hidden: toItems(cat.hidden_menus),
       }
     }).filter(Boolean) as ExtraServiceCategory[]
   }
 
   const fetcher = async () => {
     if (!vendorId) return []
-    const res = await fetch(`${API_BASE}/vendor/${vendorId}/extra-services`)
+    const res = await fetch(`${API_BASE}/vendor/${vendorId}/extra-services?include_hidden=1`)
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`)
     const data = await res.json()
     if (data?.success === false) throw new Error(data?.message || 'API request failed')
@@ -480,7 +483,7 @@ export default function ManageExtraServices() {
   }
 
   const deleteMenuItem = async (categoryId: number, menuId: number) => {
-    if (!vendorId || !(await confirmAction({ title: `Delete "${categories.find(c => c.id === categoryId)?.items.find(i => i.id === menuId)?.name || "menu item"}"?`, description: "This removes the item from the cafe menu. This action cannot be undone.", action: "Delete item" }))) return
+    if (!vendorId || !(await confirmAction({ title: `Delete "${categories.find(c => c.id === categoryId)?.items.find(i => i.id === menuId)?.name || "menu item"}"?`, description: "This takes the item off the cafe menu. You can put it back from Hidden items.", action: "Delete item" }))) return
     setDeletingItemId(menuId)
     try {
       const res = await fetch(
@@ -635,11 +638,12 @@ export default function ManageExtraServices() {
   const lowCount = allItems.filter(item => stockState(item) === "low").length
   const outCount = allItems.filter(item => stockState(item) === "out").length
   const search = catalogSearch.trim().toLowerCase()
+  const matchesSearch = (item: ExtraServiceMenu) => `${item.name} ${item.description || ""}`.toLowerCase().includes(search)
   const visibleCategories = categories.map(category => ({
     ...category,
-    items: category.name.toLowerCase().includes(search) ? category.items :
-      category.items.filter(item => `${item.name} ${item.description || ""}`.toLowerCase().includes(search)),
-  })).filter(category => !search || category.items.length > 0 || category.name.toLowerCase().includes(search))
+    items: category.name.toLowerCase().includes(search) ? category.items : category.items.filter(matchesSearch),
+    hidden: category.name.toLowerCase().includes(search) ? category.hidden : category.hidden.filter(matchesSearch),
+  })).filter(category => !search || category.items.length > 0 || category.hidden.length > 0 || category.name.toLowerCase().includes(search))
   const primaryButtonClass =
     buttonVariants()
   const secondaryButtonClass =
@@ -876,6 +880,33 @@ export default function ManageExtraServices() {
                             </tbody>
                           </table>
                         </div>
+                      )}
+
+                      {cat.hidden.length > 0 && (
+                        <details key={search ? "search" : "all"} open={Boolean(search)} className="border-t border-border">
+                          <summary className="cursor-pointer px-4 py-3 text-xs font-medium text-muted-foreground hover:text-foreground">
+                            Hidden items ({cat.hidden.length}) · switched off or deleted, not on sale
+                          </summary>
+                          <ul className="px-4 pb-3">
+                            {cat.hidden.map(item => (
+                              <li key={item.id} className="flex items-center gap-3 py-2">
+                                <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-border bg-muted/40 opacity-60">
+                                  <ItemImage src={item.image} name={item.name} sizes="36px" small />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-sm font-medium text-muted-foreground">{item.name}</p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {formatInr(item.price)}{item.stock_quantity != null && ` · ${item.stock_quantity} ${item.stock_unit || "units"}`}
+                                  </p>
+                                </div>
+                                <Button type="button" variant="secondary" className="h-8 shrink-0 gap-1.5 px-3" disabled={togglingItemId === item.id}
+                                  aria-label={`Put ${item.name} back on the menu`} onClick={() => toggleMenuItemStatus(cat.id, item)}>
+                                  {togglingItemId === item.id && <Loader2 className="h-4 w-4 animate-spin" />}Put back
+                                </Button>
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
                       )}
                     </motion.section>
                   )
