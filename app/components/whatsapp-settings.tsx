@@ -29,6 +29,7 @@ type CatalogItem = { kind: Kind; purpose: PrefKey; title: string; description: s
 type Message = {
   id: string; recipient: string; label?: string; template: string; purpose?: string; automatic?: boolean;
   status: string; error: string | null; created_at?: string;
+  phone?: string | null; customer?: string | null; summary?: string | null; text?: string | null; button?: string | null;
 };
 type Status = {
   configured: boolean; credits: number; pack_price_paise: number; pack_size?: number; sender_phone?: string;
@@ -89,16 +90,33 @@ function timeAgo(iso?: string) {
   return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
-/** A WhatsApp chat bubble, so cafes see exactly what the gamer receives. */
-function Bubble({ text, className }: { text: string; className?: string }) {
+function sentAt(iso?: string) {
+  return iso ? new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+}
+
+/** "+919876543210" → "+91 98765 43210". Numbers from other countries stay as they are. */
+function readablePhone(phone: string) {
+  return phone.replace(/^\+91(\d{5})(\d{5})$/, '+91 $1 $2');
+}
+
+/** A WhatsApp chat bubble, so cafes see exactly what the gamer receives. Pass `sent` for a message that already went out. */
+function Bubble({ text, className, sent, button }: { text: string; className?: string; sent?: { time: string; status: string }; button?: string | null }) {
+  const ticks = sent ? sent.status : 'read';
   return (
     <div className={cn('rounded-xl bg-[#0b141a] p-3 ring-1 ring-white/5', className)}>
       <div className="relative ml-auto max-w-[92%] rounded-lg rounded-tr-none bg-[#005c4b] px-3 pb-1.5 pt-2 text-[13px] leading-snug text-[#e9edef] shadow">
         <p className="whitespace-pre-wrap break-words"><WhatsAppText text={text} /></p>
         <p className="mt-1 text-[11px] text-[#8696a0]">Hash for Gamers</p>
         <span className="float-right -mt-4 flex items-center gap-1 text-[10px] text-[#8696a0]">
-          now <CheckCheck className="h-3 w-3 text-blue-400" />
+          {sent ? sent.time : 'now'}
+          {['read', 'delivered'].includes(ticks) && <CheckCheck className={cn('h-3 w-3', ticks === 'read' && 'text-blue-400')} />}
+          {ticks === 'sent' && <Check className="h-3 w-3" />}
         </span>
+        {button && (
+          <p className="clear-both mt-2 flex items-center justify-center gap-1.5 border-t border-white/10 pt-1.5 text-[#53bdeb]">
+            <ExternalLink className="h-3 w-3" />{button}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -529,7 +547,10 @@ export default function WhatsAppSettings() {
           {/* Activity */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-semibold text-foreground">Recent messages</h4>
+              <div>
+                <h4 className="text-sm font-semibold text-foreground">Recent messages</h4>
+                <p className="text-xs text-muted-foreground">Tap a message to read what was sent.</p>
+              </div>
               <Button variant="ghost" size="sm" onClick={() => refresh().then(() => toast.success('Up to date')).catch(e => toast.error(e.message))}>
                 <RefreshCw className="mr-2 h-3.5 w-3.5" />Refresh
               </Button>
@@ -539,16 +560,34 @@ export default function WhatsAppSettings() {
                 {data.messages.slice(0, 15).map(m => {
                   const style = STATUS_STYLE[m.status] || STATUS_STYLE.unknown;
                   return (
-                    <li key={m.id} className="flex items-center gap-3 px-4 py-3 text-sm">
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-foreground">{m.label || FALLBACK_LABEL[m.purpose || ''] || m.template}
-                          <span className="ml-2 text-xs text-muted-foreground">to {m.recipient}</span></p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {m.automatic ? 'Automatic' : 'Sent by your team'}{m.created_at ? ` · ${timeAgo(m.created_at)}` : ''}
-                          {['failed', 'suppressed'].includes(m.status) && m.error ? ` · ${m.error}` : ''}
-                        </p>
-                      </div>
-                      <span className={cn('shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium', style.tone)}>{style.label}</span>
+                    <li key={m.id}>
+                      <details className="group/message text-sm">
+                        <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 hover:bg-white/[0.02] [&::-webkit-details-marker]:hidden">
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <p className="truncate text-foreground">
+                              {m.customer && <span className="mr-2 font-medium">{m.customer}</span>}
+                              <span className="tabular-nums">{m.phone ? readablePhone(m.phone) : m.recipient}</span>
+                            </p>
+                            <p className="truncate text-xs text-foreground/80">
+                              {m.label || FALLBACK_LABEL[m.purpose || ''] || m.template}{m.summary ? `: ${m.summary}` : ''}
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {m.automatic ? 'Automatic' : 'Sent by your team'}{m.created_at ? ` · ${timeAgo(m.created_at)}` : ''}
+                              {['failed', 'suppressed'].includes(m.status) && m.error ? ` · ${m.error}` : ''}
+                            </p>
+                          </div>
+                          <span className={cn('shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium', style.tone)}>{style.label}</span>
+                          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open/message:rotate-180" />
+                        </summary>
+                        <div className="space-y-2 px-4 pb-4">
+                          {m.text
+                            ? <Bubble className="max-w-md" text={m.text} button={m.button} sent={{ time: sentAt(m.created_at), status: m.status }} />
+                            : <p className="text-xs text-muted-foreground">The full text of this message isn’t available.</p>}
+                          {['failed', 'suppressed'].includes(m.status) && (
+                            <p className="text-xs text-muted-foreground">{m.status === 'failed' ? 'This message did not reach the gamer.' : 'This message was not sent.'}{m.error ? ` ${m.error}` : ''}</p>
+                          )}
+                        </div>
+                      </details>
                     </li>
                   );
                 })}
