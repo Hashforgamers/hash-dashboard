@@ -1,10 +1,10 @@
-// The Transactions page shows one line per booking. The server records each charge
+// The Transactions page shows one line per visit. The server records each charge
 // (play, food, extra time, discount, each way of paying) as its own row; these helpers
 // put them back together as one bill. Pure, unit-tested.
 import { settlementFields } from "@/lib/settlement-rules"
 
 export type ChargeRow = {
-  id: number | string; source?: string; label?: string; bookingId?: number | null; splitOf?: number | null
+  id: number | string; source?: string; label?: string; bookingId?: number | null; visitId?: number | null; splitOf?: number | null
   slotDate: string; slotTime: string; userId: number; userName: string
   amount: number; bookingType: string; settlementStatus: string; modeOfPayment: string
   staffName?: string; sourceChannel?: string; shiftStaff?: string | null
@@ -41,6 +41,22 @@ const unique = (values: string[]) => Array.from(new Set(values.filter(Boolean)))
 export function billKey(row: ChargeRow): string {
   if (row.bookingId) return `booking:${row.bookingId}`
   return row.source ? String(row.id) : `sale:${row.splitOf || row.id}`
+}
+
+/** Extending a session makes another booking; the server names the first booking of the visit on all of them. */
+export const visitKey = (row: ChargeRow) => (row.visitId ? `visit:${row.visitId}` : billKey(row))
+
+/** The bookings of a bill, first one first. */
+export const bookingIds = (rows: ChargeRow[]) =>
+  Array.from(new Set(rows.flatMap((row) => (row.bookingId ? [Number(row.bookingId)] : [])))).sort((a, b) => a - b)
+
+export const bookingLabel = (rows: ChargeRow[]) => bookingIds(rows).map((id) => `#${id}`).join(", ")
+
+/** The bookings (and desk collections) inside one visit, first one first. Each is paid, edited and discarded on its own. */
+export function visitParts<T extends ChargeRow>(charges: T[]): T[][] {
+  const parts = new Map<string, T[]>()
+  for (const row of charges) parts.set(billKey(row), [...(parts.get(billKey(row)) || []), row])
+  return Array.from(parts.values()).sort((a, b) => (Number(a[0].bookingId) || Infinity) - (Number(b[0].bookingId) || Infinity) || 0)
 }
 
 /** Same kind of charge and same direction on one line: two 280s of play time read "Play time ×2". */
@@ -87,11 +103,11 @@ export function playTimes(row: Pick<ChargeRow, "slotDate" | "playStart" | "playE
 
 export type Bill<T> = { key: string; summary: T; charges: T[] }
 
-/** One bill per booking and day, newest first, each with a row that adds its charges up. */
+/** One bill per visit and day, newest first, each with a row that adds its charges up. */
 export function groupBills<T extends ChargeRow>(rows: T[], totalOf: (row: T) => number): Bill<T>[] {
   const groups = new Map<string, T[]>()
   for (const row of rows) {
-    const key = `${row.slotDate}|${billKey(row)}`
+    const key = `${row.slotDate}|${visitKey(row)}`
     const group = groups.get(key)
     if (group) group.push(row)
     else groups.set(key, [row])
@@ -120,6 +136,8 @@ export function groupBills<T extends ChargeRow>(rows: T[], totalOf: (row: T) => 
       paymentUseCase: unique(charges.map((row) => String((row as Record<string, unknown>).paymentUseCase || ""))).join(", "),
       settlementStatus: due ? (settled ? "part paid" : "pending") : (paying[0] || charges[0]).settlementStatus,
       staffName: unique(charges.map((row) => row.staffName || "")).join(", "),
+      bookingId: bookingIds(charges)[0] ?? null,
+      shiftStaff: unique(charges.map((row) => row.shiftStaff || "")).join(" and ") || null,
     })
     return { key, charges, summary: summary as T }
   })

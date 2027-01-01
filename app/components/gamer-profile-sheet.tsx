@@ -13,6 +13,8 @@ import { SectionSkeleton, InlineSkeleton } from "@/components/ui/section-skeleto
 export interface GamerHistoryEntry {
   transaction_id: number | null // null: played on a friend's booking
   booking_id: number | null
+  /** Every booking of the visit: the first one and those that extended it. */
+  booking_ids?: number[]
   date: string | null
   start_time: string | null
   end_time: string | null
@@ -198,7 +200,7 @@ export function GamerProfileSheet({ vendorId, gamerId, booking, onOpenChange }: 
                   <tbody>
                     {!profile.history.length && <tr><td colSpan={8} className="text-center text-muted-foreground">Hasn&apos;t played here yet{profile.added_on ? `. Added ${dateLabel(profile.added_on)}` : ""}.</td></tr>}
                     {profile.history.map(entry => (
-                      <tr key={entry.transaction_id ?? `friend-${entry.booking_id}`} className={linkedBookingId && String(entry.booking_id) === linkedBookingId ? "bg-primary/10" : undefined}>
+                      <tr key={entry.transaction_id ?? `friend-${entry.booking_id}`} className={linkedBookingId && (entry.booking_ids || [entry.booking_id]).map(String).includes(linkedBookingId) ? "bg-primary/10" : undefined}>
                         <td className="whitespace-nowrap">{dateLabel(entry.date)}</td>
                         <td className="whitespace-nowrap">
                           {entry.start_time ? `${entry.start_time}–${entry.end_time}` : "-"}
