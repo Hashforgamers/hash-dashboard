@@ -95,6 +95,20 @@ export function bookingWindowOf(row: any): WindowBooking | null {
   }
 }
 
+/**
+ * Time added on the PC run of a live session (from the PC or the session-ending
+ * card) and overtime. It is billed on that run, not on the booking, so the
+ * booking's own window and payment never include it.
+ */
+export function pcExtraTime(raw: any, bookedEnd: number): { end: number; due: number } {
+  const until = Date.parse(raw?.runtime?.reserved_until || "")
+  const paise = Number(raw?.runtime?.billing?.amount_due_paise || 0)
+  return {
+    end: Number.isFinite(until) ? Math.max(bookedEnd, until) : bookedEnd,
+    due: Number.isFinite(paise) ? Math.max(0, paise) / 100 : 0,
+  }
+}
+
 export function overlaps(a: { start: number; end: number }, b: { start: number; end: number }): boolean {
   return a.start < b.end && b.start < a.end
 }

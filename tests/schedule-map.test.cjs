@@ -149,3 +149,12 @@ test('coming up: the same booking listed twice shows once; squad stations stay',
   const s1=m.bookingWindowOf({bookingId:6,date:D,time:'05:00 PM - 06:00 PM',consoleId:1}),s2=m.bookingWindowOf({bookingId:6,date:D,time:'05:00 PM - 06:00 PM',consoleId:2})
   assert.equal(m.dedupeBookings([s1,s2]).length,2)
 })
+
+test('time added on the PC run extends the details window and adds what it owes',()=>{
+  const end=Date.parse('2026-12-31T02:43:00+05:30')
+  const same=v=>JSON.parse(JSON.stringify(v))
+  assert.deepEqual(same(m.pcExtraTime({runtime:{reserved_until:'2026-12-30T22:13:00Z',billing:{amount_due_paise:9200}}},end)),{end:end+3600000,due:92})
+  assert.deepEqual(same(m.pcExtraTime({runtime:{reserved_until:'2026-12-30T21:13:00Z',billing:{amount_due_paise:0}}},end)),{end,due:0})
+  assert.deepEqual(same(m.pcExtraTime({},end)),{end,due:0})
+  assert.deepEqual(same(m.pcExtraTime(null,end)),{end,due:0})
+})

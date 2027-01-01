@@ -10,7 +10,7 @@ import { BOOKING_URL } from "@/src/config/env"
 import { creditAuthHeaders } from "@/lib/credit-auth"
 import { useTimeFormat } from "@/app/hooks/useTimeFormat"
 import { istClockOf } from "@/lib/station-map"
-import { istDayOf, paymentLabel, upcomingActions, type WindowBooking } from "@/lib/schedule-map"
+import { istDayOf, paymentLabel, pcExtraTime, upcomingActions, type WindowBooking } from "@/lib/schedule-map"
 import { durationLabel, formatRupees } from "@/lib/desk-bill"
 import UpcomingSlotManager from "../upcoming-slot-manager"
 import { ActionButton, CancelBookingDialog, NoShowDialog, useCheckIn } from "./booking-actions"
@@ -141,9 +141,13 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
   const players = data?.players && data.players.length >= rowPlayers.length ? data.players : rowPlayers
   const now = Date.now()
   const rules = upcomingActions(booking, now, ms => showClock(istClockOf(ms)))
-  const minutes = Math.round((booking.end - booking.start) / 60000)
+  const extra = live ? pcExtraTime(raw, booking.end) : { end: booking.end, due: 0 }
+  const minutes = Math.round((extra.end - booking.start) / 60000)
   const meals = data?.meals?.length ? data.meals.map(m => `${m.quantity}× ${m.name}`).join(", ") : raw.hasMeals ? "Meals added" : null
-  const payStatus = data?.payment?.label || (raw ? paymentLabel(raw) : null)
+  const bookingStatus = data?.payment?.label || (raw ? paymentLabel(raw) : null)
+  // What the whole session owes: the booking plus the time added on the PC.
+  const totalDue = (data?.payment?.due || 0) + extra.due
+  const payStatus = extra.due > 0 && data?.payment ? `Due ${formatRupees(totalDue)}` : bookingStatus
   const created = data?.created_at ? new Date(data.created_at) : null
   const phone = data?.players?.[0]?.phone || data?.customer?.phone || booking.phone
   const mainName = data?.players?.[0]?.name || (booking.name && booking.name !== "Guest" && !booking.name.startsWith("••••") ? booking.name : data?.customer?.name || booking.name)
@@ -154,9 +158,10 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
     ["Booked by", data?.created_by?.name ? `${data.created_by.name}${data.created_by.role ? ` (${data.created_by.role})` : ""}` : null],
     ["Booked at", created && !Number.isNaN(created.getTime()) ? created.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : null],
     ["Station", code ? `${code}${name && name !== code ? ` · ${name}` : ""}` : "No station yet (assigned at check-in)"],
-    ["When", `${new Date(`${istDayOf(booking.start)}T12:00:00+05:30`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" })} · ${showClock(istClockOf(booking.start))} – ${showClock(istClockOf(booking.end))} · ${durationLabel(minutes)}`],
+    ["When", `${new Date(`${istDayOf(booking.start)}T12:00:00+05:30`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" })} · ${showClock(istClockOf(booking.start))} – ${showClock(istClockOf(extra.end))} · ${durationLabel(minutes)}`],
     ["Rate", data?.rate_card || null],
     ["Amount", data?.payment?.total ? formatRupees(data.payment.total) : raw.slot_price ? `${formatRupees(Number(raw.slot_price))} / slot` : null],
+    ["Extra time", extra.due > 0 ? `${formatRupees(extra.due)} due so far` : null],
     ["Payment", [data?.payment?.method_label, payStatus].filter(Boolean).join(" · ") || null],
     ["Extras", meals],
     ["Status", live ? "In session" : sentence(String(data?.status || raw.bookingRecordStatus || raw.status || "Confirmed"))],
