@@ -67,3 +67,9 @@ test('extra time collected at the desk joins the visit it was for',()=>{
   assert.deepEqual(plain(lib.visitParts(charges).map(part=>part[0].id)),[1,'wallet-5'])
   assert.equal(lib.groupBills([{...extra,visitId:undefined},charges[1]],total).length,2)
 })
+
+test('extra time says what each player paid',()=>{
+  const charges=[row(1,280),row(2,140,{bookingType:'extra'})]
+  assert.equal(lib.extraTimeEach(charges,total,2),70)
+  assert.equal(lib.extraTimeEach(charges,total,1),0);assert.equal(lib.extraTimeEach([row(1,280)],total,2),0)
+})
