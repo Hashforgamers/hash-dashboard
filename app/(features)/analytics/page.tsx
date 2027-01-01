@@ -13,6 +13,7 @@ import { GrowthCoach } from "@/app/components/analytics/growth-coach";
 import { ChangeBars, CHART_COLORS, CohortTable, Legend, MeterList, OccupancyHeatmap, SalesChart, SimpleBars } from "@/app/components/analytics/analytics-charts";
 import { FollowUps } from "@/app/components/analytics/follow-ups";
 import { MoneyTab } from "@/app/components/analytics/money-tab";
+import { PlaytimeTab } from "@/app/components/analytics/playtime-tab";
 import { Change, MoreDetails, Panel, Stat } from "@/app/components/analytics/panel";
 import { TodayStat } from "@/app/components/analytics/today-stat";
 import { TodoList } from "@/app/components/analytics/todo-list";
@@ -28,6 +29,7 @@ const TABS = [
   { id: "money", label: "Money", question: "Where does my money come from, and who still owes me?" },
   { id: "gamers", label: "Gamers", question: "Who comes to my cafe, and who should I bring back?" },
   { id: "stations", label: "Busy hours", question: "When is my cafe full, and when is it empty?" },
+  { id: "playtime", label: "Play time", question: "How long was each station played, day by day?" },
   { id: "growth", label: "Ideas", question: "What can I try to earn more?" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
@@ -129,8 +131,8 @@ function AnalyticsContent() {
     <div className="dashboard-module dashboard-page-shell">
       <PageHeader
         title="Analytics"
-        description={data ? `${shortDate(data.period.from)} to ${shortDate(data.period.to)}` : "How your cafe is doing, and what to do next"}
-        actions={
+        description={tab === "playtime" ? "Hours played on each station, for the dates you choose" : data ? `${shortDate(data.period.from)} to ${shortDate(data.period.to)}` : "How your cafe is doing, and what to do next"}
+        actions={tab === "playtime" ? undefined : (
           <div className="flex items-center gap-2">
             <div role="group" aria-label="Period" className="inline-flex rounded-md border border-border bg-card p-0.5">
               {ANALYTICS_PERIODS.map((p) => (
@@ -153,7 +155,7 @@ function AnalyticsContent() {
               <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
             </button>
           </div>
-        }
+        )}
         tabs={
           <div role="tablist" className="flex gap-1 overflow-x-auto">
             {TABS.map((t) => (
@@ -174,10 +176,12 @@ function AnalyticsContent() {
         }
       />
 
-      {error && <div className="rounded-lg border border-red-500/35 bg-red-500/10 p-3 text-sm text-red-200">{error}</div>}
-      {!data && loading && <AnalyticsSkeleton />}
+      {/* Has its own dates, so it does not wait for the 7/30/90 day numbers. */}
+      {tab === "playtime" && <PlaytimeTab vendorId={vendorId || 0} />}
+      {tab !== "playtime" && error && <div className="rounded-lg border border-red-500/35 bg-red-500/10 p-3 text-sm text-red-200">{error}</div>}
+      {tab !== "playtime" && !data && loading && <AnalyticsSkeleton />}
 
-      {data && k && (
+      {tab !== "playtime" && data && k && (
         <div className="space-y-4 pb-6">
           <p className="text-sm text-muted-foreground">{TABS.find((t) => t.id === tab)?.question}</p>
 

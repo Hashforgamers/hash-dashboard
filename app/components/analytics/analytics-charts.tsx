@@ -81,9 +81,10 @@ export function SimpleBars({ data, x, y, name, money = false, suffix = "", heigh
 
 const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? "a" : "p"}`;
 
-/** Weekday × hour: how full the cafe is. One hue, light to dark; closed hours left blank. */
+/** Weekday × hour: how full the cafe is. One hue, light to dark against the busiest hour; closed hours left blank. */
 export function OccupancyHeatmap({ rows }: { rows: OwnerAnalytics["heatmap"] }) {
   const openHours = Array.from({ length: 24 }, (_, h) => h).filter((h) => rows.some((r) => r.hours[h] !== null));
+  const busiest = Math.max(1, ...rows.flatMap((r) => r.hours.map((v) => v ?? 0)));
   return (
     <div>
       <div className="overflow-x-auto">
@@ -102,7 +103,7 @@ export function OccupancyHeatmap({ rows }: { rows: OwnerAnalytics["heatmap"] }) 
                 <th scope="row" className="pr-2 text-left text-xs font-normal text-muted-foreground">{row.day}</th>
                 {openHours.map((h) => {
                   const v = row.hours[h];
-                  const share = v === null ? 0 : Math.min(1, v / 100);
+                  const share = v === null ? 0 : v / busiest;
                   const text = v === null ? "closed" : `${v}% of stations in use`;
                   return (
                     <td
@@ -114,7 +115,7 @@ export function OccupancyHeatmap({ rows }: { rows: OwnerAnalytics["heatmap"] }) 
                         color: share >= 0.55 ? "white" : "hsl(var(--muted-foreground))",
                       }}
                     >
-                      {v === null ? "" : v >= 10 ? v : ""}
+                      {v || ""}
                     </td>
                   );
                 })}
@@ -126,7 +127,7 @@ export function OccupancyHeatmap({ rows }: { rows: OwnerAnalytics["heatmap"] }) 
       <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
         <span>Quiet</span>
         <span className="h-2 w-24 rounded-full" style={{ background: "linear-gradient(90deg, hsl(var(--chart-1) / 0.08), hsl(var(--chart-1) / 0.93))" }} />
-        <span>Full</span>
+        <span>Busiest</span>
         <span className="ml-2">Numbers are % of stations in use.</span>
       </div>
     </div>
