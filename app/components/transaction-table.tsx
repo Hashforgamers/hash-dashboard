@@ -41,7 +41,7 @@ import { settlementFields } from "@/lib/settlement-rules";
 import { useAccess } from "@/app/context/AccessContext";
 import { istDate } from "@/lib/flex-booking";
 import { discardableIds, editTarget, type EditTarget } from "@/lib/split-payment";
-import { billKey, groupBills, playTimes, type Bill } from "@/lib/transaction-bills";
+import { bookingLabel, visitKey, visitParts, groupBills, playTimes, type Bill } from "@/lib/transaction-bills";
 import BookingBillDialog from "./booking-bill-dialog";
 import EditPaymentDialog from "./edit-payment-dialog";
 import DiscardedEntries from "./discarded-entries";
@@ -68,6 +68,7 @@ interface Transaction {
   collectedBy?: string;
   hashOwesCafe?: number;
   bookingId?: number | null;
+  visitId?: number | null;
   userName: string;
   userId: number;
   amount: number;
@@ -631,13 +632,13 @@ export function TransactionTable() {
     );
   };
 
-  // One line per booking: its charges, extras, discount and split payments added up.
+  // One line per visit: its charges, extras, discount and split payments added up.
   const bills = useMemo(() => groupBills(filteredTransactions, getTransactionTotalWithTax), [filteredTransactions, taxProfile]);
   const billsByDate = new Map<string, Bill<Transaction>[]>();
   for (const bill of bills) billsByDate.set(bill.summary.slotDate, [...(billsByDate.get(bill.summary.slotDate) || []), bill]);
   // Opened booking: every charge of it that day, also those a search or filter hides from the list.
-  const openCharges = openBill ? transactions.filter((t) => t.slotDate === openBill.date && billKey(t) === openBill.key) : [];
-  const showBill = (bill: Bill<Transaction>) => setOpenBill({ date: bill.summary.slotDate, key: billKey(bill.charges[0]) });
+  const openCharges = openBill ? transactions.filter((t) => t.slotDate === openBill.date && visitKey(t) === openBill.key) : [];
+  const showBill = (bill: Bill<Transaction>) => setOpenBill({ date: bill.summary.slotDate, key: visitKey(bill.charges[0]) });
 
   // The newest day starts open, so today's bookings show without a tap.
   const newestDate = filteredTransactions[0]?.slotDate;
@@ -651,7 +652,7 @@ export function TransactionTable() {
   const renderTransactionCell = ({ summary: transaction, charges }: Bill<Transaction>, key: ColumnKey) => {
     switch (key) {
       case "bookingId":
-        return <TableCell className="whitespace-nowrap px-4 py-3 font-medium text-primary">{transaction.bookingId ? `#${transaction.bookingId}` : "View"}</TableCell>;
+        return <TableCell className="whitespace-nowrap px-4 py-3 font-medium text-primary">{bookingLabel(charges) || "View"}</TableCell>;
       case "slotDate":
         return <TableCell className="whitespace-nowrap px-4 py-3 text-muted-foreground">{transaction.slotDate}</TableCell>;
       case "slotTime":
@@ -779,7 +780,8 @@ export function TransactionTable() {
 
   /** Edit button for money taken at the desk; nothing for online, wallet, pass or credit payments. */
   const editButton = (charges: Transaction[]) => {
-    const target = can("wallet.refund") ? editTarget(charges) : null;
+    // Bookings of one visit may be paid in different shifts: each is edited from the opened bill.
+    const target = can("wallet.refund") && visitParts(charges).length === 1 ? editTarget(charges) : null;
     return target && (
       <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" aria-label={`Edit payment of ${charges[0].userName}`}
         onClick={(event) => { event.stopPropagation(); setOpenBill(null); setEditPayment(target); }}>
@@ -1110,7 +1112,7 @@ export function TransactionTable() {
                 <div>
                   <p className="text-sm font-semibold text-foreground">{transaction.userName || "Unknown"}</p>
                   <p className="text-xs text-muted-foreground">
-                    {transaction.bookingId ? `Booking #${transaction.bookingId} · ` : ""}{transaction.slotDate} {transaction.slotTime}
+                    {bookingLabel(bill.charges) ? `Booking ${bookingLabel(bill.charges)} · ` : ""}{transaction.slotDate} {transaction.slotTime}
                   </p>
                   {transaction.playStart && <p className="text-xs text-muted-foreground">In {playTimes(transaction).timeIn} · Out {playTimes(transaction).timeOut}</p>}
                   {transaction.staffFamily && <p className="text-xs text-foreground">{transaction.staffFamily.staffName} pays ({transaction.staffFamily.relation.toLowerCase()})</p>}
@@ -1220,7 +1222,7 @@ export function TransactionTable() {
         </div>
       </motion.div>
       <BookingBillDialog vendorId={vendorId} charges={openCharges.length ? openCharges : null} totalOf={getTransactionTotalWithTax}
-        action={openCharges.length ? <>{discardButton(openCharges)}{editButton(openCharges)}</> : null} onClose={() => setOpenBill(null)} />
+        actions={(charges) => <>{discardButton(charges)}{editButton(charges)}</>} onClose={() => setOpenBill(null)} />
       <EditPaymentDialog vendorId={vendorId} target={editPayment} onClose={() => setEditPayment(null)}
         onSaved={() => setRefreshKey((key) => key + 1)} />
       <DiscardTransactionDialog vendorId={vendorId} transactionIds={discarding?.ids ?? null} kept={discarding?.kept ?? 0}
