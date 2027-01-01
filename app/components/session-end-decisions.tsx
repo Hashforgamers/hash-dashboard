@@ -8,30 +8,33 @@
  * push the next booked gamer back (a strike against the cafe; Hash sets the
  * limit). PCs need the hold turned on in Settings. TVs have their own switch under
  * PS TV > TV settings; without it they lock at the paid end.
+ *
+ * This is the only place the alert is shown (mounted once in DashboardProviders).
  */
 import {useCallback,useEffect,useRef,useState} from 'react';
+import {toast} from 'sonner';
 import {useAccess} from '@/app/context/AccessContext';
 import {useSocket} from '@/app/context/SocketContext';
+import {useTimeFormat} from '@/app/hooks/useTimeFormat';
 import {useViewOnly} from '@/lib/view-only';
 import {cafeCall} from '@/lib/cafe-api';
+import {decisionKey,needsDecision} from '@/lib/kiosk-settings';
 import {confirmDialog} from '@/app/components/confirm-dialog';
 import {Button} from '@/components/ui/button';
 
 type EndDecision={status:'none'|'awaiting_staff'|'hold'|'extended'|'ending';alerted_at:string|null;hold_until:string|null;
   ends_at:string|null;extended_minutes:number|null;next_booking_at:string|null;message:string|null;can_hold:boolean|null};
-type Session={runtime_id:string;revision:number;console_id:number;ended_at:string|null;reserved_until:string|null;
+type Session={runtime_id:string;state:string;revision:number;console_id:number;ended_at:string|null;reserved_until:string|null;
   gamer_name:string;console_name:string;device_type?:string;end_decision?:EndDecision};
 type Strikes={count:number;limit:number;remaining:number;window_days:number;max_delay_minutes:number;
   max_delays_per_booking:number;blocked:boolean;delays_enabled:boolean};
 
-const OPEN=new Set(['awaiting_staff','hold']);
 const EXTEND=[15,30,60];
 const DELAYS=[5,10,15];
 /** "Ask next gamer to come later" is offered when the next booking starts within this window of the end. */
 const NEXT_SOON_MS=30*60*1000;
 
 const screen=(s:Session)=>s.device_type==='CONSOLE_TV'?'TV':'PC';
-export const clock=(iso:string|null|undefined)=>iso?new Date(iso).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kolkata'}):'';
 const windowLabel=(days:number)=>days===30?'this month':`in the last ${days} days`;
 
 export function delayChoices(strikes:Strikes|null){
@@ -48,6 +51,7 @@ export function nextIsSoon(decision:EndDecision){
 
 export default function SessionEndDecisions(){
   const {selectedCafeId,activeStaff,can}=useAccess();const {socket}=useSocket();
+  const {time:clock}=useTimeFormat(); // the cafe's 12/24-hour choice
   const viewOnly=useViewOnly(); // the staff member on shift decides
   const [items,setItems]=useState<Session[]>([]);const [strikes,setStrikes]=useState<Strikes|null>(null);
   const [busy,setBusy]=useState<string|null>(null);const [errors,setErrors]=useState<Record<string,string>>({});
@@ -59,7 +63,7 @@ export default function SessionEndDecisions(){
     if(!selectedCafeId)return;const key=`${selectedCafeId}:${activeStaff?.id}`;
     const data=await cafeCall<{items:Session[]}>(`/${selectedCafeId}/extensions`);
     if(context.current!==key)return;
-    const open=data.items.filter(s=>!s.ended_at&&s.end_decision&&OPEN.has(s.end_decision.status));
+    const open=data.items.filter(needsDecision);
     setItems(open);
     if(open.some(s=>s.end_decision&&nextIsSoon(s.end_decision))){
       const result=await cafeCall<Strikes>(`/${selectedCafeId}/strikes`).catch(()=>null);
@@ -87,19 +91,22 @@ export default function SessionEndDecisions(){
     try{
       await cafeCall(`/${selectedCafeId}/extensions/${row.runtime_id}/${kind}`,{
         ...(minutes?{minutes}:{}),idempotency_key:`end-${kind}-${row.runtime_id}-${row.revision}-${minutes??0}`});
+      toast.success(kind==='staff-extend'?`${row.console_name}: added ${minutes} min, pay at desk.`
+        :kind==='staff-end'?`${row.console_name} locks in about a minute.`
+        :`Next gamer on ${row.console_name} pushed back ${minutes} min.`);
       await refresh();
     }catch(e){setErrors(x=>({...x,[row.runtime_id]:e instanceof Error?e.message:'Could not save. Try again.'}));}
     finally{lock.current=false;setBusy(null);}
   }
 
   if(!enabled)return null;
-  const visible=items.filter(s=>!hidden[`${s.runtime_id}:${s.end_decision?.status}:${s.end_decision?.ends_at}`]);
+  const visible=items.filter(s=>!hidden[decisionKey(s)]);
   if(viewOnly||!visible.length)return null;
   const manage=can('booking.manage');
   return <div className="fixed bottom-4 right-4 z-[9000] flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-3" aria-live="assertive" aria-label="Sessions ending">
     {visible.map(s=>{
       const d=s.end_decision!;const hold=d.status==='hold';const soon=nextIsSoon(d);const choices=delayChoices(strikes);
-      const hideKey=`${s.runtime_id}:${d.status}:${d.ends_at}`;
+      const hideKey=decisionKey(s);
       return <section key={s.runtime_id} role="alert" className={`rounded-xl border-2 bg-card p-4 shadow-2xl ${hold?'border-red-500':'border-amber-400'}`}>
         <div className="flex items-start justify-between gap-2">
           <h4 className="text-sm font-semibold">{s.console_name} – {s.gamer_name}&rsquo;s time {hold?`is on hold until ${clock(d.hold_until)}`:`ends at ${clock(d.ends_at)}`}</h4>

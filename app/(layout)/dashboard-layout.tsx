@@ -15,7 +15,6 @@ import { useSubscription } from "@/hooks/useSubscription"
 import { useSocket } from "../context/SocketContext"
 import { useDashboardData } from "../context/DashboardDataContext"
 import { GamerProfileHost } from "../components/gamer-profile-host"
-import { SessionEndAlerts } from "../components/session-end-alerts"
 import { PlanNoticePrompt } from "../components/plan-notice-prompt"
 import { TopBar } from "../components/shell/top-bar"
 import { ShiftProvider } from "../context/ShiftContext"
@@ -296,7 +295,6 @@ export function DashboardLayout({ children, contentScroll = "page" }: DashboardL
             )}
           </main>
           <GamerProfileHost />
-          {!isSelectCafeRoute && <SessionEndAlerts />}
           <PlanNoticePrompt />
 
           {showGlobalRibbon && stationBarVisible(pathname) && <StatusBar platforms={platforms} loading={consolesLoading} />}
