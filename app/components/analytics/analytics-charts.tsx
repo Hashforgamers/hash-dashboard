@@ -37,12 +37,22 @@ export function Legend({ items }: { items: { label: string; color: string }[] })
   );
 }
 
+/** Click anywhere in a column, not only on the bar: a quiet day's bar is hard to hit. */
+const pickProps = (data: any[], onPick?: (row: any) => void) =>
+  onPick && {
+    className: "cursor-pointer",
+    onClick: (state: { activeTooltipIndex?: number | string | null }) => {
+      const row = state?.activeTooltipIndex == null ? undefined : data[Number(state.activeTooltipIndex)];
+      if (row) onPick(row);
+    },
+  };
+
 /** Daily sales, gaming and food stacked. */
-export function SalesChart({ data }: { data: OwnerAnalytics["series"] }) {
+export function SalesChart({ data, onPick }: { data: OwnerAnalytics["series"]; onPick?: (day: OwnerAnalytics["series"][number]) => void }) {
   return (
     <div className="h-64 w-full">
       <ResponsiveContainer>
-        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap={data.length > 45 ? 1 : "18%"}>
+        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap={data.length > 45 ? 1 : "18%"} {...pickProps(data, onPick)}>
           <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={false} minTickGap={24} />
           <YAxis tick={AXIS} tickLine={false} axisLine={false} width={48} tickFormatter={compactInr} />
@@ -56,14 +66,14 @@ export function SalesChart({ data }: { data: OwnerAnalytics["series"] }) {
 }
 
 /** Single-series bars, e.g. average sales by weekday or gamers by visit count. */
-export function SimpleBars({ data, x, y, name, money = false, suffix = "", height = 200, highlightMax = false }: {
-  data: any[]; x: string; y: string; name: string; money?: boolean; suffix?: string; height?: number; highlightMax?: boolean;
+export function SimpleBars({ data, x, y, name, money = false, suffix = "", height = 200, highlightMax = false, onPick }: {
+  data: any[]; x: string; y: string; name: string; money?: boolean; suffix?: string; height?: number; highlightMax?: boolean; onPick?: (row: any) => void;
 }) {
   const max = Math.max(0, ...data.map((d) => Number(d[y]) || 0));
   return (
     <div className="w-full" style={{ height }}>
       <ResponsiveContainer>
-        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} {...pickProps(data, onPick)}>
           <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey={x} tick={AXIS} tickLine={false} axisLine={false} interval={data.length > 14 ? Math.ceil(data.length / 7) - 1 : data.length > 8 ? "equidistantPreserveStart" : 0} />
           <YAxis tick={AXIS} tickLine={false} axisLine={false} width={44} tickFormatter={money ? compactInr : (v) => `${v}${suffix}`} />
@@ -82,7 +92,7 @@ export function SimpleBars({ data, x, y, name, money = false, suffix = "", heigh
 const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? "a" : "p"}`;
 
 /** Weekday × hour: how full the cafe is. One hue, light to dark against the busiest hour; closed hours left blank. */
-export function OccupancyHeatmap({ rows }: { rows: OwnerAnalytics["heatmap"] }) {
+export function OccupancyHeatmap({ rows, onPick }: { rows: OwnerAnalytics["heatmap"]; onPick?: (day: string, hour: number) => void }) {
   const openHours = Array.from({ length: 24 }, (_, h) => h).filter((h) => rows.some((r) => r.hours[h] !== null));
   const busiest = Math.max(1, ...rows.flatMap((r) => r.hours.map((v) => v ?? 0)));
   return (
@@ -115,7 +125,11 @@ export function OccupancyHeatmap({ rows }: { rows: OwnerAnalytics["heatmap"] }) 
                         color: share >= 0.55 ? "white" : "hsl(var(--muted-foreground))",
                       }}
                     >
-                      {v || ""}
+                      {onPick && v ? (
+                        <button type="button" onClick={() => onPick(row.day, h)} aria-label={`${row.day} ${hourLabel(h)}: ${text}. Show who played`} className="h-7 w-full rounded-[4px] hover:ring-2 hover:ring-primary">
+                          {v}
+                        </button>
+                      ) : v || ""}
                     </td>
                   );
                 })}
@@ -201,28 +215,32 @@ export function CohortTable({ rows }: { rows: CohortRow[] }) {
 
 /** Horizontal meter rows: label, bar, value. */
 export function MeterList({ rows, empty = "No data yet." }: {
-  rows: { key: string | number; label: string; sub?: string; value: number; max?: number; display: string; tone?: "warn" | "good" }[];
+  rows: { key: string | number; label: string; sub?: string; value: number; max?: number; display: string; tone?: "warn" | "good"; onClick?: () => void }[];
   empty?: string;
 }) {
   if (!rows.length) return <p className="py-6 text-center text-sm text-muted-foreground">{empty}</p>;
   const max = Math.max(1, ...rows.map((r) => r.max ?? r.value));
   return (
     <div className="space-y-2.5">
-      {rows.map((r) => (
-        <div key={r.key} className={"grid grid-cols-[minmax(0,11rem)_1fr_auto] items-center gap-3"}>
-          <div className="min-w-0">
-            <p className="truncate text-sm text-foreground">{r.label}</p>
-            {r.sub && <p className={"truncate text-[11px] text-muted-foreground"}>{r.sub}</p>}
-          </div>
-          <div className="h-2 rounded-full bg-muted/70">
-            <div
-              className={cn("h-2 rounded-full", r.tone === "warn" ? "bg-amber-400/80" : "bg-[hsl(var(--chart-1))]")}
+      {rows.map((r) => {
+        const Row = r.onClick ? "button" : "div";
+        return (
+        <Row key={r.key} {...(r.onClick && { type: "button" as const, onClick: r.onClick })}
+          className={cn("grid w-full grid-cols-[minmax(0,11rem)_1fr_auto] items-center gap-3 text-left", r.onClick && "group -mx-2 w-[calc(100%+1rem)] rounded-md px-2 py-1 hover:bg-muted/40")}>
+          <span className="block min-w-0">
+            <span className="block truncate text-sm text-foreground group-hover:underline">{r.label}</span>
+            {r.sub && <span className="block truncate text-[11px] text-muted-foreground">{r.sub}</span>}
+          </span>
+          <span className="block h-2 rounded-full bg-muted/70">
+            <span
+              className={cn("block h-2 rounded-full", r.tone === "warn" ? "bg-amber-400/80" : "bg-[hsl(var(--chart-1))]")}
               style={{ width: `${Math.max(r.value > 0 ? 2 : 0, Math.min(100, (r.value / (r.max ?? max)) * 100))}%` }}
             />
-          </div>
+          </span>
           <span className="w-20 text-right text-sm tabular-nums text-foreground">{r.display}</span>
-        </div>
-      ))}
+        </Row>
+        );
+      })}
     </div>
   );
 }

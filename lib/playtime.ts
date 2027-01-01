@@ -9,8 +9,13 @@ export interface PlaytimeReport {
   days: { date: string; minutes: number; sessions: number }[];
   /** `days` holds minutes, in the same order as the report's days. */
   consoles: { id: number | null; name: string; type: string | null; minutes: number; sessions: number; days: number[] }[];
-  /** Filled only when the report covers a single day. */
-  sessions: { console: string; gamer: string; start: string; end: string; minutes: number }[];
+  /** Who played. An older server fills this only for a single day, without the optional fields. */
+  sessions: {
+    console: string; gamer: string; start: string; end: string; minutes: number;
+    console_id?: number | null; user_id?: number | null; group?: boolean;
+    /** Rupees; null when there is no booking bill, as with scan and play. */
+    bill?: { gaming: number; food: number; unpaid: number } | null;
+  }[];
 }
 
 /** The server accepts at most this many days in one report. */
@@ -58,8 +63,8 @@ export function playtimeCsv(report: PlaytimeReport) {
     ["All stations", hours(report.total_minutes), report.total_sessions, ...report.days.map((d) => hours(d.minutes))],
   ];
   if (report.sessions.length) {
-    rows.push([], ["Station", "Gamer", "Start", "End", "Hours"]);
-    for (const s of report.sessions) rows.push([s.console, s.gamer, s.start.replace("T", " "), s.end.replace("T", " "), hours(s.minutes)]);
+    rows.push([], ["Station", "Gamer", "Start", "End", "Hours", "Gaming (Rs)", "Food & extras (Rs)", "Not paid yet (Rs)"]);
+    for (const s of report.sessions) rows.push([s.console, s.gamer, s.start.replace("T", " "), s.end.replace("T", " "), hours(s.minutes), ...(s.bill ? [s.bill.gaming, s.bill.food, s.bill.unpaid] : ["", "", ""])]);
   }
   return rows;
 }

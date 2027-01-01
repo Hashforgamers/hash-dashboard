@@ -1,94 +1,45 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DateRange } from "@/app/components/analytics/date-range";
+import { clock, dayName as day, useDetails } from "@/app/components/analytics/details-sheet";
+import { MeterList } from "@/app/components/analytics/analytics-charts";
 import { Panel, Stat } from "@/app/components/analytics/panel";
+import { useDatedReport } from "@/app/components/analytics/use-dated-report";
+import { GamerName } from "@/app/components/gamer-profile-host";
+import { inr } from "@/lib/analytics-api";
+import { people } from "@/lib/analytics-details";
 import { downloadActivityCsv } from "@/lib/cafe-activity";
-import { CafeApiError } from "@/lib/cafe-api";
-import { cafeToday, getPlaytime, PlaytimeReport, playTime, playtimeCsv, playtimePresets, rangeProblem } from "@/lib/playtime";
+import { cafeToday, getPlaytime, playTime, playtimeCsv } from "@/lib/playtime";
 import { cn } from "@/lib/utils";
 
-const day = (iso: string, options: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" }) =>
-  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { ...options, timeZone: "UTC" });
-const clock = (stamp: string) => new Date(`${stamp}:00Z`).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
+const openable = "rounded px-1 -mx-1 underline decoration-dotted decoration-muted-foreground/60 underline-offset-4 hover:text-primary hover:decoration-primary";
 
 /** How long each station was played, per day, for dates the owner picks. */
 export function PlaytimeTab({ vendorId }: { vendorId: number }) {
   const [today] = useState(() => cafeToday());
-  const presets = playtimePresets(today);
-  const [from, setFrom] = useState(today);
-  const [to, setTo] = useState(today);
-  const [report, setReport] = useState<PlaytimeReport | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const latest = useRef(0);
-
-  const show = useCallback(
-    async (start: string, end: string) => {
-      setFrom(start);
-      setTo(end);
-      const problem = rangeProblem(start, end);
-      if (problem) return setError(problem);
-      if (!vendorId) return;
-      const request = ++latest.current;
-      setLoading(true);
-      setError(null);
-      try {
-        const next = await getPlaytime(vendorId, start, end);
-        if (request === latest.current) setReport(next);
-      } catch (e) {
-        if (request !== latest.current) return;
-        setReport(null);
-        setError(e instanceof CafeApiError && e.status === 404 ? "This report needs the latest server update, which is not live yet." : e instanceof Error ? e.message : "Could not load the report");
-      } finally {
-        if (request === latest.current) setLoading(false);
-      }
-    },
-    [vendorId],
-  );
-
-  useEffect(() => {
-    show(today, today);
-  }, [show, today]);
+  const { from, to, setDates, show, report, loading, error } = useDatedReport(getPlaytime, vendorId, { from: today, to: today });
+  const open = useDetails();
 
   const oneDay = report?.from === report?.to;
   const most = report?.consoles.reduce((a, b) => (b.minutes > a.minutes ? b : a), report.consoles[0]);
+  // An older server sends the players only for a single day, and without their ids.
+  const known = Boolean(report && report.sessions.length > 0 && report.sessions[0].console_id !== undefined);
+  const players = known ? people(report!.sessions.map((s) => ({ ...s, user_id: s.user_id ?? null })))
+    .map((g) => ({ ...g, minutes: g.lines.reduce((sum, s) => sum + s.minutes, 0) })).sort((a, b) => b.minutes - a.minutes).slice(0, 8) : [];
+
+  /** Who played: on one station or all, on one day or all of them. */
+  const openPlay = (station?: { id: number | null; name: string } | null, date?: string, byGamer?: boolean) => report && open({
+    kind: "sessions", title: station ? `Who played on ${station.name}` : "Who played", from: date || report.from, to: date || report.to, byGamer,
+    pick: (s) => !station || s.console_id === station.id,
+  });
 
   return (
     <div className="space-y-4 pb-6">
-      <form
-        className="flex flex-wrap items-end gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          show(from, to);
-        }}
-      >
-        <label className="text-xs text-muted-foreground">
-          From
-          <Input className="mt-1 w-40" type="date" value={from} max={today} onChange={(e) => setFrom(e.target.value)} />
-        </label>
-        <label className="text-xs text-muted-foreground">
-          To
-          <Input className="mt-1 w-40" type="date" value={to} max={today} onChange={(e) => setTo(e.target.value)} />
-        </label>
-        <Button type="submit" disabled={loading}>Show report</Button>
-        <div className="flex flex-wrap gap-1.5">
-          {presets.map((p) => (
-            <button
-              key={p.label}
-              type="button"
-              aria-pressed={from === p.from && to === p.to}
-              onClick={() => show(p.from, p.to)}
-              className={cn("rounded-md border px-2.5 py-2 text-xs", from === p.from && to === p.to ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground")}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-      </form>
+      <DateRange today={today} from={from} to={to} busy={loading} onChange={setDates} onShow={show} />
 
       {error && <div role="alert" className="rounded-lg border border-red-500/35 bg-red-500/10 p-3 text-sm text-red-200">{error}</div>}
       {!report && loading && <Skeleton className="h-64 rounded-lg" />}
@@ -96,14 +47,14 @@ export function PlaytimeTab({ vendorId }: { vendorId: number }) {
       {report && (
         <div className={cn("space-y-4", loading && "opacity-50")} aria-busy={loading}>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Stat label="Total play time" value={playTime(report.total_minutes)} sub={oneDay ? day(report.from) : `${day(report.from)} to ${day(report.to)}`} />
-            <Stat label="Sessions" value={String(report.total_sessions)} sub={report.total_sessions ? `${playTime(Math.round(report.total_minutes / report.total_sessions))} each on average` : undefined} />
-            <Stat label="Most played" value={most?.minutes ? most.name : "None"} sub={most?.minutes ? playTime(most.minutes) : undefined} />
+            <Stat label="Total play time" value={playTime(report.total_minutes)} sub={oneDay ? day(report.from) : `${day(report.from)} to ${day(report.to)}`} onClick={known ? () => openPlay(null, undefined, true) : undefined} />
+            <Stat label="Sessions" value={String(report.total_sessions)} sub={report.total_sessions ? `${playTime(Math.round(report.total_minutes / report.total_sessions))} each on average` : undefined} onClick={known ? () => openPlay() : undefined} />
+            <Stat label="Most played" value={most?.minutes ? most.name : "None"} sub={most?.minutes ? playTime(most.minutes) : undefined} onClick={known && most?.minutes ? () => openPlay(most) : undefined} />
           </div>
 
           <Panel
             title="Play time by station"
-            hint="Time actually played, including extra time. If the end was not recorded, the booked time counts. Play after midnight counts on the next day."
+            hint="Click a station, day or time to see who played. Time actually played, including extra time. If the end was not recorded, the booked time counts. Play after midnight counts on the next day."
             action={
               <Button variant="outline" size="sm" onClick={() => downloadActivityCsv(playtimeCsv(report), `play-time-${report.from}-to-${report.to}.csv`)}>
                 <Download className="mr-1.5 h-3.5 w-3.5" /> Download for Excel
@@ -121,18 +72,24 @@ export function PlaytimeTab({ vendorId }: { vendorId: number }) {
                       <th scope="col" className="px-3 py-2 text-right font-normal">Total</th>
                       <th scope="col" className="px-3 py-2 text-right font-normal">Sessions</th>
                       {!oneDay && report.days.map((d) => (
-                        <th key={d.date} scope="col" className="whitespace-nowrap px-3 py-2 text-right font-normal">{day(d.date)}</th>
+                        <th key={d.date} scope="col" className="whitespace-nowrap px-3 py-2 text-right font-normal">
+                          {known && d.minutes ? <button type="button" className={openable} onClick={() => openPlay(null, d.date)}>{day(d.date)}</button> : day(d.date)}
+                        </th>
                       ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
                     {report.consoles.map((c) => (
                       <tr key={c.name + c.id} className={c.minutes ? "text-foreground" : "text-muted-foreground"}>
-                        <th scope="row" className="sticky left-0 whitespace-nowrap bg-card py-2 pr-3 text-left font-medium">{c.name}</th>
+                        <th scope="row" className="sticky left-0 whitespace-nowrap bg-card py-2 pr-3 text-left font-medium">
+                          {known && c.minutes ? <button type="button" className={openable} onClick={() => openPlay(c)}>{c.name}</button> : c.name}
+                        </th>
                         <td className="whitespace-nowrap px-3 py-2 text-right font-medium">{c.minutes ? playTime(c.minutes) : "Not played"}</td>
                         <td className="px-3 py-2 text-right">{c.sessions}</td>
                         {!oneDay && c.days.map((m, i) => (
-                          <td key={report.days[i].date} className={cn("whitespace-nowrap px-3 py-2 text-right", !m && "text-muted-foreground")}>{m ? playTime(m) : "–"}</td>
+                          <td key={report.days[i].date} className={cn("whitespace-nowrap px-3 py-2 text-right", !m && "text-muted-foreground")}>
+                            {m ? known ? <button type="button" className={openable} aria-label={`${c.name}, ${day(report.days[i].date)}: ${playTime(m)}. Show who played`} onClick={() => openPlay(c, report.days[i].date)}>{playTime(m)}</button> : playTime(m) : "–"}
+                          </td>
                         ))}
                       </tr>
                     ))}
@@ -152,18 +109,27 @@ export function PlaytimeTab({ vendorId }: { vendorId: number }) {
             )}
           </Panel>
 
-          {report.sessions.length > 0 && (
-            <Panel title="Every session that day">
+          {players.length > 0 && (
+            <Panel title="Who played the most" hint="Click to see every session">
+              <MeterList rows={players.map((g) => ({
+                key: `${g.user_id}-${g.gamer}`, label: g.gamer, sub: `${g.lines.length} session${g.lines.length === 1 ? "" : "s"}`, value: g.minutes, display: playTime(g.minutes),
+                onClick: () => open({ kind: "sessions", title: `When ${g.gamer} played`, from: report.from, to: report.to, pick: (s) => (g.user_id ? s.user_id === g.user_id : !s.user_id && s.gamer === g.gamer) }),
+              }))} />
+            </Panel>
+          )}
+
+          {oneDay && report.sessions.length > 0 && (
+            <Panel title="Every session that day" hint={known ? "Click a name to open the gamer's profile" : undefined}>
               <ul className="divide-y divide-border">
                 {report.sessions.map((s, i) => (
                   <li key={i} className="flex items-center justify-between gap-3 py-2 text-sm">
                     <div className="min-w-0">
                       <p className="truncate font-medium text-foreground">{s.console}</p>
-                      <p className="truncate text-xs text-muted-foreground">{s.gamer}</p>
+                      <GamerName userId={s.user_id} name={s.gamer} className="block max-w-full truncate text-xs text-muted-foreground" />
                     </div>
                     <div className="shrink-0 text-right tabular-nums">
                       <p className="text-foreground">{playTime(s.minutes)}</p>
-                      <p className="text-xs text-muted-foreground">{clock(s.start)} to {clock(s.end)}</p>
+                      <p className="text-xs text-muted-foreground">{clock(s.start)} to {clock(s.end)}{s.bill ? ` · ${inr(s.bill.gaming + s.bill.food)}` : ""}</p>
                     </div>
                   </li>
                 ))}

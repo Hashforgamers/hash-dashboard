@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "@/components/ui/app-link";
+import { GamerName } from "@/app/components/gamer-profile-host";
 import { inr, OwnerAnalytics } from "@/lib/analytics-api";
 import { messages } from "@/lib/analytics-messages";
 import { whatsappLink } from "@/lib/find-booking";
@@ -43,7 +43,7 @@ export function FollowUps({ gamers }: { gamers: OwnerAnalytics["gamers"] }) {
           {list.rows.map((g, i) => (
             <li key={`${g.id}-${i}`} className="flex items-center justify-between gap-3 py-2">
               <div className="min-w-0">
-                <Link href={`/know-your-gamers?gamer=${g.id}`} className="block truncate text-sm font-medium text-foreground hover:underline">{g.name}</Link>
+                <GamerName userId={g.id} name={g.name} className="block max-w-full truncate text-sm font-medium text-foreground" />
                 <p className="text-[11px] text-muted-foreground">{g.line}</p>
               </div>
               <MessageLink href={g.href} />
