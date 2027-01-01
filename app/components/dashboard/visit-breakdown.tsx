@@ -7,6 +7,7 @@ import { BOOKING_URL } from "@/src/config/env"
 import { creditAuthHeaders } from "@/lib/credit-auth"
 import { formatRupees } from "@/lib/desk-bill"
 import { useTimeFormat } from "@/app/hooks/useTimeFormat"
+import { payNote } from "@/lib/player-checkout"
 import { breakdownUrl, lineText, playerTimes, type Visit, type VisitPlayer } from "@/lib/visit-breakdown"
 
 /** null while loading, or when the booking service has no breakdown yet: screens then show what they already know. */
@@ -44,8 +45,20 @@ export function PlayerFood({ player }: { player: VisitPlayer }) {
   return player.food ? <span className="text-xs font-normal tabular-nums text-muted-foreground">incl. {formatRupees(player.food)} food</span> : null
 }
 
+/** "Jeel pays", "Paid", or "+ ₹130 for Abhay" */
+export function PlayerPays({ player, visit }: { player: VisitPlayer; visit: Visit }) {
+  const note = payNote(player, visit)
+  return note ? <span className={cn("text-xs font-normal tabular-nums", note === "Paid" ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-300")}>{note}</span> : null
+}
+
+/** One size for every bill and booking window: wide, and the same height however long the bill is. Its columns scroll. */
+export const WINDOW = "flex h-[92vh] w-[95vw] max-w-none flex-col gap-0 overflow-hidden !p-0 sm:h-[min(680px,90vh)] sm:max-w-[960px]"
+export const WINDOW_BODY = "min-h-0 flex-1 overflow-y-auto md:grid md:grid-cols-[minmax(0,1fr)_360px] md:overflow-hidden"
+export const WINDOW_MAIN = "space-y-3 px-5 py-4 md:min-h-0 md:overflow-y-auto"
+export const WINDOW_SIDE = "space-y-4 border-t border-border bg-muted/20 px-5 py-4 md:min-h-0 md:overflow-y-auto md:border-l md:border-t-0"
+
 /** Booked, extended, joined, food…, then the total they add up to. */
-export function VisitTotal({ visit, extra = 0 }: { visit: Visit; /** Time added on the PC, not on the bill yet. */ extra?: number }) {
+export function VisitTotal({ visit, extra = 0, linesOnly }: { visit: Visit; /** The total shows elsewhere on the screen. */ linesOnly?: boolean; /** Time added on the PC, not on the bill yet. */ extra?: number }) {
   const { time } = useTimeFormat()
   const due = visit.due + extra
   return (
@@ -60,10 +73,10 @@ export function VisitTotal({ visit, extra = 0 }: { visit: Visit; /** Time added 
         )
       })}
       {extra > 0 && <div className="flex justify-between gap-4"><dt className="text-foreground">Extra time so far</dt><dd>{formatRupees(extra)}</dd></div>}
-      <div className="flex items-baseline justify-between gap-4 border-t border-border pt-2 font-semibold text-foreground">
+      {!linesOnly && <div className="flex items-baseline justify-between gap-4 border-t border-border pt-2 font-semibold text-foreground">
         <dt>Total</dt><dd className="text-base">{formatRupees(visit.total + extra)}</dd>
-      </div>
-      {due > 0 && due < visit.total + extra && (
+      </div>}
+      {!linesOnly && due > 0 && due < visit.total + extra && (
         <div className="flex justify-between gap-4 text-amber-600 dark:text-amber-300"><dt>Still due</dt><dd>{formatRupees(due)}</dd></div>
       )}
     </dl>

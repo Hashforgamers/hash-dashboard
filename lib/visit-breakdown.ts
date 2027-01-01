@@ -11,6 +11,8 @@ export type VisitPlayer = {
   check_in: string | null; check_out: string | null; joined_later: boolean; state: VisitState; amount: number
   /** Part of `amount` that is food, and what is still unpaid. */
   food?: number; due?: number
+  /** Checked out while the others played on. `paid_by` is the friend who pays their part. */
+  left_early?: boolean; paid_by?: number | null; paying_for?: { position: number; amount: number }[]
 }
 export type VisitLine = { kind: string; amount: number; positions?: number[]; booking_id?: number; start?: string | null; end?: string | null; for_player?: boolean }
 export type Visit = {
@@ -56,5 +58,5 @@ export const minutesBetween = (start: string, end: string) => Math.max(0, Math.r
 /** Transactions knows when play really stopped (PC timers included); an ended visit shows the same times there. */
 export function withPlayTimes(visit: Visit, playStart?: string | null, playEnd?: string | null): Visit {
   if (visit.state !== "ended" || !playStart || !playEnd) return visit
-  return { ...visit, start: playStart, ended_at: playEnd, players: visit.players.map(p => ({ ...p, check_in: p.joined_later ? p.check_in : playStart, check_out: playEnd })) }
+  return { ...visit, start: playStart, ended_at: playEnd, players: visit.players.map(p => ({ ...p, check_in: p.joined_later ? p.check_in : playStart, check_out: p.left_early ? p.check_out : playEnd })) }
 }

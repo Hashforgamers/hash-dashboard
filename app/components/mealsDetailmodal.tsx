@@ -18,6 +18,7 @@ import {
   remainingOf, saveDemoAddedLines, saveDemoReturn,
 } from '@/lib/meal-return';
 import MealReturnDialog, { type ReturnChoice } from './meal-return-dialog';
+import { useVisitBreakdown } from "./dashboard/visit-breakdown"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 /** Account settings section that renders the cafe payment settings (Self QR & Wallet). */
@@ -525,6 +526,8 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
     mealDetails.reduce((sum, meal) => sum + meal.quantity, 0);
 
   const totalNewMealsPrice = selectedMeals.reduce((sum, meal) => sum + meal.total, 0);
+  // A player who already checked out is not offered more food.
+  const visit = useVisitBreakdown(isOpen ? Number(vendorId) || null : null, [bookingId]);
   const totalNewItems = selectedMeals.reduce((sum, meal) => sum + meal.quantity, 0);
   const squadPlayerCount = Number(
     squadDetails?.player_count ?? squadDetails?.playerCount ?? (squadMembers.length > 0 ? squadMembers.length : 1)
@@ -534,7 +537,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
   const mealPlayers: (TargetMember | null)[] = [null, ...Array.from({ length: Math.max(squadPlayerCount, ...squadMembers.map((m) => Number(m.member_position) || 1)) }, (_, i) => {
     const member = squadMembers.find((m) => Number(m.member_position) === i + 1);
     return { member_position: i + 1, member_user_id: member?.member_user_id ?? null, name: member?.name_snapshot || member?.name || (i === 0 ? customerName : `Player ${i + 1}`) };
-  })];
+  }).filter((player) => !visit?.players.some((one) => one.position === player.member_position && one.left_early))];
   const memberMealSummary = useMemo(() => {
     const ledger = Array.isArray(squadDetails?.member_meal_ledger) ? squadDetails.member_meal_ledger : [];
     const bucket = new Map<string, {
