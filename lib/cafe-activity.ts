@@ -38,12 +38,12 @@ export function activityDetails(value:unknown):string {
     return `${label}: ${money&&typeof value==='number'?rupees(value):value==='cafe_upi'?'Cafe UPI':String(value)}`;
   }).join(' · ') || '—';
 }
-export function downloadActivityCsv(rows:(string|number)[][]) {
+export function downloadActivityCsv(rows:(string|number)[][],filename='cafe-activity.csv') {
   const csv=rows.map(row=>row.map(value=>{
     let text=String(value);if(/^[\s]*[=+@-]/.test(text))text="'"+text;
     return '"'+text.replaceAll('"','""')+'"';
   }).join(',')).join('\r\n');
   const url=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'}));
-  const link=document.createElement('a');link.href=url;link.download='cafe-activity.csv';link.click();
+  const link=document.createElement('a');link.href=url;link.download=filename;link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
