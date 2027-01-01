@@ -41,7 +41,7 @@ import { settlementFields } from "@/lib/settlement-rules";
 import { useAccess } from "@/app/context/AccessContext";
 import { istDate } from "@/lib/flex-booking";
 import { discardableIds, editTarget, type EditTarget } from "@/lib/split-payment";
-import { bookingLabel, visitKey, visitParts, groupBills, playTimes, type Bill } from "@/lib/transaction-bills";
+import { bookingLabel, visitKey, visitParts, groupBills, playSpan, type Bill } from "@/lib/transaction-bills";
 import BookingBillDialog from "./booking-bill-dialog";
 import EditPaymentDialog from "./edit-payment-dialog";
 import DiscardedEntries from "./discarded-entries";
@@ -129,8 +129,6 @@ type ColumnKey =
   | "bookingId"
   | "slotDate"
   | "slotTime"
-  | "timeIn"
-  | "timeOut"
   | "userName"
   | "amount"
   | "appFeeAmount"
@@ -152,9 +150,7 @@ type ColumnKey =
 const transactionColumns: Array<{ key: ColumnKey; label: string }> = [
   { key: "bookingId", label: "Booking" },
   { key: "userName", label: "Gamer" },
-  { key: "slotTime", label: "Time" },
-  { key: "timeIn", label: "Time in" },
-  { key: "timeOut", label: "Time out" },
+  { key: "slotTime", label: "Time in – out" },
   { key: "bookingType", label: "For" },
   { key: "totalWithTax", label: "Total (incl. GST)" },
   { key: "modeOfPayment", label: "Paid by" },
@@ -181,6 +177,25 @@ function getToken() {
     return rbacToken || jwtToken;
   }
   return null;
+}
+
+/** When they played, with how long and when they paid underneath. Food-only sales just say when they were paid or billed. */
+function PlayTime({ row }: { row: Transaction }) {
+  const span = playSpan(row);
+  // Money still owed has only been billed so far.
+  const owed = ["pending", "due", "unpaid", "part paid"].includes(String(row.settlementStatus || "").toLowerCase());
+  const paid = `${owed ? "Billed" : "Paid"} ${String(row.slotTime || "-").replace(/^0/, "")}`;
+  if (!span) return <span className="text-xs tabular-nums text-muted-foreground">{paid}</span>;
+  return (
+    <div className="tabular-nums leading-tight">
+      <p className="text-sm font-medium text-foreground">
+        {span.start}
+        <span aria-hidden="true" className="mx-1.5 font-normal text-muted-foreground">→</span><span className="sr-only"> to </span>
+        {span.end || <span className="text-emerald-600 dark:text-emerald-400">Playing now</span>}
+      </p>
+      <p className="mt-1 text-xs text-muted-foreground">{[span.day, span.length, paid].filter(Boolean).join(" · ")}</p>
+    </div>
+  );
 }
 
 const formatSignedRupees = (value: number) => `${value < 0 ? "−" : ""}₹${Math.abs(value).toFixed(2)}`;
@@ -258,8 +273,6 @@ export function TransactionTable() {
     bookingId: true,
     slotDate: true,
     slotTime: true,
-    timeIn: true,
-    timeOut: true,
     userName: true,
     amount: true,
     appFeeAmount: true,
@@ -656,10 +669,7 @@ export function TransactionTable() {
       case "slotDate":
         return <TableCell className="whitespace-nowrap px-4 py-3 text-muted-foreground">{transaction.slotDate}</TableCell>;
       case "slotTime":
-        return <TableCell className="whitespace-nowrap px-4 py-3 text-muted-foreground">{transaction.slotTime}</TableCell>;
-      case "timeIn":
-      case "timeOut":
-        return <TableCell className="whitespace-nowrap px-4 py-3 text-muted-foreground">{playTimes(transaction)[key]}</TableCell>;
+        return <TableCell className="whitespace-nowrap px-4 py-3"><PlayTime row={transaction} /></TableCell>;
       case "userName":
         return <TableCell className="whitespace-nowrap px-4 py-3 font-medium text-foreground"><GamerName userId={transaction.userId} name={transaction.userName} className="font-medium" /></TableCell>;
       case "amount":
@@ -1112,9 +1122,9 @@ export function TransactionTable() {
                 <div>
                   <p className="text-sm font-semibold text-foreground">{transaction.userName || "Unknown"}</p>
                   <p className="text-xs text-muted-foreground">
-                    {bookingLabel(bill.charges) ? `Booking ${bookingLabel(bill.charges)} · ` : ""}{transaction.slotDate} {transaction.slotTime}
+                    {bookingLabel(bill.charges) ? `Booking ${bookingLabel(bill.charges)} · ` : ""}{transaction.slotDate}
                   </p>
-                  {transaction.playStart && <p className="text-xs text-muted-foreground">In {playTimes(transaction).timeIn} · Out {playTimes(transaction).timeOut}</p>}
+                  <div className="mt-1.5"><PlayTime row={transaction} /></div>
                   {transaction.staffFamily && <p className="text-xs text-foreground">{transaction.staffFamily.staffName} pays ({transaction.staffFamily.relation.toLowerCase()})</p>}
                 </div>
                 <Badge variant="outline" className={`text-xs ${getSettlementBadgeClass(transaction.settlementStatus)}`}>
@@ -1164,7 +1174,7 @@ export function TransactionTable() {
       >
         {/* The table scrolls inside this box only; its own 70vh limit used to push the last row off the screen. */}
         <div className="min-h-0 w-full [&>.dashboard-table-wrap]:h-full [&>.dashboard-table-wrap]:max-h-none">
-          <Table className="min-w-[1900px]">
+          <Table className="min-w-[1700px]">
             <TableHeader className="dashboard-module-table-head sticky top-0 backdrop-blur-sm">
               <TableRow className="hover:bg-transparent border-border">
                 {transactionColumns

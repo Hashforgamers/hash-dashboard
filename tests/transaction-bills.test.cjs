@@ -50,6 +50,14 @@ test('time in and time out show the play, and name another day',()=>{
   assert.deepEqual([bill.summary.playStart,bill.summary.playEnd],['2026-12-23T23:10','2026-12-24T01:00'])
 })
 
+test('the page shows one span with its length, and a date only for play on another day',()=>{
+  const span=(playStart,playEnd)=>plain(lib.playSpan(row(1,100,{playStart,playEnd})))
+  assert.deepEqual(span('2026-12-23T23:23','2026-12-24T00:53'),{start:'11:23 PM',end:'12:53 AM',length:'1h 30m',day:''})
+  assert.deepEqual(span('2026-12-22T09:05','2026-12-22T10:05'),{start:'9:05 AM',end:'10:05 AM',length:'1h',day:'22 Dec'})
+  assert.deepEqual(span('2026-12-24T13:05',null),{start:'1:05 PM',end:null,length:'',day:''})
+  assert.equal(lib.playSpan(row(1,20)),null)
+})
+
 test('a session and the booking that extended it are one entry, still edited one by one',()=>{
   const first=(id,amount,more={})=>row(id,amount,{bookingId:1491,visitId:1491,shiftStaff:'Arun',...more})
   const charges=[row(1,284.67,{bookingId:1493,visitId:1491,modeOfPayment:'upi',paymentUseCase:'upi',shiftStaff:'Yashh'}),first(2,300),first(3,20,{bookingType:'additional_meals'})]

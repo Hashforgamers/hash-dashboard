@@ -107,6 +107,22 @@ export function playTimes(row: Pick<ChargeRow, "slotDate" | "playStart" | "playE
   return { timeIn: clock(row.playStart, row.slotDate), timeOut: row.playEnd ? clock(row.playEnd, row.slotDate) : "Playing now" }
 }
 
+/** The same times for the page, in one place: "11:23 PM" to "12:53 AM", "1h 30m". null when nothing was played. */
+export function playSpan(row: Pick<ChargeRow, "slotDate" | "playStart" | "playEnd">) {
+  if (!row.playStart) return null
+  const at = (stamp: string) => clock(stamp, stamp.split("T")[0]).replace(/^0/, "")
+  const day = row.playStart.split("T")[0], lastDay = (row.playEnd || row.playStart).split("T")[0]
+  const minutes = row.playEnd ? Math.round((Date.parse(`${row.playEnd}Z`) - Date.parse(`${row.playStart}Z`)) / 60000) : 0
+  const length = [minutes >= 60 ? `${Math.floor(minutes / 60)}h` : "", minutes % 60 || minutes < 60 ? `${minutes % 60}m` : ""].filter(Boolean).join(" ")
+  return {
+    start: at(row.playStart),
+    end: row.playEnd ? at(row.playEnd) : null,
+    length: row.playEnd ? length : "",
+    // A night that runs into the bill's own day reads fine without a date; play on another day does not.
+    day: row.playEnd && day !== row.slotDate && lastDay !== row.slotDate ? clock(row.playStart, "").split(", ")[1] : "",
+  }
+}
+
 export type Bill<T> = { key: string; summary: T; charges: T[] }
 
 /** One bill per visit and day, newest first, each with a row that adds its charges up. */
