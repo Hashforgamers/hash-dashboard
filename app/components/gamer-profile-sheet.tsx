@@ -17,10 +17,14 @@ export interface GamerHistoryEntry {
   start_time: string | null
   end_time: string | null
   duration_minutes: number | null
+  /** When staff (or the PC clock) started and ended play, "HH:MM". Null or missing: not recorded. */
+  check_in?: string | null
+  check_out?: string | null
   console_type: string | null
   status: string | null
   amount: number
   meals_amount: number
+  extra_time_amount?: number
   discount: number
   payment_mode: string | null
   booking_type: string | null
@@ -185,14 +189,14 @@ export function GamerProfileSheet({ vendorId, gamerId, booking, onOpenChange }: 
 
             <div className="dashboard-table-shell min-h-0 flex-1">
               <div className="dashboard-table-wrap h-full">
-                <table className="dashboard-table min-w-[640px]">
+                <table className="dashboard-table min-w-[820px]">
                   <thead>
                     <tr>
-                      <th>Date</th><th>Time</th><th>Console</th><th className="text-right">Amount</th><th>Payment</th><th>Status</th>
+                      <th>Date</th><th>Booked time</th><th className="whitespace-nowrap">Check-in</th><th className="whitespace-nowrap">Check-out</th><th>Console</th><th className="text-right">Amount</th><th>Payment</th><th>Status</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {!profile.history.length && <tr><td colSpan={6} className="text-center text-muted-foreground">Hasn&apos;t played here yet{profile.added_on ? `. Added ${dateLabel(profile.added_on)}` : ""}.</td></tr>}
+                    {!profile.history.length && <tr><td colSpan={8} className="text-center text-muted-foreground">Hasn&apos;t played here yet{profile.added_on ? `. Added ${dateLabel(profile.added_on)}` : ""}.</td></tr>}
                     {profile.history.map(entry => (
                       <tr key={entry.transaction_id ?? `friend-${entry.booking_id}`} className={linkedBookingId && String(entry.booking_id) === linkedBookingId ? "bg-primary/10" : undefined}>
                         <td className="whitespace-nowrap">{dateLabel(entry.date)}</td>
@@ -200,12 +204,16 @@ export function GamerProfileSheet({ vendorId, gamerId, booking, onOpenChange }: 
                           {entry.start_time ? `${entry.start_time}–${entry.end_time}` : "-"}
                           {entry.duration_minutes ? <span className="ml-1 text-xs text-muted-foreground">({entry.duration_minutes}m)</span> : null}
                         </td>
+                        <td className="whitespace-nowrap">{entry.check_in || <span className="text-muted-foreground">-</span>}</td>
+                        <td className="whitespace-nowrap">{entry.check_out || <span className="text-muted-foreground">{entry.check_in && entry.status === "checked_in" ? "Playing" : "-"}</span>}</td>
                         <td>
-                          {entry.console_type || "-"}
+                          {entry.console_type || (entry.booking_id ? "-" : titleCase(entry.booking_type))}
                           {!!entry.played_with?.length && <span className="block text-xs text-muted-foreground">with {entry.played_with.join(", ")}</span>}
                         </td>
                         <td className="whitespace-nowrap text-right">
                           {entry.joined_as_friend ? "-" : rupees(entry.amount)}
+                          {entry.meals_amount > 0 && <span className="block text-xs text-muted-foreground">incl. {rupees(entry.meals_amount)} food</span>}
+                          {Number(entry.extra_time_amount) > 0 && <span className="block text-xs text-muted-foreground">incl. {rupees(Number(entry.extra_time_amount))} extra time</span>}
                           {entry.discount > 0 && <span className="block text-xs text-muted-foreground">−{rupees(entry.discount)} promo</span>}
                         </td>
                         <td className="whitespace-nowrap">
