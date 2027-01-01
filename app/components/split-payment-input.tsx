@@ -3,7 +3,7 @@
 import { Input } from "@/components/ui/input";
 import { Plus, X } from "lucide-react";
 import {
-  DESK_SPLIT_MODES, SPLIT_LABELS, fillRest, paysByPlayer, rupeeText, splitState, squadLines,
+  DESK_SPLIT_MODES, SPLIT_LABELS, fillRest, knowsOwn, paysByPlayer, rupeeText, splitState, squadLines,
   type SplitDraft, type SplitMode, type SplitPlayer, type SquadDraft,
 } from "@/lib/split-payment";
 
@@ -39,7 +39,15 @@ export default function SplitPaymentInput({ total, value, onChange, modes = DESK
                 onClick={() => setSquad({ byMethod: !option })} className={pick(byPlayer === option)}>{option ? "By player" : "By method"}</button>
             ))}
           </div>
-          {byPlayer && Object.keys(squad.amounts || {}).length > 0 && (
+          {byPlayer && knowsOwn(players) ? (
+            <div role="radiogroup" aria-label="Amounts" className="inline-flex gap-1">
+              {[false, true].map((equally) => {
+                const on = Boolean(squad.equally) === equally && !Object.keys(squad.amounts || {}).length;
+                return <button key={String(equally)} type="button" role="radio" aria-checked={on} disabled={disabled}
+                  onClick={() => setSquad({ equally, amounts: {}, second: [] })} className={pick(on)}>{equally ? "Equal" : "Own amount"}</button>;
+              })}
+            </div>
+          ) : byPlayer && Object.keys(squad.amounts || {}).length > 0 && (
             <button type="button" disabled={disabled} onClick={() => setSquad({ amounts: {}, second: [] })}
               className="text-xs font-medium text-primary hover:underline disabled:opacity-50">Split equally</button>
           )}

@@ -17,6 +17,8 @@ import {
   type ChargeMode, type Friend, type JoinPayment, type SessionPlayer, type SessionPlayers,
 } from "@/lib/session-players"
 import { TimeField } from "../time-field"
+import { PlayerFood, PlayerTimes } from "./visit-breakdown"
+import type { Visit } from "@/lib/visit-breakdown"
 
 const FIELD = "h-10 w-full min-w-0 rounded-lg border border-border bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
 const newFriend = (): Friend => ({ id: Math.random().toString(36).slice(2), name: "", phone: "" })
@@ -32,8 +34,9 @@ async function send(url: string, method: "POST" | "PUT", body: unknown) {
   return data
 }
 
-/** Every player by name; one without a name says so and can be named here. */
-export function PlayerList({ players, vendorId, bookingId, canEdit, onSaved }: {
+/** Every player by name; one without a name says so and can be named here. With `visit`, also when each came and left, and their price. */
+export function PlayerList({ players, visit, vendorId, bookingId, canEdit, onSaved }: {
+  visit?: Visit | null
   players: SessionPlayer[]; vendorId: number | null; bookingId: number | null; canEdit: boolean; onSaved: (players: SessionPlayer[]) => void
 }) {
   const [editing, setEditing] = useState<number | null>(null)
@@ -71,16 +74,26 @@ export function PlayerList({ players, vendorId, bookingId, canEdit, onSaved }: {
           {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
         </li>
       ) : (
-        <li key={player.position} className="flex min-h-10 items-center justify-between gap-3 px-3 py-1.5">
-          <span className="flex min-w-0 items-center gap-2.5">
-            <span className="w-3 shrink-0 text-xs tabular-nums text-muted-foreground">{player.position}</span>
-            <span className={cn("truncate", player.name ? "text-foreground" : "text-amber-300")}>{player.name || "Name not added"}</span>
-            {player.is_captain && players.length > 1 && <span className="shrink-0 text-xs text-muted-foreground">booked by</span>}
+        <li key={player.position} className="flex min-h-12 items-center justify-between gap-3 px-3 py-2">
+          <span className="min-w-0">
+            <span className="flex items-baseline gap-2">
+              <span className={cn("truncate font-medium", player.name ? "text-foreground" : "text-amber-300")}>{player.name || `Player ${player.position}, name not added`}</span>
+              {player.is_captain && players.length > 1 && <span className="shrink-0 text-xs text-muted-foreground">booked by</span>}
+            </span>
+            {player.phone && <span className="mt-0.5 block text-xs tabular-nums text-muted-foreground">{player.phone}</span>}
           </span>
           <span className="flex shrink-0 items-center gap-2">
-            {player.phone && <span className="text-xs tabular-nums text-muted-foreground">{player.phone}</span>}
+            {(() => {
+              const played = visit?.players.find(p => p.position === player.position)
+              return played && (
+                <span className="flex flex-col items-end">
+                  <span className="flex items-baseline gap-1.5 font-medium tabular-nums text-foreground"><PlayerFood player={played} />{formatRupees(played.amount)}</span>
+                  <PlayerTimes player={played} className="mt-0.5" />
+                </span>
+              )
+            })()}
             {canEdit && (player.name
-              ? <button type="button" aria-label={`Edit ${player.name}`} onClick={() => open(player)} className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"><Pencil className="h-3.5 w-3.5" /></button>
+              ? <button type="button" aria-label={`Edit ${player.name}`} onClick={() => open(player)} className="grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"><Pencil className="h-3.5 w-3.5" /></button>
               : <Button type="button" size="sm" variant="outline" onClick={() => open(player)}>Add name</Button>)}
           </span>
         </li>

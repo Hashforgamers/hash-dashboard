@@ -9,6 +9,8 @@ import { creditAuthHeaders } from "@/lib/credit-auth";
 import { billLines, billPayments, bookingIds, bookingLabel, extraTimeEach, visitParts, type ChargeRow } from "@/lib/transaction-bills";
 import { rupeeText, type PlayerPayment } from "@/lib/split-payment";
 import type { SessionPlayer } from "@/lib/session-players";
+import { withPlayTimes } from "@/lib/visit-breakdown";
+import { PlayerFood, PlayerTimes, useVisitBreakdown } from "./dashboard/visit-breakdown";
 import type { StaffFamilyCharge } from "@/lib/staff-family";
 
 type Details = {
@@ -72,6 +74,11 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
     return () => abort.abort();
   }, [vendorId, bookingKey]);
 
+  const loadedVisit = useVisitBreakdown(vendorId, ids, charges?.length);
+  const played = (charges || []).filter((row) => row.playStart);
+  const visit = loadedVisit && withPlayTimes(loadedVisit, played.map((row) => row.playStart!).sort()[0],
+    played.some((row) => !row.playEnd) ? null : played.map((row) => row.playEnd!).sort().at(-1));
+
   const total = charges ? charges.reduce((sum, row) => sum + totalOf(row), 0) : 0;
   const players = details?.players || [];
   const recordedBy = Array.from(new Set((charges || []).map((row) => row.staffName).filter(Boolean))).join(", ") || details?.created_by?.name;
@@ -83,7 +90,7 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
       <DialogContent className="max-h-[92vh] max-w-md gap-3 overflow-y-auto p-5">
         {first && charges && (
           <>
-            <DialogHeader>
+            <DialogHeader className="text-left">
               <DialogTitle className="text-base">{first.userName || "Walk-in customer"}</DialogTitle>
               <DialogDescription className="text-xs">
                 {[ids.length ? `Booking ${bookingLabel(charges)}` : "", `${first.slotDate}, ${first.slotTime}`, details?.source_label].filter(Boolean).join(" · ")}
@@ -95,16 +102,27 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
                 {failed ? <p className="text-sm text-muted-foreground">Player details could not be loaded. Close and open the booking to retry.</p>
                   : !details ? <InlineSkeleton className="w-40" label="Loading players" />
                   : (
-                    <ul className="space-y-1 text-sm">
-                      {(players.length ? players : [{ position: 1, name: first.userName, phone: details.customer?.phone || null }]).map((player) => (
-                        <li key={player.position} className="flex items-baseline justify-between gap-3">
-                          <span className={player.name ? "text-foreground" : "text-muted-foreground"}>
-                            {player.name || `Player ${player.position}, name not added`}
-                            {player.position === 1 && <span className="ml-2 text-xs text-muted-foreground">{family ? `${family.staffName} pays` : details.player_payments?.length ? "Main person" : "Main person, pays"}</span>}
-                          </span>
-                          {player.phone && <span className="shrink-0 tabular-nums text-muted-foreground">{player.phone}</span>}
-                        </li>
-                      ))}
+                    <ul className="divide-y divide-border rounded-lg border border-border text-sm">
+                      {(players.length ? players : [{ position: 1, name: first.userName, phone: details.customer?.phone || null }]).map((player) => {
+                        const own = visit?.players.find((one) => one.position === player.position);
+                        return (
+                          <li key={player.position} className="flex items-center justify-between gap-3 px-3 py-2">
+                            <span className="min-w-0">
+                              <span className={`block truncate font-medium ${player.name ? "text-foreground" : "text-muted-foreground"}`}>
+                                {player.name || `Player ${player.position}, name not added`}
+                                {player.position === 1 && <span className="ml-2 text-xs font-normal text-muted-foreground">{family ? `${family.staffName} pays` : details.player_payments?.length ? "Main person" : "Main person, pays"}</span>}
+                              </span>
+                              {own && player.phone && <span className="mt-0.5 block text-xs tabular-nums text-muted-foreground">{player.phone}</span>}
+                            </span>
+                            {own ? (
+                              <span className="flex shrink-0 flex-col items-end">
+                                <span className="flex items-baseline gap-1.5 font-medium tabular-nums text-foreground"><PlayerFood player={own} />{money(own.amount)}</span>
+                                <PlayerTimes player={own} className="mt-0.5" />
+                              </span>
+                            ) : player.phone && <span className="shrink-0 tabular-nums text-muted-foreground">{player.phone}</span>}
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
               </Section>
@@ -147,16 +165,17 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
             {actions && parts.length === 1 && <div className="flex justify-end gap-2 border-t border-border pt-3 empty:hidden">{actions(charges)}</div>}
             {parts.length > 1 && (
               <Section title="Bookings in this visit">
-                <ul className="space-y-2.5">
+                <ul className="divide-y divide-border rounded-lg border border-border">
                   {parts.map((part) => (
-                    <li key={String(part[0].id)} className="space-y-1.5 text-sm">
-                      <div className="flex justify-between gap-3 tabular-nums">
-                        <span className="min-w-0 text-foreground">{bookingLabel(part) || "Collected at the desk"}
-                          <span className="ml-2 text-xs text-muted-foreground">{billLines(part, totalOf).map((line) => line.label).join(" + ")} · {billPayments(part, totalOf).map((payment) => payment.label).join(" + ")}</span>
-                        </span>
-                        <span>{money(part.reduce((sum, row) => sum + totalOf(row), 0))}</span>
-                      </div>
-                      {actions && <div className="flex justify-end gap-2 empty:hidden">{actions(part)}</div>}
+                    <li key={String(part[0].id)} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                      <span className="min-w-0">
+                        <span className="block font-medium text-foreground">{bookingLabel(part) || "Collected at the desk"}</span>
+                        <span className="mt-0.5 block text-xs text-muted-foreground">{billLines(part, totalOf).map((line) => line.label).join(" + ")} · {billPayments(part, totalOf).map((payment) => payment.label).join(" + ")}</span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-3">
+                        <span className="tabular-nums">{money(part.reduce((sum, row) => sum + totalOf(row), 0))}</span>
+                        {actions && <span className="flex gap-2 empty:hidden">{actions(part)}</span>}
+                      </span>
                     </li>
                   ))}
                 </ul>

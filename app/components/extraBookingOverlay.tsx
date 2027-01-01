@@ -9,6 +9,7 @@ import { billFormatter, canRoundOff, chargeUnmetered, collectLabel, kioskDueWith
 import { useState, useEffect, useRef } from "react";
 import { BOOKING_URL } from "@/src/config/env";
 import SplitPaymentInput from "./split-payment-input";
+import { useVisitBreakdown } from "./dashboard/visit-breakdown";
 import { draftUsesCredit, rosterPlayers, splitState, takeParts, type PaymentPart, type SplitDraft, type SplitMode, type SplitPlayer } from "@/lib/split-payment";
 import { playersUrl } from "@/lib/session-players";
 import { SessionTimingLink } from "./session-timing-link";
@@ -159,7 +160,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const [paymentMode, setPaymentMode] = useState("cash");
   const [loading, setLoading] = useState(false);
   const [splitDraft, setSplitDraft] = useState<SplitDraft>({});
-  const [squad, setSquad] = useState<SplitPlayer[]>([]);
+  const [roster, setRoster] = useState<SplitPlayer[]>([]);
   const [waiveOffAmount, setWaiveOffAmount] = useState<string>("");
   const [waiveOffError, setWaiveOffError] = useState("");
   const [settlementError,setSettlementError] = useState("");
@@ -210,6 +211,10 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     return Array.from(new Set<number>(raw.map(Number).filter((n: number) => Number.isFinite(n) && n > 0)));
   })();
   const isGroupBill = groupBookingIds.length > 1;
+  // Each player's own play and food, so a split starts from what they really owe. Not for a bill that also holds another visit.
+  const visit = useVisitBreakdown(showOverlay ? vendorId : null, groupBookingIds);
+  const squad = visit && groupBookingIds.every((id) => visit.booking_ids.includes(id))
+    ? roster.map((player) => ({ ...player, own: visit.players.find((one) => one.position === player.position)?.due })) : roster;
   const [overtimeQuote, setOvertimeQuote] = useState<OvertimeQuote | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState("");
@@ -252,12 +257,12 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   // Who is playing, so a squad can be billed player by player. Without the list, Split works by method.
   useEffect(() => {
     const bookingId = resolveBookingId(selectedSlot);
-    setSquad([]); setSplitDraft({});
+    setRoster([]); setSplitDraft({});
     if (!showOverlay || !vendorId || !bookingId) return;
     const abort = new AbortController();
     fetch(playersUrl(BOOKING_URL, vendorId, bookingId), { headers: creditAuthHeaders(), cache: "no-store", signal: abort.signal })
       .then((response) => (response.ok ? response.json() : null))
-      .then((data) => { if (!abort.signal.aborted && Array.isArray(data?.players)) setSquad(rosterPlayers(data.players)); })
+      .then((data) => { if (!abort.signal.aborted && Array.isArray(data?.players)) setRoster(rosterPlayers(data.players)); })
       .catch(() => {});
     return () => abort.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
