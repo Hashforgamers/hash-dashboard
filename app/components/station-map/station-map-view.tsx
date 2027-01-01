@@ -25,6 +25,7 @@ import { WholePcSwitch, useWholePc } from "../whole-pc"
 import { bookingWindowOf, dropValidity, extensionStart, type WindowBooking } from "@/lib/schedule-map"
 import { BookingDetailsDialog } from "../dashboard/booking-card"
 import { AddPlayersDialog } from "../dashboard/session-players"
+import { PlayerFood, PlayerTimes, useVisitBreakdown } from "../dashboard/visit-breakdown"
 import { MoveSessionDialog } from "../move-session-dialog"
 import { canMoveSession } from "@/lib/session-move"
 import { playersOfRow } from "@/lib/session-players"
@@ -589,7 +590,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
                       <Popover open={openId === s.id} onOpenChange={open => setOpenId(open ? s.id : null)}>
                         <PopoverTrigger asChild>{tile}</PopoverTrigger>
                         <PopoverContent side="right" align="start" sideOffset={8} collisionPadding={12} className="max-h-[var(--radix-popover-content-available-height)] w-[320px] overflow-y-auto bg-popover p-0">
-                          <StationPopover station={s} pcAccess={isLiveState(s.state) ? <>
+                          <StationPopover station={s} vendorId={vendorId} pcAccess={isLiveState(s.state) ? <>
                               <StartOnPc consoleId={s.id} starts={pcStarts.starts} onChanged={() => { void pcStarts.refresh() }} className="border-b border-border px-4 py-3" />
                               <WholePcSwitch consoleId={s.id} overview={wholePc.overview} onChanged={() => { void wholePc.refresh() }} className="border-b border-border px-4 py-3" />
                             </> : null}
@@ -657,11 +658,12 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   )
 }
 
-function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckIn, onExtend, onEnd, onMove, onAddPlayers, onDetails, onClose, onMeals, manage, pcAccess }: {
+function StationPopover({ station: s, vendorId, now, showClock, canBook, onStart, onCheckIn, onExtend, onEnd, onMove, onAddPlayers, onDetails, onClose, onMeals, manage, pcAccess }: {
   /** Kiosk or whole PC, for a running PC session. */
   pcAccess?: React.ReactNode
   /** Console details and Edit / Release / More, as in the List view. */
   manage?: React.ReactNode
+  vendorId: number | null
   onMeals: () => void
   onCheckIn: () => void
   station: Station
@@ -685,6 +687,8 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
   const clock = (ms: number) => showClock(istClockOf(ms))
   const label = "t-label"
   const players = live && s.liveSlot ? playersOfRow(s.liveSlot, { name: s.player, phone: s.phone }) : []
+  // Read when the card opens, and again when the bill, the time or the group changes.
+  const visit = useVisitBreakdown(vendorId, [live && s.liveSlot ? s.bookingId : null], `${s.amountDue}-${s.end}-${players.length}`)
   return (
     <div className="text-sm">
       <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
@@ -739,14 +743,26 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
                 </span>)}
               </div>
               {players.length > 1 && (
-                <ul className="mt-1 space-y-1 text-xs">
-                  {players.map(p => (
-                    <li key={p.position} className="flex items-center justify-between gap-2">
-                      {p.name ? <span className="truncate text-foreground">{p.name}</span>
-                        : <button type="button" onClick={onDetails} className="text-amber-300 underline-offset-2 hover:underline">Player {p.position}: name not added</button>}
-                      {phoneTail(p.phone || "") && <span className="shrink-0 tabular-nums text-muted-foreground">•••• {phoneTail(p.phone || "")}</span>}
-                    </li>
-                  ))}
+                <ul className="mt-1 divide-y divide-border text-xs">
+                  {players.map(p => {
+                    const played = visit?.players.find(one => one.position === p.position)
+                    const tail = phoneTail(p.phone || "")
+                    return (
+                      <li key={p.position} className="py-1.5">
+                        <div className="flex items-baseline justify-between gap-2">
+                          {p.name ? <span className="truncate font-medium text-foreground">{p.name}</span>
+                            : <button type="button" onClick={onDetails} className="text-amber-300 underline-offset-2 hover:underline">Player {p.position}: name not added</button>}
+                          {played ? <span className="flex shrink-0 items-baseline gap-1.5 font-medium tabular-nums text-foreground"><PlayerFood player={played} />{formatRupees(played.amount)}</span>
+                            : tail && <span className="shrink-0 tabular-nums text-muted-foreground">•••• {tail}</span>}
+                        </div>
+                        {played && (
+                          <div className="mt-0.5 flex items-center justify-between gap-2">
+                            <span className="tabular-nums text-muted-foreground">{tail && `•••• ${tail}`}</span><PlayerTimes player={played} />
+                          </div>
+                        )}
+                      </li>
+                    )
+                  })}
                 </ul>
               )}
             </div>

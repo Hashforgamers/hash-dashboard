@@ -141,3 +141,18 @@ test('adding a discarded entry back passes on why it was refused',async()=>{
   await assert.rejects(load(async()=>({ok:false,status:404,json:async()=>null})).restoreDiscarded(1,7),/latest booking service/)
   await assert.rejects(load(async()=>({ok:false,status:409,json:async()=>({error:'has a newer payment'})})).restoreDiscarded(1,7),/newer payment/)
 })
+
+test('a split starts from what each player owes, food included',()=>{
+  const own=[231,231,231,231,130].map((value,i)=>({key:String(i+1),position:i+1,name:`P${i+1}`,own:value}))
+  const texts=(draft,total,players=own)=>plain(lib.squadLines(draft,total,players).map(l=>l.text))
+  assert.deepEqual(texts({},1054),['231','231','231','231','130'])
+  // Extra time on top is for everyone; a discount takes the same part off everyone.
+  assert.deepEqual(texts({},1104),['241','241','241','241','140'])
+  assert.deepEqual(texts({},527),['116','116','115','115','65'])
+  // Someone pays for a friend: the rest still adds up.
+  assert.deepEqual(texts({squad:{amounts:{1:'361'}}},1054),['361','195','195','194','109'])
+  assert.deepEqual(texts({squad:{equally:true}},1054),['211','211','211','211','210'])
+  for(const total of [1054,1104.55,527,0]) assert.equal(lib.splitState({},total,undefined,own).leftPaise,0,total)
+  // An older server sends no amounts: equal, as before.
+  assert.deepEqual(texts({},100,own.slice(0,2).map(({own:_,...p})=>p)),['50','50'])
+})
