@@ -12,6 +12,7 @@ import {
   type ChannelKey,
   type SettlementSummary,
 } from "./settlement-rules";
+import { playTimes } from "./transaction-bills";
 
 export interface ReportTransaction {
   id: number | string;
@@ -28,6 +29,8 @@ export interface ReportTransaction {
   settlementStatus: string;
   slotDate: string;
   slotTime: string;
+  playStart?: string | null;
+  playEnd?: string | null;
   sourceChannel?: string;
   staffName?: string;
   shiftStaff?: string | null;
@@ -87,6 +90,8 @@ interface Row {
   time: string;
   ref: string;
   gamer: string;
+  timeIn: string;
+  timeOut: string;
   channel: ChannelKey;
   channelLabel: string;
   method: string;
@@ -151,6 +156,7 @@ function toRow(t: ReportTransaction): Row {
     time: t.slotTime || "",
     ref: isWallet ? String(t.id) : String(t.bookingId ?? t.id ?? ""),
     gamer: t.userName || "",
+    ...playTimes(t),
     channel: s.channel,
     channelLabel: CHANNEL_LABELS[s.channel] || s.channel,
     method,
@@ -246,6 +252,8 @@ const TX_COLUMNS: Array<{ key: keyof Row | "net" | "gstTotal"; label: string; wi
   { key: "time", label: "Time", width: 9 },
   { key: "ref", label: "Booking / ref", width: 12 },
   { key: "gamer", label: "Gamer", width: 18 },
+  { key: "timeIn", label: "Time in", width: 16 },
+  { key: "timeOut", label: "Time out", width: 16 },
   { key: "channelLabel", label: "Booked from", width: 22 },
   { key: "methodLabel", label: "Payment method", width: 26 },
   { key: "collectedBy", label: "Money collected by", width: 12 },

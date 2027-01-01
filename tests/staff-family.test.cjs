@@ -3,7 +3,7 @@ const loadLib=(name,stubs={})=>{
   const source=fs.readFileSync(path.join(__dirname,`../lib/${name}.ts`),'utf8')
   const mod={exports:{}}
   vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,
-    {module:mod,exports:mod.exports,require:spec=>stubs[spec]||loadLib(spec.replace(/^\.\//,'')),Date,Math,Number,Map,Set,Array,String,JSON,Object,Intl,Error,fetch:(...a)=>stubs.fetch(...a)})
+    {module:mod,exports:mod.exports,require:spec=>stubs[spec]||loadLib(spec.replace(/^(\.|@\/lib)\//,'')),Date,Math,Number,Map,Set,Array,String,JSON,Object,Intl,Error,fetch:(...a)=>stubs.fetch(...a)})
   return mod.exports
 }
 const stubs={'@/src/config/env':{BOOKING_URL:'https://booking'},'@/lib/credit-auth':{creditAuthHeaders:()=>({})}}
@@ -32,12 +32,13 @@ test('the Excel report says who pays for whom, and money formulas still point at
   const ExcelJS=require('exceljs')
   const {buildSettlementWorkbook}=loadLib('settlement-report')
   const base={id:1,bookingId:5,userName:'Ravi',amount:100,modeOfPayment:'Cash',paymentUseCase:'cash',bookingType:'booking',settlementStatus:'completed',slotDate:'2026-12-23',slotTime:'10:00'}
-  const book=await buildSettlementWorkbook(ExcelJS,[{...base,staffFamily:asha},{...base,id:2,bookingId:6}],null,{cafeName:'C',from:'2026-12-23',to:'2026-12-23'})
+  const book=await buildSettlementWorkbook(ExcelJS,[{...base,staffFamily:asha,playStart:'2026-12-23T09:00',playEnd:'2026-12-23T10:30'},{...base,id:2,bookingId:6}],null,{cafeName:'C',from:'2026-12-23',to:'2026-12-23'})
   let sheet,header
   book.eachSheet(ws=>ws.eachRow((r,n)=>{if((r.values||[]).includes('Staff family')){sheet=ws;header=n}}))
   const labels=sheet.getRow(header).values,col=labels.indexOf('Staff family')
   assert.equal(sheet.getRow(header+1).getCell(col).value,'Asha pays for Ravi (Brother)')
   assert.equal(sheet.getRow(header+2).getCell(col).value||'','')
+  assert.deepEqual([1,2].map(n=>['Time in','Time out'].map(l=>sheet.getRow(header+n).getCell(labels.indexOf(l)).value)),[['09:00 AM','10:30 AM'],['-','-']])
   const paid=labels.indexOf('Amount paid by gamer')
   assert.equal(sheet.getRow(header+1).getCell(paid).value,100)
   const letter=sheet.getColumn(paid).letter
