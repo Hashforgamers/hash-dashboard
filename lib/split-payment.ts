@@ -1,6 +1,6 @@
 // Paying one bill more than one way (part cash, part UPI...), and correcting a saved payment.
 // The booking service stores each way as its own transaction. Pure helpers plus the two API calls.
-import { BOOKING_URL } from "@/src/config/env"
+import { BOOKING_URL, DASHBOARD_URL } from "@/src/config/env"
 import { creditAuthHeaders } from "@/lib/credit-auth"
 
 export type SplitMode = "cash" | "upi" | "card" | "monthly_credit"
@@ -135,6 +135,8 @@ export const describeParts = (parts: { mode: string; amount: number }[], fmt: (v
 type ReportRow = {
   id: number | string; source?: string; transactionIds?: number[]; modeOfPayment?: string; paymentUseCase?: string
   bookingType?: string; settlementStatus?: string; sourceChannel?: string; amount?: number
+  /** Extra time collected at the desk: what to correct on the dashboard service. */
+  collectionId?: number | null
 }
 const EDITABLE_MODES = new Set(["cash", "upi", "card", "pay_at_cafe"])
 const NOT_PAYMENTS = new Set(["refund", "credit", "meal_return", "no_show_refund", "no_show_writeoff", "cancellation_fee",
@@ -148,6 +150,16 @@ export function editableIds(row: ReportRow): number[] | null {
   if (!EDITABLE_MODES.has(norm(row.modeOfPayment)) || (norm(row.paymentUseCase) && !EDITABLE_MODES.has(norm(row.paymentUseCase)))) return null
   if (NOT_PAYMENTS.has(norm(row.bookingType)) || norm(row.sourceChannel) === "excel_import") return null
   return row.transactionIds?.length ? row.transactionIds : [row.id]
+}
+
+/** What Edit payment opens: payments of a booking or sale, or one extra-time collection. */
+export type EditTarget = { transactionIds: number[] } | { collectionId: number }
+
+export function editTarget(charges: ReportRow[]): EditTarget | null {
+  const transactionIds = charges.flatMap((charge) => editableIds(charge) || [])
+  if (transactionIds.length) return { transactionIds }
+  const collectionId = charges.find((charge) => charge.collectionId)?.collectionId
+  return collectionId ? { collectionId } : null
 }
 
 export type PlayerPayment = { player: number; name: string; mode: string; label: string; amount: number }
@@ -165,22 +177,26 @@ export type DeskPayment = {
   history: { by: string; at: string; from: string; to: string; reason: string | null }[]
 }
 
-async function call(vendorId: number, query: string, init: RequestInit = {}): Promise<DeskPayment> {
-  const response = await fetch(`${BOOKING_URL}/api/vendor/${vendorId}/desk-payments${query}`, { ...init, headers: creditAuthHeaders(), cache: "no-store" })
+async function call(url: string, init: RequestInit = {}): Promise<DeskPayment> {
+  const response = await fetch(url, { ...init, headers: creditAuthHeaders(), cache: "no-store" })
   const data = await response.json().catch(() => null)
   if (response.ok && data?.payment) return data.payment as DeskPayment
   if (data?.demo) throw new Error("This is the demo, so payments can't be edited here.")
   const message = data?.error || data?.message
   // An older booking service has no such address, so its 404 comes without our message.
-  if (response.status === 405 || (response.status === 404 && !data?.error)) throw new Error("Editing payments needs the latest booking service. Ask Hash support to update it.")
+  if (response.status === 405 || (response.status === 404 && !data?.error)) throw new Error("Editing this payment needs the latest server update. Ask Hash support to update it.")
   if (response.status === 403) throw new Error("Only the owner or a manager can edit a payment.")
   throw new Error(message || "Could not reach the payment. Please retry.")
 }
 
-export const loadDeskPayment = (vendorId: number, ids: number[]) => call(vendorId, `?ids=${ids.join(",")}`)
+const deskUrl = (vendorId: number) => `${BOOKING_URL}/api/vendor/${vendorId}/desk-payments`
+const collectionUrl = (vendorId: number, id: number) => `${DASHBOARD_URL}/api/cafe/${vendorId}/collections/${id}/payment`
 
-export const saveDeskPayment = (vendorId: number, body: { transaction_ids: number[]; payments: PaymentPart[]; discount?: number; expected_collected: number; reason?: string }) =>
-  call(vendorId, "", { method: "PUT", body: JSON.stringify(body) })
+export const loadDeskPayment = (vendorId: number, target: EditTarget) =>
+  call("collectionId" in target ? collectionUrl(vendorId, target.collectionId) : `${deskUrl(vendorId)}?ids=${target.transactionIds.join(",")}`)
+
+export const saveDeskPayment = (vendorId: number, target: EditTarget, body: { transaction_ids: number[]; payments: PaymentPart[]; discount?: number; expected_collected: number; reason?: string }) =>
+  call("collectionId" in target ? collectionUrl(vendorId, target.collectionId) : deskUrl(vendorId), { method: "PUT", body: JSON.stringify(body) })
 
 export type DiscardBill = {
   transaction_ids: number[]; booking_id: number | null; customer: string; amount: number
