@@ -2,7 +2,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const load=(fetch)=>{
   const mod={exports:{}},source=fs.readFileSync(path.join(__dirname,'../lib/split-payment.ts'),'utf8')
   const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
-  const stubs={'@/src/config/env':{BOOKING_URL:'https://b'},'@/lib/credit-auth':{creditAuthHeaders:()=>({})}}
+  const stubs={'@/src/config/env':{BOOKING_URL:'https://b',DASHBOARD_URL:'https://d'},'@/lib/credit-auth':{creditAuthHeaders:()=>({})}}
   vm.runInNewContext(js,{module:mod,exports:mod.exports,require:n=>stubs[n],fetch,console,URLSearchParams})
   return mod.exports
 }
@@ -38,10 +38,22 @@ test('only money taken at the desk can be edited',()=>{
     {bookingType:'refund'},{sourceChannel:'excel_import'},{modeOfPayment:'monthly_credit'}]) assert.equal(lib.editableIds({...row,...change}),null,JSON.stringify(change))
 })
 
+test('extra time collected at the desk opens its own payment',async()=>{
+  const extra={id:'wallet-3',source:'cafe_wallet',modeOfPayment:'cash',bookingType:'extra_time_collection',settlementStatus:'completed'}
+  assert.equal(lib.editTarget([extra]),null)  // a top-up, or an older server
+  assert.deepEqual(plain(lib.editTarget([{...extra,collectionId:3}])),{collectionId:3})
+  assert.deepEqual(plain(lib.editTarget([{id:7,modeOfPayment:'cash',settlementStatus:'completed'}])),{transactionIds:[7]})
+  const calls=[],api=load(async(url,init)=>{calls.push([init.method||'GET',url]);return {ok:true,status:200,json:async()=>({payment:{}})}})
+  await api.loadDeskPayment(1,{collectionId:3});await api.saveDeskPayment(1,{collectionId:3},{})
+  await api.loadDeskPayment(1,{transactionIds:[7,8]});await api.saveDeskPayment(1,{transactionIds:[7]},{})
+  assert.deepEqual(calls,[['GET','https://d/api/cafe/1/collections/3/payment'],['PUT','https://d/api/cafe/1/collections/3/payment'],
+    ['GET','https://b/api/vendor/1/desk-payments?ids=7,8'],['PUT','https://b/api/vendor/1/desk-payments']])
+})
+
 test('server messages reach staff in plain words',async()=>{
-  const answer=(status,body)=>load(async()=>({ok:status<400,status,json:async()=>body})).loadDeskPayment(1,[7])
+  const answer=(status,body)=>load(async()=>({ok:status<400,status,json:async()=>body})).loadDeskPayment(1,{transactionIds:[7]})
   assert.equal((await answer(200,{payment:{total:5}})).total,5)
-  await assert.rejects(answer(404,null),/latest booking service/)
+  await assert.rejects(answer(404,null),/latest server update/)
   await assert.rejects(answer(404,{error:'Payment not found for this cafe.'}),/Payment not found/)
   await assert.rejects(answer(403,{error:'x'}),/owner or a manager/)
 })

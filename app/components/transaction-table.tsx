@@ -40,7 +40,7 @@ import { buildSettlementWorkbook, settlementReportFileName } from "@/lib/settlem
 import { settlementFields } from "@/lib/settlement-rules";
 import { useAccess } from "@/app/context/AccessContext";
 import { istDate } from "@/lib/flex-booking";
-import { discardableIds, editableIds } from "@/lib/split-payment";
+import { discardableIds, editTarget, type EditTarget } from "@/lib/split-payment";
 import { billKey, groupBills, playTimes, type Bill } from "@/lib/transaction-bills";
 import BookingBillDialog from "./booking-bill-dialog";
 import EditPaymentDialog from "./edit-payment-dialog";
@@ -60,6 +60,8 @@ interface Transaction {
   source?: "cafe_wallet";
   label?: string;
   walletKind?: string;
+  /** Extra time collected at the desk whose payment can be corrected. */
+  collectionId?: number | null;
   channel?: string;
   paymentMethod?: string;
   paymentMethodLabel?: string;
@@ -240,7 +242,7 @@ export function TransactionTable() {
   const [today, setToday] = useState<string>(getTodayISODate());
   const { can, activeStaff } = useAccess();
   const isOwner = activeStaff?.role === "owner";
-  const [editPayment, setEditPayment] = useState<number[] | null>(null);
+  const [editPayment, setEditPayment] = useState<EditTarget | null>(null);
   const [discarding, setDiscarding] = useState<{ ids: number[]; kept: number } | null>(null);
   const [filters, setFilters] = useState({
     modeOfPayment: null as string | null,
@@ -777,10 +779,10 @@ export function TransactionTable() {
 
   /** Edit button for money taken at the desk; nothing for online, wallet, pass or credit payments. */
   const editButton = (charges: Transaction[]) => {
-    const ids = can("wallet.refund") ? charges.flatMap((charge) => editableIds(charge) || []) : [];
-    return ids.length > 0 && (
+    const target = can("wallet.refund") ? editTarget(charges) : null;
+    return target && (
       <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" aria-label={`Edit payment of ${charges[0].userName}`}
-        onClick={(event) => { event.stopPropagation(); setOpenBill(null); setEditPayment(ids); }}>
+        onClick={(event) => { event.stopPropagation(); setOpenBill(null); setEditPayment(target); }}>
         <Pencil className="h-3 w-3" />Edit payment
       </Button>
     );
@@ -1219,7 +1221,7 @@ export function TransactionTable() {
       </motion.div>
       <BookingBillDialog vendorId={vendorId} charges={openCharges.length ? openCharges : null} totalOf={getTransactionTotalWithTax}
         action={openCharges.length ? <>{discardButton(openCharges)}{editButton(openCharges)}</> : null} onClose={() => setOpenBill(null)} />
-      <EditPaymentDialog vendorId={vendorId} transactionIds={editPayment} onClose={() => setEditPayment(null)}
+      <EditPaymentDialog vendorId={vendorId} target={editPayment} onClose={() => setEditPayment(null)}
         onSaved={() => setRefreshKey((key) => key + 1)} />
       <DiscardTransactionDialog vendorId={vendorId} transactionIds={discarding?.ids ?? null} kept={discarding?.kept ?? 0}
         onClose={() => setDiscarding(null)} onDiscarded={() => setRefreshKey((key) => key + 1)} />
