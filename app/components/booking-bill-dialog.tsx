@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { InlineSkeleton } from "@/components/ui/section-skeleton";
 import { BOOKING_URL } from "@/src/config/env";
 import { creditAuthHeaders } from "@/lib/credit-auth";
-import { billLines, billPayments, bookingIds, bookingLabel, visitParts, type ChargeRow } from "@/lib/transaction-bills";
+import { billLines, billPayments, bookingIds, bookingLabel, extraTimeEach, visitParts, type ChargeRow } from "@/lib/transaction-bills";
 import { rupeeText, type PlayerPayment } from "@/lib/split-payment";
 import type { SessionPlayer } from "@/lib/session-players";
 import type { StaffFamilyCharge } from "@/lib/staff-family";
@@ -75,6 +75,7 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
   const total = charges ? charges.reduce((sum, row) => sum + totalOf(row), 0) : 0;
   const players = details?.players || [];
   const recordedBy = Array.from(new Set((charges || []).map((row) => row.staffName).filter(Boolean))).join(", ") || details?.created_by?.name;
+  const extraEach = charges ? extraTimeEach(charges, totalOf, players.length) : 0;
   const family = charges?.find((row) => row.staffFamily)?.staffFamily;
 
   return (
@@ -113,7 +114,9 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
               <dl className="space-y-1 text-sm tabular-nums">
                 {billLines(charges, totalOf).map((line) => (
                   <div key={line.label} className="flex justify-between gap-3">
-                    <dt className="text-foreground">{line.label}{line.count > 1 ? ` ×${line.count}` : ""}</dt><dd>{money(line.amount)}</dd>
+                    <dt className="text-foreground">{line.label}{line.count > 1 ? ` ×${line.count}` : ""}
+                      {line.label === "Extra time" && extraEach > 0 && <span className="block text-xs text-muted-foreground">{money(extraEach)} for each player</span>}
+                    </dt><dd>{money(line.amount)}</dd>
                   </div>
                 ))}
                 <div className="flex justify-between gap-3 border-t border-border pt-1.5 font-semibold text-foreground"><dt>Total</dt><dd>{money(total)}</dd></div>

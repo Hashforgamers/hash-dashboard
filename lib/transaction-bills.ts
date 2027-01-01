@@ -74,6 +74,12 @@ export function billLines<T extends ChargeRow>(charges: T[], totalOf: (row: T) =
   return Array.from(lines.values()).sort((a, b) => place(a) - place(b))
 }
 
+/** What each player paid for extra time. Everyone plays until the end, so it is an equal share of the charge. */
+export function extraTimeEach<T extends ChargeRow>(charges: T[], totalOf: (row: T) => number, players: number) {
+  const extra = charges.filter((row) => norm(row.bookingType) === "extra").reduce((sum, row) => sum + totalOf(row), 0)
+  return players > 1 && extra > 0 ? round2(extra / players) : 0
+}
+
 /** How much each way of paying covers, discounts taken off; still-owed money is kept apart by its own label. */
 export function billPayments<T extends ChargeRow>(charges: T[], totalOf: (row: T) => number) {
   const sums = new Map<string, { label: string; amount: number; due: boolean }>()

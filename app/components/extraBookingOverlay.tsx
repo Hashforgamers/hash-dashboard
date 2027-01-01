@@ -70,10 +70,12 @@ interface OvertimeQuote {
   priced_until: string;
   needs_end_time: boolean;
   // Added when the server priced extra play from the cafe's own rate card.
-  pricing_source?: "rate_card" | "slot_rate";
+  pricing_source?: "rate_card" | "booked_rate" | "slot_rate";
   rate_card?: { name?: string | null; profile?: string | null; revision?: number | null } | null;
   booked_minutes?: number;
   players?: number;
+  // Each player's equal share of `amount`.
+  amount_per_player?: number;
   // false: the cafe chose not to charge extra time (Settings > Session timing).
   charge_extra_time?: boolean;
   // Most extra minutes staff may leave uncharged; 0 or missing = switched off.
@@ -1149,6 +1151,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                         <span className="min-w-0">
                           <span className="text-foreground">Extra time {durationLabel(overtimeMinutes)}</span>
                           {overtimeQuote ? <span className="block text-xs text-muted-foreground">{overtimeQuote.charge_extra_time === false ? "Not charged at your cafe" : <>₹{overtimeQuote.rate_per_hour.toFixed(0)}/h{overtimeQuote.pricing_source === "rate_card" ? ` · ${overtimeQuote.rate_card?.name || "rate card"}` : ""}{overtimeQuote.already_recorded > 0 ? ` · ${fmt(overtimeQuote.already_recorded)} already billed` : ""}</>}</span> : null}
+                          {(overtimeQuote?.players || 1) > 1 && computedExtraAmount > 0 && overtimeQuote?.amount_per_player ? <span className="block text-xs text-muted-foreground">{overtimeQuote.players} players, {fmt(overtimeQuote.amount_per_player)} each</span> : null}
                           <span className="block text-xs">{extraTimeSetting}</span>
                         </span>
                         <span className="tabular-nums text-foreground">{quoteLoading && !overtimeQuote ? "…" : fmt(computedExtraAmount)}</span>
