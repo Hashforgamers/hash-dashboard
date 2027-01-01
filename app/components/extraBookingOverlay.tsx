@@ -5,7 +5,7 @@ import { bookingFamily, loadFamilyDirectory, setBookingFamily, type FamilyDirect
 import { StaffFamilyPicker, type FamilyPickerHandle } from "./staff-family-picker";
 import { AnimatePresence, motion } from "framer-motion";
 import { IndianRupee, CreditCard, Split, Smartphone, X, CheckCircle, Loader2, Wallet, QrCode, Info } from "lucide-react";
-import { billFormatter, chargeUnmetered, collectLabel, kioskDueWithUnmetered, longOvertimeState, sessionStrip } from "@/lib/end-session-bill";
+import { billFormatter, canRoundOff, chargeUnmetered, collectLabel, kioskDueWithUnmetered, longOvertimeState, sessionStrip } from "@/lib/end-session-bill";
 import { useState, useEffect, useRef } from "react";
 import { BOOKING_URL } from "@/src/config/env";
 import SplitPaymentInput from "./split-payment-input";
@@ -76,6 +76,8 @@ interface OvertimeQuote {
   players?: number;
   // false: the cafe chose not to charge extra time (Settings > Session timing).
   charge_extra_time?: boolean;
+  // Most extra minutes staff may leave uncharged; 0 or missing = switched off.
+  round_off_limit_minutes?: number;
 }
 
 // Kiosk-metered play past the booking, billed by the dashboard session engine.
@@ -90,6 +92,8 @@ interface RuntimeBill {
     cafe_policy_credit_paise?: number;
     pricing_error?: string;
   };
+  // Additive (hfg-dashboard): play past the paid end that staff may round off; null when it is switched off.
+  round_off?: { limit_minutes: number; extra_seconds: number; amount_paise: number } | null;
   // Additive (hfg-dashboard): play the kiosk did not meter because it stopped reporting.
   offline_overtime?: { last_seen_at: string; metered_until: string; unmetered_seconds: number; extra_paise: number; until: string } | null;
 }
@@ -189,7 +193,9 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   // Staff confirmed the gamer kept playing while the PC kiosk was not reporting.
   // Unreported play is charged by default; staff can switch it off for this checkout.
   const [skipOffline, setSkipOffline] = useState(false);
-  useEffect(() => { if (!showOverlay) setSkipOffline(false) }, [showOverlay]);
+  // Staff tapped "Round off": a few extra minutes are not charged. Only counts while the bill is within the cafe's limit.
+  const [roundOffChosen, setRoundOffChosen] = useState(false);
+  useEffect(() => { if (!showOverlay) { setSkipOffline(false); setRoundOffChosen(false) } }, [showOverlay]);
   const [runtimeError, setRuntimeError] = useState("");
   const runtimeLock = useRef(false);
   // A closed session left only its bill: no running clock and no PC to free.
@@ -461,6 +467,10 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       setRuntimeBill(bill);
       if (bill.billing.requires_reconciliation) {
         throw new Error(bill.billing.pricing_error || "PC extra time could not be priced. Refresh and try again.");
+      }
+      if (roundOff) {
+        bill = await cafeCall<RuntimeBill>(`${prefix}/round-off`, { revision: bill.revision, idempotency_key: `checkout-${runtimeId}-round-off` });
+        setRuntimeBill(bill);
       }
       const due = bill.billing.amount_due_paise;
       if (due > shownDuePaise + 100) {
@@ -788,7 +798,9 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       }
       if (amount > 0) {
         await createExtraBooking(extraBookingPayload);
-      } else {
+      } else if (roundOff && !noOvertime) {
+        // Priced at the moment on screen, so a slow tap cannot push it over the limit.
+        await createExtraBooking({ ...extraBookingPayload, round_off: true, played_until: playedUntil || overtimeQuote?.priced_until });
       }
       const pendingTypes = (paymentSummary?.line_items || [])
         .filter((item) => isPendingStatus(item.settlement_status))
@@ -917,15 +929,24 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     .reduce((sum, item) => sum + Number(item.line_total || 0), 0);
   const totalPaidAmount = paidInitialAmount + paidMealsAmount + paidExtraAmount;
   // The server subtracts overtime already recorded on this booking.
-  const computedExtraAmount = noOvertime ? 0 : Number(overtimeQuote?.amount || 0);
+  const fullExtraAmount = noOvertime ? 0 : Number(overtimeQuote?.amount || 0);
   const releaseEligible = Boolean(releaseQuote?.eligible && !releaseQuote?.recorded);
   const returnAmount = releaseEligible ? Number(releaseQuote?.return_amount || 0) : 0;
   const pendingReduction = releaseEligible ? Number(releaseQuote?.pending_reduction || 0) : 0;
   const parsedWaiveOff = (parseFloat(waiveOffAmount) || 0) + pendingReduction;
-  const dueBeforeWaive = computedExtraAmount + pendingMealsAmount + historicalPendingExtraAmount + pendingBaseAmount;
   const offlinePlay = meteredByKiosk && runtimeBill && !runtimeBill.ended_at ? runtimeBill.offline_overtime || null : null;
   const countOffline = chargeUnmetered(offlinePlay, skipOffline);
-  const kioskDuePaise = meteredByKiosk ? kioskDueWithUnmetered(Number(runtimeBill?.billing.amount_due_paise || 0), offlinePlay, countOffline) : 0;
+  // Extra time nobody bought, in rupees and seconds: what "Round off" leaves out.
+  const roundable = meteredByKiosk
+    ? { limit: runtimeBill?.round_off?.limit_minutes,
+        seconds: Number(runtimeBill?.round_off?.extra_seconds || 0) + (countOffline && offlinePlay ? offlinePlay.unmetered_seconds : 0),
+        paise: kioskDueWithUnmetered(Number(runtimeBill?.round_off?.amount_paise || 0), offlinePlay, countOffline) }
+    : { limit: overtimeQuote?.round_off_limit_minutes, seconds: frozenExtraSeconds, paise: Math.round(fullExtraAmount * 100) };
+  const roundOffOffered = canRoundOff(roundable.limit, roundable.seconds, roundable.paise);
+  const roundOff = roundOffOffered && roundOffChosen;
+  const computedExtraAmount = roundOff ? 0 : fullExtraAmount;
+  const dueBeforeWaive = computedExtraAmount + pendingMealsAmount + historicalPendingExtraAmount + pendingBaseAmount;
+  const kioskDuePaise = meteredByKiosk ? Math.max(0, kioskDueWithUnmetered(Number(runtimeBill?.billing.amount_due_paise || 0), offlinePlay, countOffline) - (roundOff ? roundable.paise : 0)) : 0;
   const kioskDue = kioskDuePaise / 100;
   // PC time joins the booking bill when a discount is given (so it can cover the
   // PC time too), when credit / UPI QR collects it, or for staff family, so the whole bill
@@ -991,7 +1012,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   ].filter(({ key }) => !(isGroupBill && key === "upi_qr"));
   // Every amount on this bill in one format, exactly as recorded (paise kept when charged).
   const offlinePaise = offlinePlay ? Number(offlinePlay.extra_paise || 0) : 0;
-  const fmt = billFormatter([bookedPaid, kioskDue, offlinePaise / 100, computedExtraAmount, historicalPendingExtraAmount, pendingMealsAmount,
+  const fmt = billFormatter([bookedPaid, kioskDue, roundable.paise / 100, offlinePaise / 100, computedExtraAmount, historicalPendingExtraAmount, pendingMealsAmount,
     pendingBaseAmount, parsedWaiveOff, payableAmount, returnAmount]);
   const longOvertime = longOvertimeState({ needsEndTime: !!overtimeQuote?.needs_end_time, endKey, playedUntil,
     extraMinutes: overtimeMinutes, amount: computedExtraAmount, fmt, duration: durationLabel });
@@ -1133,6 +1154,18 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                         <span className="tabular-nums text-foreground">{quoteLoading && !overtimeQuote ? "…" : fmt(computedExtraAmount)}</span>
                       </div>
                     ) : null}
+                    {roundOffOffered && (
+                      <div className={`${rowCls} items-center`}>
+                        <span className="min-w-0">
+                          <span className="text-foreground">Round off</span>
+                          <span className="block text-xs text-muted-foreground">{roundOff ? `${fmt(roundable.paise / 100)} extra time not charged` : `Don't charge ${durationLabel(Math.floor((roundable.seconds + 30) / 60))} extra`}</span>
+                        </span>
+                        <button type="button" aria-pressed={roundOff} disabled={loading || !!upiQr}
+                          onClick={() => { setRoundOffChosen(!roundOff); setDiscountKey("none"); setWaiveOffAmount(""); setWaiveOffError(""); }} className={chip(roundOff)}>
+                          {roundOff ? "Undo" : `Round off ${fmt(roundable.paise / 100)}`}
+                        </button>
+                      </div>
+                    )}
                     {releaseQuote && releaseQuote.unused_minutes > 0 && !releaseQuote.recorded && (
                       <div className={rowCls}>
                         <span className="text-muted-foreground">
