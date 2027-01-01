@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import {
-  AlertTriangle, CheckCircle2, Clock, Gamepad2, HeartPulse, Image as ImageIcon, Loader2, Moon, Power, RefreshCw,
+  AlertTriangle, CheckCircle2, Clock, FlaskConical, Gamepad2, HeartPulse, Image as ImageIcon, Loader2, Moon, Power, RefreshCw,
   Sparkles, Timer, UserCheck, Wrench, XCircle, Zap,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -22,7 +22,7 @@ import {
 import { LauncherPaths } from "@/app/components/pc-manage/launcher-paths"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
-export type KioskTab = "session" | "screensaver" | "launchers" | "games" | "power" | "troubleshoot" | "health"
+export type KioskTab = "session" | "screensaver" | "launchers" | "games" | "power" | "staff_test" | "troubleshoot" | "health"
 type Tab = KioskTab
 const TABS: { id: Tab; label: string; icon: typeof Timer }[] = [
   { id: "session", label: "Session end", icon: Timer },
@@ -30,6 +30,7 @@ const TABS: { id: Tab; label: string; icon: typeof Timer }[] = [
   { id: "launchers", label: "Launchers", icon: Gamepad2 },
   { id: "games", label: "Game loading", icon: Zap },
   { id: "power", label: "Power", icon: Power },
+  { id: "staff_test", label: "Staff test", icon: FlaskConical },
   { id: "troubleshoot", label: "Troubleshoot", icon: Wrench },
   { id: "health", label: "PC health", icon: HeartPulse },
 ]
@@ -134,7 +135,7 @@ export function KioskPcSettings({ vendorId, initialTab = "session" }: { vendorId
   const isOwner = activeStaff?.role === "owner"
   const canEdit = can("account.manage")
   const [tab, setTab] = useState<Tab>(initialTab)
-  const [data, setData] = useState<(KioskSettingsResponse & { power_supported?: boolean }) | null>(null)
+  const [data, setData] = useState<(KioskSettingsResponse & { power_supported?: boolean; staff_test_supported?: boolean }) | null>(null)
   const [draft, setDraft] = useState<KioskSettings>(DEFAULT_KIOSK_SETTINGS)
   const [imageText, setImageText] = useState("")
   const [error, setError] = useState("")
@@ -145,7 +146,7 @@ export function KioskPcSettings({ vendorId, initialTab = "session" }: { vendorId
   const load = useCallback(async () => {
     if (!vendorId) return
     const raw = await cafeCall<KioskSettingsResponse>(`/${vendorId}/kiosk-settings`)
-    const result = { ...raw, settings: withDefaults(raw.settings), power_supported: !!raw.settings?.power }
+    const result = { ...raw, settings: withDefaults(raw.settings), power_supported: !!raw.settings?.power, staff_test_supported: !!raw.settings?.staff_test }
     setData(result); setDraft(result.settings); setImageText(result.settings.screensaver.image_urls.join("\n")); setError("")
   }, [vendorId])
 
@@ -191,7 +192,7 @@ export function KioskPcSettings({ vendorId, initialTab = "session" }: { vendorId
     setSaving(true); setError("")
     try {
       const raw = await cafeCall<KioskSettingsResponse>(`/${vendorId}/kiosk-settings`, { version: data.version, settings: patch }, "PUT")
-      const result = { ...raw, settings: withDefaults(raw.settings), power_supported: !!raw.settings?.power }
+      const result = { ...raw, settings: withDefaults(raw.settings), power_supported: !!raw.settings?.power, staff_test_supported: !!raw.settings?.staff_test }
       setData(result); setDraft(result.settings); setImageText(result.settings.screensaver.image_urls.join("\n"))
       toast.success("Saved. Linked PCs apply it within a minute.")
     } catch (e) {
@@ -400,6 +401,18 @@ export function KioskPcSettings({ vendorId, initialTab = "session" }: { vendorId
             </Row>
           </Group>
           <p className="px-1 pb-3 text-xs text-muted-foreground">Needs kiosk app support (after 1.2.29). Older kiosk apps keep their own sleep timer. Check Windows power settings too: a Windows sleep timer can still put the PC to sleep.</p>
+        </Panel>
+      )}
+
+      {!loading && tab === "staff_test" && (
+        <Panel icon={FlaskConical} title="Staff test time" description="How long staff can try the game screen on a PC without a booking. Nothing is billed. When the time runs out, games close and the PC locks again.">
+          {data && !data.staff_test_supported && <Notice tone="warn">This setting needs the latest server update. Until then a staff test lasts 15 minutes.</Notice>}
+          <Group>
+            <Row label="Staff test lasts" hint="Staff start it on the PC: gear on the lock screen, owner PIN, then Test the game screen. A change applies to the next test.">
+              <Stepper value={draft.staff_test.minutes} min={5} max={120} step={5} unit="min" disabled={locked || !data?.staff_test_supported} onChange={v => set("staff_test", "minutes", v)} />
+            </Row>
+          </Group>
+          <p className="px-1 pb-3 text-xs text-muted-foreground">Needs a kiosk app update that reads this time. Until a PC has it, a staff test there lasts 15 minutes.</p>
         </Panel>
       )}
 

@@ -15,7 +15,7 @@ type HubSection = Exclude<HubTab, "games" | "screens">
 const TABS: { id: HubSection; label: string; icon: typeof Monitor; hint: string }[] = [
   { id: "pcs", label: "PCs", icon: Monitor, hint: "Every PC, live: who is playing, health, screens and remote control" },
   { id: "activity", label: "Activity", icon: History, hint: "Who did what on which PC" },
-  { id: "settings", label: "Kiosk settings", icon: Settings2, hint: "Session end, screensaver, launchers, game loading, troubleshoot" },
+  { id: "settings", label: "Kiosk settings", icon: Settings2, hint: "Session end, screensaver, launchers, game loading, staff test, troubleshoot" },
 ]
 
 /** /pc-kiosk: run the cafe's PCs from the desk. The page follows the URL: ?tab= (pcs | activity | settings),
