@@ -459,6 +459,8 @@ async function fetchSlotsBatch(vendorId: number, gameIds: number[], dates: strin
 
 // Update this constant
 const PAYMENT_TYPES = ['Cash', 'UPI', 'Card', 'Split', 'Monthly Credit', 'pay_at_cafe', 'UPI QR', 'Pass', 'cafe_wallet'] as const
+// New sessions start unpaid: the bill is collected at End session, so nobody is marked paid by mistake.
+const DEFAULT_PAYMENT = 'pay_at_cafe'
 const DEFAULT_SQUAD_PRICING_POLICY_FALLBACK: Record<string, Record<string, number>> = {
   pc: { "2": 0, "3": 3, "4": 5, "5": 8 },
 }
@@ -621,7 +623,7 @@ export function SlotBookingForm({
   const [phone, setPhone] = useState<string>('')
   // null until staff touch the switch: the cafe's default from WhatsApp settings applies.
   const [sendWhatsApp, setSendWhatsApp] = useState<boolean | null>(null)
-  const [paymentType, setPaymentType] = useState<string>('Cash')
+  const [paymentType, setPaymentType] = useState<string>(DEFAULT_PAYMENT)
   const [splitDraft, setSplitDraft] = useState<SplitDraft>({})
   useEffect(() => {
     if (isOpen && initialCustomer) {
@@ -954,7 +956,7 @@ export function SlotBookingForm({
     setSelectedMeals([]); setWaiveOffAmount(0); setExtraControllerQty(0)
     setCreditAccount(null); setCreditAccountError(""); setShowCreditAccountModal(false)
     resetPassFlow()
-    setPaymentType("Cash")
+    setPaymentType(DEFAULT_PAYMENT)
     setSplitDraft({})
     setErrors({}); setSubmitError("")
     setStationIds([]); setStationAuto(true); setPreferredStation(null); setPickerConsole("")
@@ -2413,6 +2415,7 @@ const getEffectivePrice = (slot: SelectedSlot): number => slotUnitPrice(slot, ac
         slotId: selectedSlots.map(slot => slot.slot_id),
         // UPI QR bookings start as pay-after-session; the QR payment then marks them paid.
         paymentType: paymentType === 'Monthly Credit' ? 'monthly_credit' : paymentType === 'UPI QR' ? 'pay_at_cafe'
+          : paymentType === 'pay_at_cafe' && totalAmount <= 0 ? 'Cash' // nothing to collect later
           : paymentType === 'Split' ? (SPLIT_LABELS[split.parts[0]?.mode] || 'Cash') : paymentType,
         payments: paymentType === 'Split' && totalAmount > 0 ? split.parts : undefined,
         pass_uid: paymentType === 'Pass' ? validatedPass?.pass_uid : undefined,
@@ -3005,13 +3008,13 @@ if (result?.success === true || result?.success === 'true' || result?.booking ||
                 <div className={segGroup} role="radiogroup" aria-label="Who is playing">
                   {[false, true].map(mode => (
                     <button key={String(mode)} type="button" role="radio" aria-checked={familyMode === mode} disabled={isSubmitting || submissionUncertain}
-                      onClick={() => { if (familyMode !== mode) { setFamilyMode(mode); pickFamily(null); setErrors({}) } }}
+                      onClick={() => { if (familyMode !== mode) { setFamilyMode(mode); pickFamily(null); pickPayment(DEFAULT_PAYMENT); setErrors({}) } }}
                       className={segItem(familyMode === mode)}>{mode ? "Staff family" : "Gamer"}</button>
                   ))}
                 </div>
               )}>
               {familyMode && familyDirectory && settingsVendorId ? (
-                <StaffFamilyPicker handle={familyPicker} vendorId={settingsVendorId} directory={familyDirectory} value={family} canRemove={can("staff.manage")}
+                <StaffFamilyPicker handle={familyPicker} vendorId={settingsVendorId} directory={familyDirectory} value={family} canRemove={can("staff.manage")} unpaid={paymentType === 'pay_at_cafe'}
                   disabled={isSubmitting || submissionUncertain} error={errors.name} onPick={pickFamily}
                   onStaffChange={staff => setFamilyDirectory(prev => prev && { ...prev, staff })} />
               ) : (<>

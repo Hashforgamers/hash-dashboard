@@ -13,13 +13,15 @@ const field = "h-10 w-full rounded-lg border border-border bg-background px-3 te
 export type FamilyPickerHandle = { saveTyped: () => Promise<FamilyTag | "none" | "stopped"> }
 
 /** New session and End session: pick the owner or staff member who pays, then which of their family is playing. */
-export function StaffFamilyPicker({ vendorId, directory, value, canRemove, defaultName = "", disabled, error, onStaffChange, onPick, handle }: {
+export function StaffFamilyPicker({ vendorId, directory, value, canRemove, defaultName = "", unpaid, disabled, error, onStaffChange, onPick, handle }: {
   vendorId: number
   directory: FamilyDirectory
   value: FamilyTag | null
   canRemove: boolean
   /** Fills the name when adding someone, e.g. the gamer already playing. */
   defaultName?: string
+  /** The bill is left to be paid later, so nothing is collected now. */
+  unpaid?: boolean
   disabled?: boolean
   error?: string
   onStaffChange: (staff: FamilyStaff[]) => void
@@ -110,7 +112,8 @@ export function StaffFamilyPicker({ vendorId, directory, value, canRemove, defau
       )}
       {(problem || error) && <p role="alert" className="text-xs text-red-500">{problem || error}</p>}
       {value && <p role="status" className="text-xs text-muted-foreground">
-        {value.staffName} pays for this. Collect it now, or choose Credit to put it on {value.staffName}&apos;s own account.
+        {unpaid ? `Unpaid for now. ${value.staffName} pays when the session ends, or choose Credit to put it on their own account.`
+          : `${value.staffName} pays for this. Collect it now, or choose Credit to put it on ${value.staffName}'s own account.`}
       </p>}
     </div>
   )
