@@ -40,3 +40,12 @@ test('separate bookings, days, walk-in sales and wallet entries stay separate',(
   assert.equal(bills.length,6)
   assert.equal(bills.reduce((s,b)=>s+b.summary.amount,0),70)
 })
+
+test('time in and time out show the play, and name another day',()=>{
+  const night={playStart:'2026-12-23T23:10',playEnd:'2026-12-24T00:10'}
+  assert.deepEqual(plain(lib.playTimes(row(1,100,night))),{timeIn:'11:10 PM, 23 Dec',timeOut:'12:10 AM'})
+  assert.deepEqual(plain(lib.playTimes(row(1,100,{playStart:'2026-12-24T13:05',playEnd:null}))),{timeIn:'01:05 PM',timeOut:'Playing now'})
+  assert.deepEqual(plain(lib.playTimes(row(1,20))),{timeIn:'-',timeOut:'-'})
+  const [bill]=lib.groupBills([row(1,100,night),row(2,50,{playStart:'2026-12-24T00:10',playEnd:'2026-12-24T01:00'}),row(3,-10)],total)
+  assert.deepEqual([bill.summary.playStart,bill.summary.playEnd],['2026-12-23T23:10','2026-12-24T01:00'])
+})

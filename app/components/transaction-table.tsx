@@ -41,7 +41,7 @@ import { settlementFields } from "@/lib/settlement-rules";
 import { useAccess } from "@/app/context/AccessContext";
 import { istDate } from "@/lib/flex-booking";
 import { discardableIds, editableIds } from "@/lib/split-payment";
-import { billKey, groupBills, type Bill } from "@/lib/transaction-bills";
+import { billKey, groupBills, playTimes, type Bill } from "@/lib/transaction-bills";
 import BookingBillDialog from "./booking-bill-dialog";
 import EditPaymentDialog from "./edit-payment-dialog";
 import DiscardedEntries from "./discarded-entries";
@@ -79,6 +79,8 @@ interface Transaction {
   settlementStatus: string;
   slotDate: string;
   slotTime: string;
+  playStart?: string | null;
+  playEnd?: string | null;
   sourceChannel?: string;
   staffName?: string;
   shiftStaff?: string | null;
@@ -124,6 +126,8 @@ type ColumnKey =
   | "bookingId"
   | "slotDate"
   | "slotTime"
+  | "timeIn"
+  | "timeOut"
   | "userName"
   | "amount"
   | "appFeeAmount"
@@ -146,6 +150,8 @@ const transactionColumns: Array<{ key: ColumnKey; label: string }> = [
   { key: "bookingId", label: "Booking" },
   { key: "userName", label: "Gamer" },
   { key: "slotTime", label: "Time" },
+  { key: "timeIn", label: "Time in" },
+  { key: "timeOut", label: "Time out" },
   { key: "bookingType", label: "For" },
   { key: "totalWithTax", label: "Total (incl. GST)" },
   { key: "modeOfPayment", label: "Paid by" },
@@ -249,6 +255,8 @@ export function TransactionTable() {
     bookingId: true,
     slotDate: true,
     slotTime: true,
+    timeIn: true,
+    timeOut: true,
     userName: true,
     amount: true,
     appFeeAmount: true,
@@ -646,6 +654,9 @@ export function TransactionTable() {
         return <TableCell className="whitespace-nowrap px-4 py-3 text-muted-foreground">{transaction.slotDate}</TableCell>;
       case "slotTime":
         return <TableCell className="whitespace-nowrap px-4 py-3 text-muted-foreground">{transaction.slotTime}</TableCell>;
+      case "timeIn":
+      case "timeOut":
+        return <TableCell className="whitespace-nowrap px-4 py-3 text-muted-foreground">{playTimes(transaction)[key]}</TableCell>;
       case "userName":
         return <TableCell className="whitespace-nowrap px-4 py-3 font-medium text-foreground"><GamerName userId={transaction.userId} name={transaction.userName} className="font-medium" /></TableCell>;
       case "amount":
@@ -1099,6 +1110,7 @@ export function TransactionTable() {
                   <p className="text-xs text-muted-foreground">
                     {transaction.bookingId ? `Booking #${transaction.bookingId} · ` : ""}{transaction.slotDate} {transaction.slotTime}
                   </p>
+                  {transaction.playStart && <p className="text-xs text-muted-foreground">In {playTimes(transaction).timeIn} · Out {playTimes(transaction).timeOut}</p>}
                   {transaction.staffFamily && <p className="text-xs text-foreground">{transaction.staffFamily.staffName} pays ({transaction.staffFamily.relation.toLowerCase()})</p>}
                 </div>
                 <Badge variant="outline" className={`text-xs ${getSettlementBadgeClass(transaction.settlementStatus)}`}>
@@ -1148,7 +1160,7 @@ export function TransactionTable() {
       >
         {/* The table scrolls inside this box only; its own 70vh limit used to push the last row off the screen. */}
         <div className="min-h-0 w-full [&>.dashboard-table-wrap]:h-full [&>.dashboard-table-wrap]:max-h-none">
-          <Table className="min-w-[1700px]">
+          <Table className="min-w-[1900px]">
             <TableHeader className="dashboard-module-table-head sticky top-0 backdrop-blur-sm">
               <TableRow className="hover:bg-transparent border-border">
                 {transactionColumns

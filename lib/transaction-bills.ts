@@ -9,6 +9,8 @@ export type ChargeRow = {
   amount: number; bookingType: string; settlementStatus: string; modeOfPayment: string
   staffName?: string; sourceChannel?: string; shiftStaff?: string | null
   paymentMethodLabel?: string; hashOwesCafe?: number; collectedBy?: string
+  /** When they started and stopped playing, cafe time ("2027-01-02T00:45"). playEnd is null while they still play; both missing when nothing was played. */
+  playStart?: string | null; playEnd?: string | null
 }
 
 const norm = (value: unknown) => String(value ?? "").trim().toLowerCase()
@@ -71,6 +73,18 @@ export function billPayments<T extends ChargeRow>(charges: T[], totalOf: (row: T
 const SUMMED = ["amount", "appFeeAmount", "netAmount", "originalAmount", "discountedAmount", "baseAmount", "mealsAmount", "controllerAmount",
   "waiveOffAmount", "taxableAmount", "cgstAmount", "sgstAmount", "igstAmount"] as const
 
+const clock = (stamp: string, billDate: string) => {
+  const [date, time] = stamp.split("T"), hours = Number(time.slice(0, 2))
+  const text = `${String(hours % 12 || 12).padStart(2, "0")}:${time.slice(3, 5)} ${hours < 12 ? "AM" : "PM"}`
+  return date === billDate ? text : `${text}, ${Number(date.slice(8))} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(date.slice(5, 7)) - 1]}`
+}
+
+/** Time in and time out of a bill, naming the day when it is not the bill's own day. */
+export function playTimes(row: Pick<ChargeRow, "slotDate" | "playStart" | "playEnd">) {
+  if (!row.playStart) return { timeIn: "-", timeOut: "-" }
+  return { timeIn: clock(row.playStart, row.slotDate), timeOut: row.playEnd ? clock(row.playEnd, row.slotDate) : "Playing now" }
+}
+
 export type Bill<T> = { key: string; summary: T; charges: T[] }
 
 /** One bill per booking and day, newest first, each with a row that adds its charges up. */
@@ -91,6 +105,11 @@ export function groupBills<T extends ChargeRow>(rows: T[], totalOf: (row: T) => 
     for (const field of SUMMED) Object.assign(summary, { [field]: sum((row) => Number((row as Record<string, unknown>)[field] ?? (field === "netAmount" ? row.amount : 0)) || 0) })
     const due = charges.some((row) => isPending(row) && totalOf(row) > 0)
     const settled = paying.some((row) => !isPending(row))
+    const played = charges.filter((row) => row.playStart)
+    if (played.length) Object.assign(summary, {
+      playStart: played.map((row) => row.playStart!).sort()[0],
+      playEnd: played.some((row) => !row.playEnd) ? null : played.map((row) => row.playEnd!).sort().at(-1),
+    })
     Object.assign(summary, {
       id: key,
       totalWithTax: sum(totalOf),
