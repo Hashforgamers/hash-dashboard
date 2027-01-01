@@ -63,3 +63,12 @@ export function longOvertimeState(input: { needsEndTime: boolean; endKey: string
     note: `Long overtime: ${duration(extraMinutes)} extra · ${fmt(amount)}. Confirm the player played until now, or pick when they stopped.`,
   }
 }
+
+/**
+ * "Round off": a few extra minutes staff may leave uncharged, up to the cafe's own limit
+ * (Settings > Session Timing). Whole minutes as the bill shows them, like the servers check it.
+ */
+export function canRoundOff(limitMinutes: number | null | undefined, extraSeconds: number, amount: number) {
+  const limit = Number(limitMinutes || 0)
+  return limit > 0 && amount > 0 && extraSeconds > 0 && Math.floor((Math.floor(extraSeconds) + 30) / 60) <= limit
+}

@@ -1,7 +1,7 @@
 // Session Timing settings: direct links and the plain-words preview shown at check-in.
 // Pure helpers with no imports (the node tests load lib files on their own).
 
-export type SessionTimingSetting = "custom-start" | "shortest-session" | "duration-step" | "slot-overlap" | "late-arrival" | "closing-time" | "ending-early" | "extra-time"
+export type SessionTimingSetting = "custom-start" | "shortest-session" | "duration-step" | "slot-overlap" | "late-arrival" | "closing-time" | "ending-early" | "extra-time" | "round-off"
 
 /** Link that opens Settings on one Session Timing setting and highlights it. */
 export const sessionTimingHref = (setting: SessionTimingSetting) => `/account?section=session-timing&setting=${setting}`

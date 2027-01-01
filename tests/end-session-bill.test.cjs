@@ -53,3 +53,12 @@ test('3h+ overtime: Now is a valid choice and Collect sends the confirmation',()
   assert.equal(other.blocker,'Pick when play ended, or choose Now.');assert.equal(other.confirmFull,false)
   assert.equal(m.longOvertimeState({...base,needsEndTime:false,endKey:'now',playedUntil:''}).confirmFull,false)
 })
+
+test('round off is offered only for a few charged extra minutes, within the cafe limit',()=>{
+  assert.equal(m.canRoundOff(10,5*60,9),true)
+  assert.equal(m.canRoundOff(5,5*60+29,9),true)  // the bill shows 5 min
+  assert.equal(m.canRoundOff(5,5*60+30,9),false) // the bill shows 6 min
+  assert.equal(m.canRoundOff(10,11*60,20),false)
+  for(const off of [0,null,undefined]) assert.equal(m.canRoundOff(off,60,9),false)
+  assert.equal(m.canRoundOff(10,300,0),false);assert.equal(m.canRoundOff(10,0,9),false)
+})

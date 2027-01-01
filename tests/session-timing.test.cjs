@@ -24,7 +24,7 @@ test('The note works over midnight and stays away when nobody is late',()=>{
 })
 test('Every linkable setting is on the Session Timing page',()=>{
  const page=read('app/components/flex-booking-settings.tsx')+read('app/components/unused-time-settings.tsx')+read('app/components/extra-time-settings.tsx')
- for(const id of ['custom-start','shortest-session','duration-step','slot-overlap','late-arrival','closing-time','ending-early','extra-time']){
+ for(const id of ['custom-start','shortest-session','duration-step','slot-overlap','late-arrival','closing-time','ending-early','extra-time','round-off']){
   assert.ok(page.includes(`"${id}"`),id)
   assert.equal(sessionTimingHref(id),`/account?section=session-timing&setting=${id}`)
  }
