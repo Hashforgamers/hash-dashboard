@@ -6,6 +6,7 @@ import {Button} from '@/components/ui/button';
 import {Textarea} from '@/components/ui/textarea';
 import {CurrentShift, rupees} from '@/lib/cafe-api';
 import {useShift, requestSwitchUser} from '@/app/context/ShiftContext';
+import {ShiftCashEntriesList} from './shift-cash-entries';
 import {CashInput, DifferenceBadge, Row, ShiftAvatar, ShiftHeader, duration, errorBox, fromPaise, istTime, minutesSince, panel, toPaise} from './shift-ui';
 
 /**
@@ -14,7 +15,7 @@ import {CashInput, DifferenceBadge, Row, ShiftAvatar, ShiftHeader, duration, err
  *  - Someone else's shift still open: count their drawer to close it and take over in one step.
  *    An owner or manager first chooses: just view, help on that shift, or take over.
  */
-export function ShiftGate({current, staffName, canSkip, onSkip, onView}: {current: CurrentShift; staffName: string; canSkip: boolean; onSkip: () => void; onView: () => void}) {
+export function ShiftGate({vendorId, current, staffName, canSkip, onSkip, onView}: {vendorId: string | number; current: CurrentShift; staffName: string; canSkip: boolean; onSkip: () => void; onView: () => void}) {
   const {start} = useShift();
   const other = current.shift && !current.mine ? current.shift : null;
   const handover = current.last_closed;
@@ -72,7 +73,7 @@ export function ShiftGate({current, staffName, canSkip, onSkip, onView}: {curren
 
   return <Dialog open onOpenChange={open => { if (!open && canSkip) { if (other) setTakingOver(false); else onSkip(); } }}>
     <DialogContent
-      className={`max-w-[440px] gap-4 ${canSkip ? '' : '[&>button:last-child]:!hidden'}`}
+      className={`max-h-[94vh] max-w-[440px] gap-4 overflow-y-auto ${canSkip ? '' : '[&>button:last-child]:!hidden'}`}
       onEscapeKeyDown={e => { if (!canSkip) e.preventDefault(); }}
       onPointerDownOutside={e => e.preventDefault()}
       onInteractOutside={e => e.preventDefault()}>
@@ -95,6 +96,7 @@ export function ShiftGate({current, staffName, canSkip, onSkip, onView}: {curren
           {!!other.totals.cash_returned && <Row label="Cash returned" value={other.totals.cash_returned} sign="−" muted />}
           {!!other.totals.cash_to_owner_during && <Row label="Handed to owner" value={other.totals.cash_to_owner_during} sign="−" muted />}
           <Row label="Should be in drawer" value={other.totals.expected_cash} strong />
+          <ShiftCashEntriesList vendorId={vendorId} shift={other} />
         </div>}
       </div> : handover ? <div className={`${panel} flex items-center gap-2.5`}>
         <ShiftAvatar name={handover.actor_name} />

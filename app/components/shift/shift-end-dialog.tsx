@@ -8,11 +8,12 @@ import {rupees, Shift} from '@/lib/cafe-api';
 import {logoutStaff} from '@/app/components/log-out';
 import {useShift, requestSwitchUser} from '@/app/context/ShiftContext';
 import {CashInput, DifferenceBadge, Row, ShiftHeader, duration, errorBox, istTime, minutesSince, panel, toPaise} from './shift-ui';
+import {ShiftCashEntriesList} from './shift-cash-entries';
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 /** End of shift: what should be in the drawer, the count, and the handover. */
-export function ShiftEndDialog({shift, byOther, onClose, onEnded, onKeepOpen, continueLabel}: {
-  shift: Shift; byOther: boolean; onClose: () => void; onEnded: () => void; onKeepOpen?: () => void; continueLabel?: string;
+export function ShiftEndDialog({vendorId, shift, byOther, onClose, onEnded, onKeepOpen, continueLabel}: {
+  vendorId: string | number; shift: Shift; byOther: boolean; onClose: () => void; onEnded: () => void; onKeepOpen?: () => void; continueLabel?: string;
 }) {
   const {end} = useShift();
   const [cash, setCash] = useState('');
@@ -64,7 +65,7 @@ export function ShiftEndDialog({shift, byOther, onClose, onEnded, onKeepOpen, co
   </Dialog>;
 
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-    <DialogContent className="max-w-[440px] gap-4" onPointerDownOutside={e => e.preventDefault()}>
+    <DialogContent className="max-h-[94vh] max-w-[440px] gap-4 overflow-y-auto" onPointerDownOutside={e => e.preventDefault()}>
       <ShiftHeader icon={<Wallet />} title={byOther ? `End ${shift.actor_name}'s shift` : 'End shift'}
         description={<>{shift.actor_name} · since {istTime(shift.opened_at)} · {duration(minutesSince(shift.opened_at))}{t ? ` · ${t.payments_count} payment${t.payments_count === 1 ? '' : 's'}` : ''}</>} />
 
@@ -75,6 +76,7 @@ export function ShiftEndDialog({shift, byOther, onClose, onEnded, onKeepOpen, co
         {!!t.cash_returned && <Row label="Cash returned" value={t.cash_returned} sign="−" muted />}
         {!!t.cash_to_owner_during && <Row label="Handed to owner during shift" value={t.cash_to_owner_during} sign="−" muted />}
         <Row label="Should be in drawer" value={t.expected_cash} strong />
+        <ShiftCashEntriesList vendorId={vendorId} shift={shift} />
         <div className="mt-1 flex items-center justify-between border-t border-dashed pt-1.5 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5"><Smartphone className="h-3.5 w-3.5" />UPI received (not in drawer)</span>
           <span className="tabular-nums">{rupees(t.upi_collected - t.upi_returned)}</span>

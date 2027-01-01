@@ -2,7 +2,7 @@
 // Shift writes never reach a backend in demo mode, so the backend's
 // "current shift" read would keep saying "no shift" and bring the Start shift
 // screen straight back. These helpers keep the visitor's own shift instead.
-import type { CurrentShift, Shift } from "@/lib/cafe-api"
+import type { CurrentShift, Shift, ShiftCashEntries } from "@/lib/cafe-api"
 import { recordDemoWrite } from "@/lib/demo"
 
 type Actor = { id: string; name: string; role?: string | null }
@@ -57,6 +57,15 @@ export function demoOpenShift(cafeId: string | number, actor: Actor, openingCash
   write(cafeId, { ...store, shift })
   recordDemoWrite("POST", `/api/cafe/${cafeId}/shifts/open`, { opening_cash: openingCash })
   return shift
+}
+
+/** The demo drawer only ever holds the opening cash, less what was handed to the owner. */
+export function demoCashEntries(shift: Shift): ShiftCashEntries {
+  const entries = (shift.cash_drops || []).filter((d) => d.phase === "during").map((d, index) => ({
+    id: `drop-${index}`, group: "owner" as const, at: d.at, amount: -d.amount, label: "Handed to owner",
+    gamer: d.received_by ?? null, booking_id: null, staff: d.by, note: d.note ?? null })).reverse()
+  return { shift_id: shift.id, opened_at: shift.opened_at, opening_cash: shift.opening_cash,
+    expected_cash: entries.reduce((sum, e) => sum + e.amount, shift.opening_cash), entries }
 }
 
 export function demoCloseShift(cafeId: string | number, actor: Actor, countedCash: number, note?: string, cashToOwner?: number): Shift {

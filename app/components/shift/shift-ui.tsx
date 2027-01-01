@@ -76,5 +76,5 @@ export function ShiftHeader({icon, title, description, tone = 'default'}: {icon:
   </div>;
 }
 
-export const panel = 'rounded-lg border bg-muted/30 px-3 py-2';
+export const panel = 'min-w-0 rounded-lg border bg-muted/30 px-3 py-2';
 export const errorBox = 'rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[13px] text-red-600 dark:text-red-300';

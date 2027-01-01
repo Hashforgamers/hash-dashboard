@@ -104,12 +104,14 @@ export function ShiftProvider({children, active = true}: {children: React.ReactN
     window.addEventListener('cafe-desk-updated', reload);
     socket?.on('shift.updated', reload);
     socket?.on('session.updated', reload);
+    socket?.on('booking_payment_update', reload); // paid, or corrected with Edit payment
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('focus', reload);
       window.removeEventListener('cafe-desk-updated', reload);
       socket?.off('shift.updated', reload);
       socket?.off('session.updated', reload);
+      socket?.off('booking_payment_update', reload);
     };
   }, [enabled, refresh, socket, endOpen]);
 
@@ -231,8 +233,9 @@ export function ShiftProvider({children, active = true}: {children: React.ReactN
 
   return <ShiftContext.Provider value={value}>
     {children}
-    {showGate && <ShiftGate current={current!} staffName={activeStaff?.name || 'Staff'} canSkip={canSkip} onSkip={skip} onView={view} />}
+    {showGate && <ShiftGate vendorId={selectedCafeId!} current={current!} staffName={activeStaff?.name || 'Staff'} canSkip={canSkip} onSkip={skip} onView={view} />}
     {enabled && ending && <ShiftEndDialog
+      vendorId={selectedCafeId!}
       shift={current?.shift?.id === ending.id ? current.shift : ending}
       byOther={ending.actor_id !== activeStaff?.id}
       onClose={() => { afterEnd.current = null; setEnding(null); }}
