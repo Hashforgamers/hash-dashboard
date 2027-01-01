@@ -194,7 +194,7 @@ export function launcherDraftError(launchers: KioskSettings["launchers"], catalo
 
 export type EndDecision = {
   status: "none" | "awaiting_staff" | "hold" | "extended" | "ending"; ends_at?: string | null; hold_until?: string | null
-  next_booking_at?: string | null; can_hold?: boolean; message?: string | null
+  next_booking_at?: string | null; can_hold?: boolean | null; message?: string | null
 }
 export type RuntimeItem = {
   runtime_id: string; revision: number; state: string; ended_at: string | null; console_id: number; reserved_until: string | null
