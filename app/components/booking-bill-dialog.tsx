@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { InlineSkeleton } from "@/components/ui/section-skeleton";
 import { BOOKING_URL } from "@/src/config/env";
 import { creditAuthHeaders } from "@/lib/credit-auth";
-import { billLines, billPayments, type ChargeRow } from "@/lib/transaction-bills";
+import { billLines, billPayments, bookingIds, bookingLabel, extraTimeEach, visitParts, type ChargeRow } from "@/lib/transaction-bills";
 import { rupeeText, type PlayerPayment } from "@/lib/split-payment";
 import type { SessionPlayer } from "@/lib/session-players";
 import type { StaffFamilyCharge } from "@/lib/staff-family";
@@ -23,6 +23,17 @@ type Details = {
 
 const money = (value: number) => `${value < 0 ? "− " : ""}${rupeeText(Math.abs(value))}`;
 
+/** Bookings of one visit share their players; food and who paid what add up. */
+function visitDetails(loaded: Details[]): Details {
+  const paid = new Map<string, PlayerPayment>();
+  for (const payment of loaded.flatMap((one) => one.player_payments || [])) {
+    const key = `${payment.player}-${payment.mode}`, before = paid.get(key);
+    paid.set(key, before ? { ...before, amount: Math.round((before.amount + payment.amount) * 100) / 100 } : payment);
+  }
+  const fullest = loaded.reduce((most, one) => ((one.players?.length || 0) > (most.players?.length || 0) ? one : most), loaded[0]);
+  return { ...loaded[0], players: fullest.players, squad_players: fullest.squad_players, meals: loaded.flatMap((one) => one.meals || []), player_payments: Array.from(paid.values()) };
+}
+
 function Section({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
     <section className="space-y-1.5 border-t border-border pt-3">
@@ -32,33 +43,39 @@ function Section({ title, children }: { title: ReactNode; children: ReactNode })
   );
 }
 
-/** One booking in full: what it was for, how it was paid and everyone who came along. */
-export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: StaffFamilyCharge | null }>({ vendorId, charges, totalOf, action, onClose }: {
+/** One visit in full, with every booking that was part of it: what it was for, how it was paid and everyone who came along. */
+export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: StaffFamilyCharge | null }>({ vendorId, charges, totalOf, actions, onClose }: {
   vendorId: number | null;
-  /** Every charge of the booking on that day; null keeps the dialog closed. */
+  /** Every charge of the visit on that day; null keeps the dialog closed. */
   charges: T[] | null;
   totalOf: (row: T) => number;
-  action?: ReactNode;
+  /** Buttons for one booking of the visit. */
+  actions?: (charges: T[]) => ReactNode;
   onClose: () => void;
 }) {
   const first = charges?.[0];
-  const bookingId = first?.bookingId ?? null;
+  const ids = charges ? bookingIds(charges) : [];
+  const bookingKey = ids.join(",");
+  const parts = charges ? visitParts(charges) : [];
   const [details, setDetails] = useState<Details | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setDetails(null); setFailed(false);
-    if (!vendorId || !bookingId) return;
+    if (!vendorId || !bookingKey) return;
     const abort = new AbortController();
-    fetch(`${BOOKING_URL}/api/vendor/${vendorId}/bookings/${bookingId}/details`, { headers: creditAuthHeaders(), cache: "no-store", signal: abort.signal })
-      .then((response) => response.json().then((data) => { if (!response.ok || !data?.booking) throw new Error("no details"); return data.booking as Details; }))
-      .then((loaded) => { if (!abort.signal.aborted) setDetails(loaded); })
+    const load = (id: string) => fetch(`${BOOKING_URL}/api/vendor/${vendorId}/bookings/${id}/details`, { headers: creditAuthHeaders(), cache: "no-store", signal: abort.signal })
+      .then((response) => response.json().then((data) => { if (!response.ok || !data?.booking) throw new Error("no details"); return data.booking as Details; }));
+    Promise.all(bookingKey.split(",").map(load))
+      .then((loaded) => { if (!abort.signal.aborted) setDetails(visitDetails(loaded)); })
       .catch(() => { if (!abort.signal.aborted) setFailed(true); });
     return () => abort.abort();
-  }, [vendorId, bookingId]);
+  }, [vendorId, bookingKey]);
 
   const total = charges ? charges.reduce((sum, row) => sum + totalOf(row), 0) : 0;
   const players = details?.players || [];
+  const recordedBy = Array.from(new Set((charges || []).map((row) => row.staffName).filter(Boolean))).join(", ") || details?.created_by?.name;
+  const extraEach = charges ? extraTimeEach(charges, totalOf, players.length) : 0;
   const family = charges?.find((row) => row.staffFamily)?.staffFamily;
 
   return (
@@ -69,11 +86,11 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
             <DialogHeader>
               <DialogTitle className="text-base">{first.userName || "Walk-in customer"}</DialogTitle>
               <DialogDescription className="text-xs">
-                {[bookingId ? `Booking #${bookingId}` : "", `${first.slotDate}, ${first.slotTime}`, details?.source_label].filter(Boolean).join(" · ")}
+                {[ids.length ? `Booking ${bookingLabel(charges)}` : "", `${first.slotDate}, ${first.slotTime}`, details?.source_label].filter(Boolean).join(" · ")}
               </DialogDescription>
             </DialogHeader>
 
-            {bookingId && (
+            {ids.length > 0 && (
               <Section title={<><Users className="h-3.5 w-3.5" />Who played{players.length ? ` (${players.length})` : ""}</>}>
                 {failed ? <p className="text-sm text-muted-foreground">Player details could not be loaded. Close and open the booking to retry.</p>
                   : !details ? <InlineSkeleton className="w-40" label="Loading players" />
@@ -97,7 +114,9 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
               <dl className="space-y-1 text-sm tabular-nums">
                 {billLines(charges, totalOf).map((line) => (
                   <div key={line.label} className="flex justify-between gap-3">
-                    <dt className="text-foreground">{line.label}{line.count > 1 ? ` ×${line.count}` : ""}</dt><dd>{money(line.amount)}</dd>
+                    <dt className="text-foreground">{line.label}{line.count > 1 ? ` ×${line.count}` : ""}
+                      {line.label === "Extra time" && extraEach > 0 && <span className="block text-xs text-muted-foreground">{money(extraEach)} for each player</span>}
+                    </dt><dd>{money(line.amount)}</dd>
                   </div>
                 ))}
                 <div className="flex justify-between gap-3 border-t border-border pt-1.5 font-semibold text-foreground"><dt>Total</dt><dd>{money(total)}</dd></div>
@@ -123,9 +142,26 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
                   ))}
                 </ul>
               )}
-              {(first.staffName || details?.created_by?.name) && <p className="text-xs text-muted-foreground">Recorded by {first.staffName || details?.created_by?.name}</p>}
+              {recordedBy && <p className="text-xs text-muted-foreground">Recorded by {recordedBy}</p>}
             </Section>
-            {action && <div className="flex justify-end gap-2 border-t border-border pt-3 empty:hidden">{action}</div>}
+            {actions && parts.length === 1 && <div className="flex justify-end gap-2 border-t border-border pt-3 empty:hidden">{actions(charges)}</div>}
+            {parts.length > 1 && (
+              <Section title="Bookings in this visit">
+                <ul className="space-y-2.5">
+                  {parts.map((part) => (
+                    <li key={String(part[0].id)} className="space-y-1.5 text-sm">
+                      <div className="flex justify-between gap-3 tabular-nums">
+                        <span className="min-w-0 text-foreground">{bookingLabel(part) || "Collected at the desk"}
+                          <span className="ml-2 text-xs text-muted-foreground">{billLines(part, totalOf).map((line) => line.label).join(" + ")} · {billPayments(part, totalOf).map((payment) => payment.label).join(" + ")}</span>
+                        </span>
+                        <span>{money(part.reduce((sum, row) => sum + totalOf(row), 0))}</span>
+                      </div>
+                      {actions && <div className="flex justify-end gap-2 empty:hidden">{actions(part)}</div>}
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+            )}
           </>
         )}
       </DialogContent>

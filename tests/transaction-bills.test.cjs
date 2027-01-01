@@ -57,3 +57,27 @@ test('the page shows one span with its length, and a date only for play on anoth
   assert.deepEqual(span('2026-12-24T13:05',null),{start:'1:05 PM',end:null,length:'',day:''})
   assert.equal(lib.playSpan(row(1,20)),null)
 })
+
+test('a session and the booking that extended it are one entry, still edited one by one',()=>{
+  const first=(id,amount,more={})=>row(id,amount,{bookingId:1491,visitId:1491,shiftStaff:'Arun',...more})
+  const charges=[row(1,284.67,{bookingId:1493,visitId:1491,modeOfPayment:'upi',paymentUseCase:'upi',shiftStaff:'Yashh'}),first(2,300),first(3,20,{bookingType:'additional_meals'})]
+  const [bill,...rest]=lib.groupBills(charges,total)
+  assert.equal(rest.length,0);assert.equal(bill.summary.totalWithTax,604.67)
+  assert.equal(lib.bookingLabel(charges),'#1491, #1493');assert.equal(bill.summary.bookingId,1491)
+  assert.equal(bill.summary.label,'Play time + Food');assert.equal(bill.summary.modeOfPayment,'UPI + Cash');assert.equal(bill.summary.shiftStaff,'Yashh and Arun')
+  assert.deepEqual(plain(lib.visitParts(charges).map(part=>part.map(r=>r.id))),[[2,3],[1]])
+})
+
+test('extra time collected at the desk joins the visit it was for',()=>{
+  const extra=row('wallet-5',125,{bookingId:null,source:'cafe_wallet',label:'Extra time collected',visitId:1492})
+  const charges=[extra,row(1,170,{bookingId:1492,visitId:1492})]
+  assert.equal(lib.groupBills(charges,total).length,1)
+  assert.deepEqual(plain(lib.visitParts(charges).map(part=>part[0].id)),[1,'wallet-5'])
+  assert.equal(lib.groupBills([{...extra,visitId:undefined},charges[1]],total).length,2)
+})
+
+test('extra time says what each player paid',()=>{
+  const charges=[row(1,280),row(2,140,{bookingType:'extra'})]
+  assert.equal(lib.extraTimeEach(charges,total,2),70)
+  assert.equal(lib.extraTimeEach(charges,total,1),0);assert.equal(lib.extraTimeEach([row(1,280)],total,2),0)
+})
