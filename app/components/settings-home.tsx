@@ -62,6 +62,7 @@ const OTHER_PAGES = [
   { icon: UserPlus, label: "Staff & access", description: "Opens Team Access", keywords: "employee team permission role add staff pin", href: "/employee-access", permission: "staff.manage" },
   { icon: UtensilsCrossed, label: "Food & extras menu", description: "Opens Food & Extras", keywords: "menu snacks drinks controller", href: "/manage-extraservice", permission: "extras.manage" },
   { icon: Monitor, label: "PC kiosk settings", description: "Opens PC Kiosk", keywords: "launcher lock screen wallpaper", href: "/pc-kiosk?tab=settings", permission: "pc.kiosk" },
+  { icon: Monitor, label: "Staff test time", description: "Opens PC Kiosk", keywords: "timer minutes staff test game screen kiosk", href: "/pc-kiosk?tab=staff_test", permission: "pc.kiosk" },
   { icon: Gamepad2, label: "Games list", description: "Opens Games", keywords: "game install library", href: "/games", permission: "games.manage" },
 ];
 

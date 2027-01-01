@@ -110,7 +110,7 @@ export const PC_VIEWS = ["cards", "screens"] as const
 export type PcView = (typeof PC_VIEWS)[number]
 export type HubTab = (typeof HUB_TABS)[number]
 /** Kiosk settings sections (the old Settings > PC Kiosk tabs). "games" is this hub's Games tab. */
-export const SETTINGS_SECTIONS = ["session", "screensaver", "launchers", "power", "troubleshoot", "health"] as const
+export const SETTINGS_SECTIONS = ["session", "screensaver", "launchers", "power", "staff_test", "troubleshoot", "health"] as const
 
 /** ?tab= from old and new links: hub tabs, or a settings section (opens Settings on that section). */
 export function resolveTab(tab: string | null | undefined, section?: string | null): { tab: HubTab; section?: string } {

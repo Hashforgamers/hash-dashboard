@@ -60,6 +60,14 @@ test('power defaults to never sleep and a missing section is not an unsaved chan
  assert.deepEqual(k.settingsPatch(filled,draft),{power:{sleep_when_idle:true}})
  assert.deepEqual(k.withDefaults({...old,power:{sleep_when_idle:true,idle_sleep_minutes:45}}).power,{sleep_when_idle:true,idle_sleep_minutes:45})
 })
+test('staff test defaults to 15 minutes and a missing section is not an unsaved change',()=>{
+ const old=clone(k.DEFAULT_KIOSK_SETTINGS);delete old.staff_test
+ const filled=k.withDefaults(old)
+ assert.deepEqual(filled.staff_test,{minutes:15})
+ const draft=clone(filled);draft.staff_test.minutes=30
+ assert.deepEqual(k.settingsPatch(filled,draft),{staff_test:{minutes:30}})
+ assert.deepEqual(k.withDefaults({...old,staff_test:{minutes:45}}).staff_test,{minutes:45})
+})
 test('launcher paths: who found it, which kiosks are too old, and what the server would refuse',()=>{
  const pc=(name,summary,linked=true)=>({console_id:1,console_name:name,linked,app_version:'1',reported_at:'x',summary})
  const pcs=[pc('PC1',{launchers:[{key:'epic',installed:false}],problems:[]}),pc('PC2',{launchers:[{key:'epic',installed:true}],problems:[],launcher_paths:true}),pc('PC3',null),pc('PC4',{launchers:[{key:'epic',installed:false}],problems:[]},false)]
