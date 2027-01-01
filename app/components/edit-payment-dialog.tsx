@@ -7,16 +7,16 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import {
   DESK_SPLIT_MODES, describeParts, loadDeskPayment, paysByPlayer, rosterPlayers, rupeeText, savedShares, saveDeskPayment, splitState, typedPaise,
-  type DeskPayment, type SplitDraft, type SplitMode,
+  type DeskPayment, type EditTarget, type SplitDraft, type SplitMode,
 } from "@/lib/split-payment";
 import SplitPaymentInput from "./split-payment-input";
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /** Correct a saved desk payment: which way it was paid, split it, or change the discount. */
-export default function EditPaymentDialog({ vendorId, transactionIds, onClose, onSaved }: {
+export default function EditPaymentDialog({ vendorId, target, onClose, onSaved }: {
   vendorId: number | null;
-  transactionIds: number[] | null;
+  target: EditTarget | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -27,13 +27,13 @@ export default function EditPaymentDialog({ vendorId, transactionIds, onClose, o
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const open = Boolean(transactionIds && vendorId);
+  const open = Boolean(target && vendorId);
 
   useEffect(() => {
-    if (!vendorId || !transactionIds) return;
+    if (!vendorId || !target) return;
     let alive = true;
     setPayment(null); setError(""); setReason("");
-    loadDeskPayment(vendorId, transactionIds).then((loaded) => {
+    loadDeskPayment(vendorId, target).then((loaded) => {
       if (!alive) return;
       setPayment(loaded);
       setDiscountText(loaded.discount ? String(loaded.discount) : "");
@@ -46,7 +46,7 @@ export default function EditPaymentDialog({ vendorId, transactionIds, onClose, o
         squad: saved || { byMethod: true } });
     }).catch((e) => { if (alive) setError(e instanceof Error ? e.message : "Could not load the payment."); });
     return () => { alive = false; };
-  }, [vendorId, transactionIds, attempt]);
+  }, [vendorId, target, attempt]);
 
   const discountPaise = typedPaise(discountText);
   const discount = (discountPaise ?? 0) / 100;
@@ -64,10 +64,10 @@ export default function EditPaymentDialog({ vendorId, transactionIds, onClose, o
   };
 
   const save = async () => {
-    if (!vendorId || !payment || !split.ok || discountBad || saving) return;
+    if (!vendorId || !target || !payment || !split.ok || discountBad || saving) return;
     setSaving(true); setError("");
     try {
-      await saveDeskPayment(vendorId, {
+      await saveDeskPayment(vendorId, target, {
         transaction_ids: payment.transaction_ids, payments: split.parts,
         discount: payment.discount_locked ? undefined : discount,
         expected_collected: payment.collected, reason: reason.trim() || undefined,
