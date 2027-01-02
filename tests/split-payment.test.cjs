@@ -156,3 +156,27 @@ test('a split starts from what each player owes, food included',()=>{
   // An older server sends no amounts: equal, as before.
   assert.deepEqual(texts({},100,own.slice(0,2).map(({own:_,...p})=>p)),['50','50'])
 })
+
+test('an unpaid desk bill can be collected once nobody is playing on it',()=>{
+  const row={id:9,bookingId:1517,amount:210,bookingType:'direct',settlementStatus:'pending',modeOfPayment:'pay_at_cafe',paymentUseCase:'pay_at_cafe'}
+  assert.equal(lib.collectTarget([row]),1517)
+  assert.equal(lib.collectTarget([{...row,playStart:'2027-01-03T01:38',playEnd:null}]),null)
+  for(const change of [{settlementStatus:'completed'},{modeOfPayment:'monthly_credit'},{paymentUseCase:'payment_gateway'},{source:'cafe_wallet'},{bookingId:null},{amount:0}])
+    assert.equal(lib.collectTarget([{...row,...change}]),null,JSON.stringify(change))
+})
+
+test('what is due leaves out paid lines, and stops when credit would be settled with it',()=>{
+  const line={booking_type:'direct',settlement_status:'pending',mode_of_payment:'cash',payment_use_case:'pay_at_cafe',line_total:210}
+  const paid={...line,settlement_status:'completed',line_total:50},food={...line,booking_type:'additional_meals',line_total:40.5}
+  assert.deepEqual(plain(lib.unpaidBill(1517,[line,paid,food])),{bookingId:1517,due:250.5,types:['direct','additional_meals']})
+  assert.throws(()=>lib.unpaidBill(1,[line,{...line,mode_of_payment:'monthly_credit'}]),/on credit/)
+  assert.equal(lib.unpaidBill(1,[food,{...line,mode_of_payment:'monthly_credit'}]).due,40.5)
+})
+
+test('collecting always sends the amounts, so a bill that changed is refused',async()=>{
+  const sent=[],api=load(async(url,init)=>{sent.push([url,JSON.parse(init.body)]);return{ok:sent.length===1,json:async()=>sent.length===1?{success:true}:{success:false,message:'The bill changed'}}})
+  const bill={bookingId:1517,due:210,types:['direct']}
+  await api.collectBill(bill,[{mode:'upi',amount:200}],10)
+  assert.deepEqual(plain(sent[0]),['https://b/api/booking/1517/settle-pending',{mode_of_payment:'upi',payments:[{mode:'upi',amount:200}],waive_off_amount:10,booking_types:['direct']}])
+  await assert.rejects(api.collectBill(bill,[{mode:'cash',amount:210}],0),/The bill changed/)
+})
