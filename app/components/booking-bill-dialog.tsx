@@ -9,7 +9,7 @@ import { creditAuthHeaders } from "@/lib/credit-auth";
 import { billLines, billPayments, bookingIds, bookingLabel, extraTimeEach, visitParts, type ChargeRow } from "@/lib/transaction-bills";
 import { rupeeText, type PlayerPayment } from "@/lib/split-payment";
 import type { SessionPlayer } from "@/lib/session-players";
-import { withPlayTimes } from "@/lib/visit-breakdown";
+import { withPlayTimes, withRunningExtra } from "@/lib/visit-breakdown";
 import { headCount } from "@/lib/player-checkout";
 import { PlayerFood, PlayerPays, PlayerTimes, VisitTotal, WINDOW, WINDOW_BODY, WINDOW_MAIN, WINDOW_SIDE, useVisitBreakdown } from "./dashboard/visit-breakdown";
 import type { StaffFamilyCharge } from "@/lib/staff-family";
@@ -77,7 +77,7 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
 
   const loadedVisit = useVisitBreakdown(vendorId, ids, charges?.length);
   const played = (charges || []).filter((row) => row.playStart);
-  const visit = loadedVisit && withPlayTimes(loadedVisit, played.map((row) => row.playStart!).sort()[0],
+  const visit = loadedVisit && withPlayTimes(withRunningExtra(loadedVisit), played.map((row) => row.playStart!).sort()[0],
     played.some((row) => !row.playEnd) ? null : played.map((row) => row.playEnd!).sort().at(-1));
 
   const total = charges ? charges.reduce((sum, row) => sum + totalOf(row), 0) : 0;
@@ -89,8 +89,10 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
   const payments = charges ? billPayments(charges, totalOf) : [];
   const due = payments.filter((one) => one.due).reduce((sum, one) => sum + one.amount, 0);
   const people = players.length ? players : [{ position: 1, name: first?.userName || null, phone: details?.customer?.phone || null }];
+  // Running extra time is not a charge yet, but it is what they would pay if they stopped now.
+  const extraNow = loadedVisit?.extra_now?.amount || 0;
   // The full breakdown, when it covers exactly what this bill does.
-  const explained = visit && visit.lines.length > 0 && Math.abs(visit.total - total) < 0.01 ? visit : null;
+  const explained = visit && visit.lines.length > 0 && Math.abs(visit.total - extraNow - total) < 0.01 ? visit : null;
 
   const bill = charges && (
     <Section title="How the total adds up">
@@ -144,7 +146,7 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
                                 {own && (
                                   <span className="flex flex-col items-end">
                                     <span className="font-medium tabular-nums text-foreground">{money(own.amount)}</span>
-                                    <span className="flex items-baseline gap-1.5"><PlayerFood player={own} />{visit && <PlayerPays player={own} visit={visit} />}</span>
+                                    <span className="flex flex-col items-end whitespace-nowrap"><PlayerFood player={own} />{visit && <PlayerPays player={own} visit={visit} />}</span>
                                   </span>
                                 )}
                               </li>
@@ -200,8 +202,8 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
             </div>
 
             <dl className="flex shrink-0 items-baseline justify-end gap-6 border-t border-border px-5 py-3 tabular-nums">
-              {due > 0 && <div className="flex items-baseline gap-2 text-sm text-amber-600 dark:text-amber-300"><dt>Still due</dt><dd className="font-medium">{money(due)}</dd></div>}
-              <div className="flex items-baseline gap-2 font-semibold text-foreground"><dt className="text-sm">Total</dt><dd className="text-xl">{money(total)}</dd></div>
+              {due + extraNow > 0 && <div className="flex items-baseline gap-2 text-sm text-amber-600 dark:text-amber-300"><dt>Still due</dt><dd className="font-medium">{money(due + extraNow)}</dd></div>}
+              <div className="flex items-baseline gap-2 font-semibold text-foreground"><dt className="text-sm">Total</dt><dd className="text-xl">{money(total + extraNow)}</dd></div>
             </dl>
           </>
         )}

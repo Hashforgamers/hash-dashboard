@@ -30,6 +30,7 @@ import { canCheckOutPlayers, headCount } from "@/lib/player-checkout"
 import { PlayerFood, PlayerPays, PlayerTimes, useVisitBreakdown } from "../dashboard/visit-breakdown"
 import { MoveSessionDialog } from "../move-session-dialog"
 import { canMoveSession } from "@/lib/session-move"
+import { withRunningExtra } from "@/lib/visit-breakdown"
 import { playersOfRow } from "@/lib/session-players"
 import { useCheckIn } from "../dashboard/booking-actions"
 import { needsMove, walkInWindow } from "@/lib/station-move"
@@ -694,7 +695,9 @@ function StationPopover({ station: s, vendorId, now, showClock, canBook, onStart
   const label = "t-label"
   const players = live && s.liveSlot ? playersOfRow(s.liveSlot, { name: s.player, phone: s.phone }) : []
   // Read when the card opens, and again when the bill, the time or the group changes.
-  const visit = useVisitBreakdown(vendorId, [live && s.liveSlot ? s.bookingId : null], `${s.amountDue}-${s.end}-${players.length}`)
+  const loadedVisit = useVisitBreakdown(vendorId, [live && s.liveSlot ? s.bookingId : null], `${s.amountDue}-${s.end}-${players.length}`)
+  const visit = loadedVisit && withRunningExtra(loadedVisit)
+  const extraNow = loadedVisit?.extra_now?.amount || 0
   return (
     <div className="text-sm">
       <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
@@ -733,7 +736,8 @@ function StationPopover({ station: s, vendorId, now, showClock, canBook, onStart
           </div>
           <dl className="grid grid-cols-2 gap-3 text-xs">
             <div><dt className={label}>Rate</dt><dd className="mt-0.5 text-foreground">{s.slotPrice != null ? `${formatRupees(s.slotPrice)} / slot` : s.typeName}</dd></div>
-            <div><dt className={label}>Amount</dt><dd className={cn("mt-0.5 tabular-nums", s.amountDue > 0 || overtime ? "text-amber-300" : "text-emerald-300")}>{s.amountDue > 0 ? `${formatRupees(s.amountDue)} due` : overtime ? "Paid + extra time due" : "Paid"}</dd></div>
+            <div><dt className={label}>Amount</dt><dd className={cn("mt-0.5 tabular-nums", s.amountDue > 0 || overtime ? "text-amber-300" : "text-emerald-300")}>{s.amountDue + extraNow > 0 ? `${formatRupees(s.amountDue + extraNow)} due` : overtime ? "Paid + extra time due" : "Paid"}
+              {extraNow > 0 && <span className="block text-muted-foreground">incl. {formatRupees(extraNow)} extra time so far</span>}</dd></div>
           </dl>
           {players.length > 0 && (
             <div>

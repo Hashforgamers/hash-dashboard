@@ -14,6 +14,7 @@ import { clockFromIso, joinedAtIso } from "@/lib/session-players"
 import {
   PAY_CHOICES, checkoutBody, checkoutProblem, checkoutUrl, nameList, playerName, stillPlaying, type CheckoutQuote, type PayWith,
 } from "@/lib/player-checkout"
+import { withRunningExtra } from "@/lib/visit-breakdown"
 import type { SplitDraft } from "@/lib/split-payment"
 import SplitPaymentInput from "../split-payment-input"
 import { TimeField } from "../time-field"
@@ -38,7 +39,8 @@ export function PlayerCheckoutDialog({ vendorId, bookingId, station, first, onCl
   vendorId: number | null; bookingId: number; station: string; /** The player whose Check out was pressed. */ first?: number
   onClose: () => void; onDone: () => void
 }) {
-  const visit = useVisitBreakdown(vendorId, [bookingId])
+  const loadedVisit = useVisitBreakdown(vendorId, [bookingId])
+  const visit = loadedVisit && withRunningExtra(loadedVisit)
   const playing = stillPlaying(visit)
   const [chosen, setChosen] = useState<number[]>(first ? [first] : [])
   const [clock, setClock] = useState("") // "" = now

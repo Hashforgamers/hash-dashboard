@@ -19,7 +19,7 @@ import { clockFromIso, playersOfRow, type SessionPlayer } from "@/lib/session-pl
 import { canCheckOutPlayers, headCount } from "@/lib/player-checkout"
 import { PlayerCheckoutDialog, bringBack } from "./player-checkout"
 import { VisitTotal, WINDOW, WINDOW_BODY, WINDOW_MAIN, WINDOW_SIDE, useVisitBreakdown } from "./visit-breakdown"
-import { minutesBetween } from "@/lib/visit-breakdown"
+import { minutesBetween, withRunningExtra } from "@/lib/visit-breakdown"
 import { InlineSkeleton } from "@/components/ui/section-skeleton"
 
 export type BookingRef = { booking: WindowBooking; code: string; name: string }
@@ -141,7 +141,8 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
   }, [vendorId, booking.bookingId, reload])
 
   // The whole session, extensions included, not only this booking.
-  const visit = useVisitBreakdown(vendorId, [booking.bookingId], `${reload}-${live ? booking.end : ""}`)
+  const loadedVisit = useVisitBreakdown(vendorId, [booking.bookingId], `${reload}-${live ? booking.end : ""}`)
+  const visit = loadedVisit && withRunningExtra(loadedVisit)
 
   const putBack = async (position: number) => {
     if (!vendorId || !booking.bookingId) return
