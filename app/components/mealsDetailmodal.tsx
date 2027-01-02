@@ -18,6 +18,7 @@ import {
   remainingOf, saveDemoAddedLines, saveDemoReturn,
 } from '@/lib/meal-return';
 import MealReturnDialog, { type ReturnChoice } from './meal-return-dialog';
+import { useVisitBreakdown } from "./dashboard/visit-breakdown"
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 /** Account settings section that renders the cafe payment settings (Self QR & Wallet). */
@@ -407,6 +408,8 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           settle_on_release: true,
+          // Food for the whole table is shared by everyone playing.
+          for_everyone: isSquadBooking && !activeTargetMember,
           squad_member: activeTargetMember
             ? {
                 member_user_id: activeTargetMember.member_user_id ?? null,
@@ -523,11 +526,18 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
     mealDetails.reduce((sum, meal) => sum + meal.quantity, 0);
 
   const totalNewMealsPrice = selectedMeals.reduce((sum, meal) => sum + meal.total, 0);
+  // A player who already checked out is not offered more food.
+  const visit = useVisitBreakdown(isOpen ? Number(vendorId) || null : null, [bookingId]);
   const totalNewItems = selectedMeals.reduce((sum, meal) => sum + meal.quantity, 0);
   const squadPlayerCount = Number(
     squadDetails?.player_count ?? squadDetails?.playerCount ?? (squadMembers.length > 0 ? squadMembers.length : 1)
   );
   const isSquadBooking = Boolean((squadDetails?.enabled ?? false) || squadPlayerCount > 1 || squadMembers.length > 1);
+  // Everyone who can be picked; null is the whole table, shared equally.
+  const mealPlayers: (TargetMember | null)[] = [null, ...Array.from({ length: Math.max(squadPlayerCount, ...squadMembers.map((m) => Number(m.member_position) || 1)) }, (_, i) => {
+    const member = squadMembers.find((m) => Number(m.member_position) === i + 1);
+    return { member_position: i + 1, member_user_id: member?.member_user_id ?? null, name: member?.name_snapshot || member?.name || (i === 0 ? customerName : `Player ${i + 1}`) };
+  }).filter((player) => !visit?.players.some((one) => one.position === player.member_position && one.left_early))];
   const memberMealSummary = useMemo(() => {
     const ledger = Array.isArray(squadDetails?.member_meal_ledger) ? squadDetails.member_meal_ledger : [];
     const bucket = new Map<string, {
@@ -735,7 +745,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                         </div>
                         {unattributedMealTotal > 0.01 && (
                           <p className="mt-2 rounded-md bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-300">
-                            Unassigned meals: ₹{unattributedMealTotal.toFixed(2)} (added without selecting a squad member)
+                            For everyone: ₹{unattributedMealTotal.toFixed(2)}, shared by the players
                           </p>
                         )}
                       </div>
@@ -783,7 +793,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                             </p>
                             <p className="truncate text-xs text-muted-foreground">
                               {meal.category_name}
-                              {isSquadBooking && <> · {(mealToMemberLabels[String(meal.menu_item_name || "").trim().toLowerCase()] || []).join(", ") || "Not tagged"}</>}
+                              {isSquadBooking && <> · {(mealToMemberLabels[String(meal.menu_item_name || "").trim().toLowerCase()] || []).join(", ") || "For everyone"}</>}
                             </p>
                           </div>
                           <span className="text-xs tabular-nums text-muted-foreground">₹{meal.unit_price} × {meal.quantity}</span>
@@ -830,6 +840,22 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
 
                 <section className="flex min-h-0 min-w-0 flex-1 flex-col">
                   <div className="shrink-0 space-y-2 border-b border-border px-4 py-3">
+                    {isSquadBooking && (
+                      <div className="flex flex-wrap items-center gap-1.5 pb-1" role="radiogroup" aria-label="Who is it for?">
+                        <span className="mr-1 text-sm font-medium text-foreground">Who is it for?</span>
+                        {mealPlayers.map((player) => {
+                          const on = player ? Number(activeTargetMember?.member_position) === player.member_position : !activeTargetMember;
+                          return (
+                            <button key={player?.member_position ?? 'all'} type="button" role="radio" aria-checked={on} disabled={isSubmitting}
+                              onClick={() => setActiveTargetMember(player)}
+                              className={cn("h-9 max-w-[11rem] truncate rounded-lg border px-3 text-sm font-medium transition-colors",
+                                on ? "border-primary bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:border-primary/60 hover:text-foreground")}>
+                              {player ? player.name : 'Everyone'}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                     <div className="relative">
                       <Search data-search-icon aria-hidden />
                       <input data-search-input type="search" value={menuSearch} onChange={(e) => setMenuSearch(e.target.value)}
@@ -971,7 +997,7 @@ const MealDetailsModal: React.FC<MealDetailsModalProps> = ({
                 {isSubmitting ? (
                   <><Loader2 className="h-4 w-4 animate-spin" />Adding to bill…</>
                 ) : (
-                  <><Save className="h-4 w-4" />{selectedMeals.length > 0 ? `Add ₹${totalNewMealsPrice} to bill` : 'Add to bill'}</>
+                  <><Save className="h-4 w-4" />{selectedMeals.length > 0 ? `Add ₹${totalNewMealsPrice}${targetLabel ? ` for ${targetLabel}` : ' to bill'}` : 'Add to bill'}</>
                 )}
               </button>
             </footer>

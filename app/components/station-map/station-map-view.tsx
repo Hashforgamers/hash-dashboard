@@ -4,7 +4,7 @@ import { createPortal } from "react-dom"
 import { toast } from "sonner"
 import {
   AlertTriangle, ArrowRightLeft, Check, Clock, Eye, LayoutGrid, LogIn, Maximize2, Minus, Move, Phone, Play, Plus, Power, RotateCcw, Tag, Trash2, X,
-  UtensilsCrossed, UserPlus, Pencil,
+  UtensilsCrossed, UserPlus, Pencil, LogOut,
 } from "lucide-react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Button } from "@/components/ui/button"
@@ -25,8 +25,12 @@ import { WholePcSwitch, useWholePc } from "../whole-pc"
 import { bookingWindowOf, dropValidity, extensionStart, type WindowBooking } from "@/lib/schedule-map"
 import { BookingDetailsDialog } from "../dashboard/booking-card"
 import { AddPlayersDialog } from "../dashboard/session-players"
+import { PlayerCheckoutDialog } from "../dashboard/player-checkout"
+import { canCheckOutPlayers, headCount } from "@/lib/player-checkout"
+import { PlayerFood, PlayerPays, PlayerTimes, useVisitBreakdown } from "../dashboard/visit-breakdown"
 import { MoveSessionDialog } from "../move-session-dialog"
 import { canMoveSession } from "@/lib/session-move"
+import { withRunningExtra } from "@/lib/visit-breakdown"
 import { playersOfRow } from "@/lib/session-players"
 import { useCheckIn } from "../dashboard/booking-actions"
 import { needsMove, walkInWindow } from "@/lib/station-move"
@@ -124,6 +128,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   const [endSlot, setEndSlot] = useState<any | null>(null)
   const [endKiosk, setEndKiosk] = useState<KioskEndTarget | null>(null)
   const [details, setDetails] = useState<Station | null>(null)
+  const [checkingOut, setCheckingOut] = useState<{ bookingId: number; code: string } | null>(null)
   const [addingPlayers, setAddingPlayers] = useState<{ bookingId: number; code: string } | null>(null)
   const [moving, setMoving] = useState<Station | null>(null)
   const [meals, setMeals] = useState<{ bookingId: string; name: string; station?: string } | null>(null)
@@ -588,14 +593,15 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
                     {arranging ? tile : (
                       <Popover open={openId === s.id} onOpenChange={open => setOpenId(open ? s.id : null)}>
                         <PopoverTrigger asChild>{tile}</PopoverTrigger>
-                        <PopoverContent side="right" align="start" sideOffset={8} collisionPadding={12} className="max-h-[var(--radix-popover-content-available-height)] w-[320px] overflow-y-auto bg-popover p-0">
-                          <StationPopover station={s} pcAccess={isLiveState(s.state) ? <>
+                        <PopoverContent side="right" align="start" sideOffset={8} collisionPadding={12} className="max-h-[var(--radix-popover-content-available-height)] w-[360px] max-w-[95vw] overflow-y-auto bg-popover p-0">
+                          <StationPopover station={s} vendorId={vendorId} pcAccess={isLiveState(s.state) ? <>
                               <StartOnPc consoleId={s.id} starts={pcStarts.starts} onChanged={() => { void pcStarts.refresh() }} className="border-b border-border px-4 py-3" />
                               <WholePcSwitch consoleId={s.id} overview={wholePc.overview} onChanged={() => { void wholePc.refresh() }} className="border-b border-border px-4 py-3" />
                             </> : null}
                             now={now} showClock={showClock} canBook={canBook}
                             onStart={() => startSession(s)} onCheckIn={() => checkInBooking(s)} onExtend={m => extend(s, m)} onEnd={() => endSession(s)}
                             onMove={canMoveSession(s, isLiveState(s.state)) ? () => { setOpenId(null); setMoving(s) } : undefined}
+                            onCheckOut={() => { setOpenId(null); if (s.bookingId) setCheckingOut({ bookingId: s.bookingId, code: s.code }) }}
                             onAddPlayers={() => { setOpenId(null); if (s.bookingId) setAddingPlayers({ bookingId: s.bookingId, code: s.code }) }}
                             onDetails={() => { setOpenId(null); setDetails(s) }} onClose={() => setOpenId(null)}
                             onMeals={() => { setOpenId(null); if (s.bookingId) setMeals({ bookingId: String(s.bookingId), name: s.player || "Guest", station: s.code }) }}
@@ -644,6 +650,7 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
       {manageable && consoleActions.dialogs}
       {meals && <MealDetailsModal isOpen onClose={() => setMeals(null)} bookingId={meals.bookingId} customerName={meals.name} stationLabel={meals.station} initialMode="add" vendorId={vendorId ? String(vendorId) : undefined} />}
       {moving && vendorId && <MoveSessionDialog vendorId={vendorId} station={moving} stations={stations} onClose={() => setMoving(null)} onDone={refreshAll} />}
+      {checkingOut && <PlayerCheckoutDialog vendorId={vendorId} bookingId={checkingOut.bookingId} station={checkingOut.code} onClose={() => setCheckingOut(null)} onDone={refreshAll} />}
       {addingPlayers && <AddPlayersDialog vendorId={vendorId} bookingId={addingPlayers.bookingId} station={addingPlayers.code} onClose={() => setAddingPlayers(null)} onDone={refreshAll} />}
       {details && (
         <BookingDetailsDialog live vendorId={vendorId} onMeals={() => { const d = details; setDetails(null); if (d.bookingId) setMeals({ bookingId: String(d.bookingId), name: d.player || "Guest", station: d.code }) }} code={details.code} name={details.fullName}
@@ -657,11 +664,12 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   )
 }
 
-function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckIn, onExtend, onEnd, onMove, onAddPlayers, onDetails, onClose, onMeals, manage, pcAccess }: {
+function StationPopover({ station: s, vendorId, now, showClock, canBook, onStart, onCheckIn, onExtend, onEnd, onMove, onAddPlayers, onCheckOut, onDetails, onClose, onMeals, manage, pcAccess }: {
   /** Kiosk or whole PC, for a running PC session. */
   pcAccess?: React.ReactNode
   /** Console details and Edit / Release / More, as in the List view. */
   manage?: React.ReactNode
+  vendorId: number | null
   onMeals: () => void
   onCheckIn: () => void
   station: Station
@@ -674,6 +682,7 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
   /** Move the gamer to another PC; PCs with a running session only. */
   onMove?: () => void
   onAddPlayers: () => void
+  onCheckOut: () => void
   onDetails: () => void
   onClose: () => void
 }) {
@@ -685,6 +694,10 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
   const clock = (ms: number) => showClock(istClockOf(ms))
   const label = "t-label"
   const players = live && s.liveSlot ? playersOfRow(s.liveSlot, { name: s.player, phone: s.phone }) : []
+  // Read when the card opens, and again when the bill, the time or the group changes.
+  const loadedVisit = useVisitBreakdown(vendorId, [live && s.liveSlot ? s.bookingId : null], `${s.amountDue}-${s.end}-${players.length}`)
+  const visit = loadedVisit && withRunningExtra(loadedVisit)
+  const extraNow = loadedVisit?.extra_now?.amount || 0
   return (
     <div className="text-sm">
       <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
@@ -723,12 +736,13 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
           </div>
           <dl className="grid grid-cols-2 gap-3 text-xs">
             <div><dt className={label}>Rate</dt><dd className="mt-0.5 text-foreground">{s.slotPrice != null ? `${formatRupees(s.slotPrice)} / slot` : s.typeName}</dd></div>
-            <div><dt className={label}>Amount</dt><dd className={cn("mt-0.5 tabular-nums", s.amountDue > 0 || overtime ? "text-amber-300" : "text-emerald-300")}>{s.amountDue > 0 ? `${formatRupees(s.amountDue)} due` : overtime ? "Paid + extra time due" : "Paid"}</dd></div>
+            <div><dt className={label}>Amount</dt><dd className={cn("mt-0.5 tabular-nums", s.amountDue > 0 || overtime ? "text-amber-300" : "text-emerald-300")}>{s.amountDue + extraNow > 0 ? `${formatRupees(s.amountDue + extraNow)} due` : overtime ? "Paid + extra time due" : "Paid"}
+              {extraNow > 0 && <span className="block text-muted-foreground">incl. {formatRupees(extraNow)} extra time so far</span>}</dd></div>
           </dl>
           {players.length > 0 && (
             <div>
               <div className="flex items-center justify-between gap-2">
-                <p className={label}>{players.length === 1 ? "1 player" : `${players.length} players`}</p>
+                <p className={label}>{headCount(players.length, visit)}</p>
                 {canBook && s.bookingId && (<span className="flex items-center">
                   <button type="button" onClick={onDetails} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
                     <Pencil className="h-3 w-3" />Edit names
@@ -739,14 +753,26 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
                 </span>)}
               </div>
               {players.length > 1 && (
-                <ul className="mt-1 space-y-1 text-xs">
-                  {players.map(p => (
-                    <li key={p.position} className="flex items-center justify-between gap-2">
-                      {p.name ? <span className="truncate text-foreground">{p.name}</span>
-                        : <button type="button" onClick={onDetails} className="text-amber-300 underline-offset-2 hover:underline">Player {p.position}: name not added</button>}
-                      {phoneTail(p.phone || "") && <span className="shrink-0 tabular-nums text-muted-foreground">•••• {phoneTail(p.phone || "")}</span>}
-                    </li>
-                  ))}
+                <ul className="mt-1 divide-y divide-border text-xs">
+                  {players.map(p => {
+                    const played = visit?.players.find(one => one.position === p.position)
+                    const tail = phoneTail(p.phone || "")
+                    return (
+                      <li key={p.position} className="py-1.5">
+                        <div className="flex items-baseline justify-between gap-2">
+                          {p.name ? <span className="truncate font-medium text-foreground">{p.name}</span>
+                            : <button type="button" onClick={onDetails} className="text-amber-300 underline-offset-2 hover:underline">Player {p.position}: name not added</button>}
+                          {played ? <span className="flex shrink-0 items-baseline gap-1.5 font-medium tabular-nums text-foreground"><PlayerFood player={played} />{visit && <PlayerPays player={played} visit={visit} />}{formatRupees(played.amount)}</span>
+                            : tail && <span className="shrink-0 tabular-nums text-muted-foreground">•••• {tail}</span>}
+                        </div>
+                        {played && (
+                          <div className="mt-0.5 flex items-center justify-between gap-2">
+                            <span className="tabular-nums text-muted-foreground">{tail && `•••• ${tail}`}</span><PlayerTimes player={played} />
+                          </div>
+                        )}
+                      </li>
+                    )
+                  })}
                 </ul>
               )}
             </div>
@@ -755,6 +781,12 @@ function StationPopover({ station: s, now, showClock, canBook, onStart, onCheckI
             className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-card text-sm font-medium text-foreground transition-colors hover:border-primary/60 hover:bg-primary/10 disabled:opacity-45">
             <UtensilsCrossed className="h-3.5 w-3.5" />Add meal / snacks
           </button>
+          {canBook && s.bookingId && canCheckOutPlayers(visit) && (
+            <button type="button" onClick={onCheckOut}
+              className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-card text-sm font-medium text-foreground transition-colors hover:border-primary/60 hover:bg-primary/10">
+              <LogOut className="h-3.5 w-3.5" />Check out a player
+            </button>
+          )}
           {canBook && onMove && (
             <button type="button" onClick={onMove}
               className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-card text-sm font-medium text-foreground transition-colors hover:border-primary/60 hover:bg-primary/10">

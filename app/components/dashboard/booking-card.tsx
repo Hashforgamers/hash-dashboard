@@ -15,7 +15,11 @@ import { durationLabel, formatRupees } from "@/lib/desk-bill"
 import UpcomingSlotManager from "../upcoming-slot-manager"
 import { ActionButton, CancelBookingDialog, NoShowDialog, useCheckIn } from "./booking-actions"
 import { AddPlayersDialog, PlayerList } from "./session-players"
-import { playersOfRow, type SessionPlayer } from "@/lib/session-players"
+import { clockFromIso, playersOfRow, type SessionPlayer } from "@/lib/session-players"
+import { canCheckOutPlayers, headCount } from "@/lib/player-checkout"
+import { PlayerCheckoutDialog, bringBack } from "./player-checkout"
+import { VisitTotal, WINDOW, WINDOW_BODY, WINDOW_MAIN, WINDOW_SIDE, useVisitBreakdown } from "./visit-breakdown"
+import { minutesBetween, withRunningExtra } from "@/lib/visit-breakdown"
 import { InlineSkeleton } from "@/components/ui/section-skeleton"
 
 export type BookingRef = { booking: WindowBooking; code: string; name: string }
@@ -124,6 +128,7 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
   const [state, setState] = useState<"loading" | "ready" | "fallback">("loading")
   const [editing, setEditing] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [leaving, setLeaving] = useState<number | null>(null)
   const [reload, setReload] = useState(0)
   useEffect(() => {
     if (!vendorId || !booking.bookingId) { setState("fallback"); return }
@@ -135,6 +140,16 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
     return () => abort.abort()
   }, [vendorId, booking.bookingId, reload])
 
+  // The whole session, extensions included, not only this booking.
+  const loadedVisit = useVisitBreakdown(vendorId, [booking.bookingId], `${reload}-${live ? booking.end : ""}`)
+  const visit = loadedVisit && withRunningExtra(loadedVisit)
+
+  const putBack = async (position: number) => {
+    if (!vendorId || !booking.bookingId) return
+    try { await bringBack(vendorId, booking.bookingId, position); setReload(n => n + 1); onAfter(); toast.success("Playing again") }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Could not bring the player back.") }
+  }
+
   const raw = booking.raw || {}
   // Until the booking service answers (or on an older one) the live row's own list shows.
   const rowPlayers = playersOfRow(raw, { name: data?.customer?.name || booking.name, phone: data?.customer?.phone || booking.phone })
@@ -142,12 +157,14 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
   const now = Date.now()
   const rules = upcomingActions(booking, now, ms => showClock(istClockOf(ms)))
   const extra = live ? pcExtraTime(raw, booking.end) : { end: booking.end, due: 0 }
-  const minutes = Math.round((extra.end - booking.start) / 60000)
+  const visitEnd = visit ? istClockOf(Math.max(extra.end, Date.parse(`${visit.booked_end}:00+05:30`))) : istClockOf(extra.end)
+  const visitStart = visit ? clockFromIso(visit.start) : istClockOf(booking.start)
+  const minutes = visit ? Math.max(minutesBetween(visit.start, visit.booked_end), Math.round((extra.end - Date.parse(`${visit.start}:00+05:30`)) / 60000)) : Math.round((extra.end - booking.start) / 60000)
   const meals = data?.meals?.length ? data.meals.map(m => `${m.quantity}× ${m.name}`).join(", ") : raw.hasMeals ? "Meals added" : null
   const bookingStatus = data?.payment?.label || (raw ? paymentLabel(raw) : null)
   // What the whole session owes: the booking plus the time added on the PC.
-  const totalDue = (data?.payment?.due || 0) + extra.due
-  const payStatus = extra.due > 0 && data?.payment ? `Due ${formatRupees(totalDue)}` : bookingStatus
+  const totalDue = (visit ? visit.due : data?.payment?.due || 0) + extra.due
+  const payStatus = visit && visit.total + extra.due > 0 ? (totalDue > 0 ? `Due ${formatRupees(totalDue)}` : "Paid") : extra.due > 0 && data?.payment ? `Due ${formatRupees(totalDue)}` : bookingStatus
   const created = data?.created_at ? new Date(data.created_at) : null
   const phone = data?.players?.[0]?.phone || data?.customer?.phone || booking.phone
   const mainName = data?.players?.[0]?.name || (booking.name && booking.name !== "Guest" && !booking.name.startsWith("••••") ? booking.name : data?.customer?.name || booking.name)
@@ -158,19 +175,19 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
     ["Booked by", data?.created_by?.name ? `${data.created_by.name}${data.created_by.role ? ` (${data.created_by.role})` : ""}` : null],
     ["Booked at", created && !Number.isNaN(created.getTime()) ? created.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : null],
     ["Station", code ? `${code}${name && name !== code ? ` · ${name}` : ""}` : "No station yet (assigned at check-in)"],
-    ["When", `${new Date(`${istDayOf(booking.start)}T12:00:00+05:30`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" })} · ${showClock(istClockOf(booking.start))} – ${showClock(istClockOf(extra.end))} · ${durationLabel(minutes)}`],
+    ["Status", live ? "In session" : sentence(String(data?.status || raw.bookingRecordStatus || raw.status || "Confirmed"))],
+    ["When", `${new Date(`${istDayOf(booking.start)}T12:00:00+05:30`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" })} · ${showClock(visitStart)} – ${showClock(visitEnd)} · ${durationLabel(minutes)}`],
     ["Rate", data?.rate_card || null],
-    ["Amount", data?.payment?.total ? formatRupees(data.payment.total) : raw.slot_price ? `${formatRupees(Number(raw.slot_price))} / slot` : null],
-    ["Extra time", extra.due > 0 ? `${formatRupees(extra.due)} due so far` : null],
+    ["Amount", visit?.lines.length ? null : data?.payment?.total ? formatRupees(data.payment.total) : raw.slot_price ? `${formatRupees(Number(raw.slot_price))} / slot` : null],
+    ["Extra time", extra.due > 0 && !visit?.lines.length ? `${formatRupees(extra.due)} due so far` : null],
     ["Payment", [data?.payment?.method_label, payStatus].filter(Boolean).join(" · ") || null],
     ["Extras", meals],
-    ["Status", live ? "In session" : sentence(String(data?.status || raw.bookingRecordStatus || raw.status || "Confirmed"))],
   ] as [string, React.ReactNode][]).filter(([, value]) => value !== null && value !== undefined && value !== "")
 
   return (
     <Dialog open onOpenChange={next => { if (!next) onClose() }}>
-      <DialogContent className="max-h-[90vh] w-[95vw] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
+      <DialogContent className={WINDOW}>
+        <DialogHeader className="shrink-0 border-b border-border px-5 py-4 pr-12 text-left">
           <DialogTitle className="text-xl">{mainName}</DialogTitle>
           <DialogDescription className="flex flex-wrap items-center gap-2">
             {booking.bookingId && (
@@ -182,29 +199,48 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
             {state === "loading" && <InlineSkeleton className="w-32" label="Loading details" />}
           </DialogDescription>
         </DialogHeader>
-        <dl className="divide-y divide-border rounded-lg border border-border text-sm">
-          {rows.map(([label, value]) => (
-            <div key={label} className="flex items-start justify-between gap-4 px-3 py-2">
-              <dt className="shrink-0 text-muted-foreground">{label}</dt>
-              <dd className="min-w-0 text-right text-foreground">{value}</dd>
-            </div>
-          ))}
-        </dl>
+        <div className={WINDOW_BODY}>
+        <div className={WINDOW_MAIN}>
         {(players.length > 1 || live || !!data?.players) && (
           <section aria-label="Players" className="space-y-2">
             <div className="flex items-center justify-between gap-3">
-              <h3 className="text-sm font-medium text-foreground">{players.length === 1 ? "1 player" : `${players.length} players`}</h3>
+              <h3 className="text-sm font-medium text-foreground">{headCount(players.length, visit)}</h3>
               {live && booking.bookingId && <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)}><UserPlus />Add players</Button>}
             </div>
-            <PlayerList players={players} vendorId={vendorId} bookingId={booking.bookingId} canEdit={state === "ready" && !!data?.players}
+            <PlayerList players={players} visit={visit} vendorId={vendorId} bookingId={booking.bookingId} canEdit={state === "ready" && !!data?.players}
+              onCheckOut={live && canCheckOutPlayers(visit) ? setLeaving : undefined} onBringBack={live ? putBack : undefined}
               onSaved={next => { setData(d => d && { ...d, players: next }); onAfter() }} />
           </section>
         )}
+        </div>
+        <div className={WINDOW_SIDE}>
+        {!!visit?.lines.length && (
+          <section aria-label="Total" className="space-y-2">
+            <h3 className="text-sm font-medium text-foreground">How the total adds up</h3>
+            <div className="rounded-lg border border-border bg-card px-3 py-2.5"><VisitTotal visit={visit} extra={extra.due} /></div>
+          </section>
+        )}
+        <section aria-label="Booking" className="space-y-2">
+          <h3 className="text-sm font-medium text-foreground">Booking</h3>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border border-border bg-card px-3 py-3 text-sm">
+            {rows.map(([label, value]) => (
+              <div key={label} className={cn("min-w-0", ["When", "Payment", "Email", "Extras"].includes(label) && "col-span-2")}>
+                <dt className="text-xs text-muted-foreground">{label}</dt>
+                <dd className="mt-0.5 min-w-0 break-words text-foreground">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
         {adding && booking.bookingId && <AddPlayersDialog vendorId={vendorId} bookingId={booking.bookingId} station={code || "Session"}
           onClose={() => setAdding(false)} onDone={() => { setReload(n => n + 1); onAfter() }} />}
+        {leaving && booking.bookingId && <PlayerCheckoutDialog vendorId={vendorId} bookingId={booking.bookingId} station={code || "The session"} first={leaving}
+          onClose={() => setLeaving(null)} onDone={() => { setReload(n => n + 1); onAfter() }} />}
         {state === "fallback" && <p className="text-xs text-muted-foreground">How it was booked and payment method show here once the booking service is updated.</p>}
+        </div>
+        </div>
+        {(!live || onMeals) && <div className="shrink-0 space-y-3 border-t border-border px-5 py-3">
         {live && onMeals && (
-          <button type="button" onClick={onMeals} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border text-sm font-medium text-foreground hover:bg-muted">
+          <button type="button" onClick={onMeals} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border px-3 text-sm font-medium text-foreground hover:bg-muted">
             <UtensilsCrossed className="h-3.5 w-3.5" />Add meal / snacks
           </button>
         )}
@@ -220,9 +256,10 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
             <button type="button" aria-expanded={editing} onClick={() => setEditing(v => !v)} className="flex w-full items-center justify-between px-3 py-2 text-left text-sm font-medium text-foreground">
               Change time{editing ? <X className="h-4 w-4 text-muted-foreground" /> : <span className="text-xs text-muted-foreground">Move or add slots</span>}
             </button>
-            {editing && <div className="border-t border-border p-3"><UpcomingSlotManager booking={raw} vendorId={String(vendorId || "")} onChanged={onAfter} onRemove={row => onCancel(row, paymentLabel(row) === "Paid")} /></div>}
+            {editing && <div className="max-h-[40vh] overflow-y-auto border-t border-border p-3"><UpcomingSlotManager booking={raw} vendorId={String(vendorId || "")} onChanged={onAfter} onRemove={row => onCancel(row, paymentLabel(row) === "Paid")} /></div>}
           </div>
         )}
+        </div>}
       </DialogContent>
     </Dialog>
   )

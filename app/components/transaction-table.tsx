@@ -41,7 +41,7 @@ import { settlementFields } from "@/lib/settlement-rules";
 import { useAccess } from "@/app/context/AccessContext";
 import { istDate } from "@/lib/flex-booking";
 import { discardableIds, editTarget, type EditTarget } from "@/lib/split-payment";
-import { billKey, groupBills, type Bill } from "@/lib/transaction-bills";
+import { bookingLabel, foodDiscount, visitKey, visitParts, groupBills, playSpan, type Bill } from "@/lib/transaction-bills";
 import BookingBillDialog from "./booking-bill-dialog";
 import EditPaymentDialog from "./edit-payment-dialog";
 import DiscardedEntries from "./discarded-entries";
@@ -68,6 +68,7 @@ interface Transaction {
   collectedBy?: string;
   hashOwesCafe?: number;
   bookingId?: number | null;
+  visitId?: number | null;
   userName: string;
   userId: number;
   amount: number;
@@ -81,6 +82,8 @@ interface Transaction {
   settlementStatus: string;
   slotDate: string;
   slotTime: string;
+  playStart?: string | null;
+  playEnd?: string | null;
   sourceChannel?: string;
   staffName?: string;
   shiftStaff?: string | null;
@@ -147,7 +150,7 @@ type ColumnKey =
 const transactionColumns: Array<{ key: ColumnKey; label: string }> = [
   { key: "bookingId", label: "Booking" },
   { key: "userName", label: "Gamer" },
-  { key: "slotTime", label: "Time" },
+  { key: "slotTime", label: "Time in – out" },
   { key: "bookingType", label: "For" },
   { key: "totalWithTax", label: "Total (incl. GST)" },
   { key: "modeOfPayment", label: "Paid by" },
@@ -174,6 +177,25 @@ function getToken() {
     return rbacToken || jwtToken;
   }
   return null;
+}
+
+/** When they played, with how long and when they paid underneath. Food-only sales just say when they were paid or billed. */
+function PlayTime({ row }: { row: Transaction }) {
+  const span = playSpan(row);
+  // Money still owed has only been billed so far.
+  const owed = ["pending", "due", "unpaid", "part paid"].includes(String(row.settlementStatus || "").toLowerCase());
+  const paid = `${owed ? "Billed" : "Paid"} ${String(row.slotTime || "-").replace(/^0/, "")}`;
+  if (!span) return <span className="text-xs tabular-nums text-muted-foreground">{paid}</span>;
+  return (
+    <div className="tabular-nums leading-tight">
+      <p className="text-sm font-medium text-foreground">
+        {span.start}
+        <span aria-hidden="true" className="mx-1.5 font-normal text-muted-foreground">→</span><span className="sr-only"> to </span>
+        {span.end || <span className="text-emerald-600 dark:text-emerald-400">Playing now</span>}
+      </p>
+      <p className="mt-1 text-xs text-muted-foreground">{[span.day, span.length, paid].filter(Boolean).join(" · ")}</p>
+    </div>
+  );
 }
 
 const formatSignedRupees = (value: number) => `${value < 0 ? "−" : ""}₹${Math.abs(value).toFixed(2)}`;
@@ -623,13 +645,13 @@ export function TransactionTable() {
     );
   };
 
-  // One line per booking: its charges, extras, discount and split payments added up.
+  // One line per visit: its charges, extras, discount and split payments added up.
   const bills = useMemo(() => groupBills(filteredTransactions, getTransactionTotalWithTax), [filteredTransactions, taxProfile]);
   const billsByDate = new Map<string, Bill<Transaction>[]>();
   for (const bill of bills) billsByDate.set(bill.summary.slotDate, [...(billsByDate.get(bill.summary.slotDate) || []), bill]);
   // Opened booking: every charge of it that day, also those a search or filter hides from the list.
-  const openCharges = openBill ? transactions.filter((t) => t.slotDate === openBill.date && billKey(t) === openBill.key) : [];
-  const showBill = (bill: Bill<Transaction>) => setOpenBill({ date: bill.summary.slotDate, key: billKey(bill.charges[0]) });
+  const openCharges = openBill ? transactions.filter((t) => t.slotDate === openBill.date && visitKey(t) === openBill.key) : [];
+  const showBill = (bill: Bill<Transaction>) => setOpenBill({ date: bill.summary.slotDate, key: visitKey(bill.charges[0]) });
 
   // The newest day starts open, so today's bookings show without a tap.
   const newestDate = filteredTransactions[0]?.slotDate;
@@ -643,11 +665,11 @@ export function TransactionTable() {
   const renderTransactionCell = ({ summary: transaction, charges }: Bill<Transaction>, key: ColumnKey) => {
     switch (key) {
       case "bookingId":
-        return <TableCell className="whitespace-nowrap px-4 py-3 font-medium text-primary">{transaction.bookingId ? `#${transaction.bookingId}` : "View"}</TableCell>;
+        return <TableCell className="whitespace-nowrap px-4 py-3 font-medium text-primary">{bookingLabel(charges) || "View"}</TableCell>;
       case "slotDate":
         return <TableCell className="whitespace-nowrap px-4 py-3 text-muted-foreground">{transaction.slotDate}</TableCell>;
       case "slotTime":
-        return <TableCell className="whitespace-nowrap px-4 py-3 text-muted-foreground">{transaction.slotTime}</TableCell>;
+        return <TableCell className="whitespace-nowrap px-4 py-3"><PlayTime row={transaction} /></TableCell>;
       case "userName":
         return <TableCell className="whitespace-nowrap px-4 py-3 font-medium text-foreground"><GamerName userId={transaction.userId} name={transaction.userName} className="font-medium" /></TableCell>;
       case "amount":
@@ -759,6 +781,7 @@ export function TransactionTable() {
         return (
           <TableCell className="px-4 py-3 text-right font-semibold tabular-nums text-foreground">
             {formatSignedRupees(transaction.totalWithTax || getTransactionTotalWithTax(transaction))}
+            {foodDiscount(charges) > 0 && <span className="mt-1 block whitespace-nowrap text-xs font-normal text-muted-foreground">{formatSignedRupees(foodDiscount(charges))} discount</span>}
           </TableCell>
         );
       default:
@@ -768,7 +791,8 @@ export function TransactionTable() {
 
   /** Edit button for money taken at the desk; nothing for online, wallet, pass or credit payments. */
   const editButton = (charges: Transaction[]) => {
-    const target = can("wallet.refund") ? editTarget(charges) : null;
+    // Bookings of one visit may be paid in different shifts: each is edited from the opened bill.
+    const target = can("wallet.refund") && visitParts(charges).length === 1 ? editTarget(charges) : null;
     return target && (
       <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" aria-label={`Edit payment of ${charges[0].userName}`}
         onClick={(event) => { event.stopPropagation(); setOpenBill(null); setEditPayment(target); }}>
@@ -1099,8 +1123,9 @@ export function TransactionTable() {
                 <div>
                   <p className="text-sm font-semibold text-foreground">{transaction.userName || "Unknown"}</p>
                   <p className="text-xs text-muted-foreground">
-                    {transaction.bookingId ? `Booking #${transaction.bookingId} · ` : ""}{transaction.slotDate} {transaction.slotTime}
+                    {bookingLabel(bill.charges) ? `Booking ${bookingLabel(bill.charges)} · ` : ""}{transaction.slotDate}
                   </p>
+                  <div className="mt-1.5"><PlayTime row={transaction} /></div>
                   {transaction.staffFamily && <p className="text-xs text-foreground">{transaction.staffFamily.staffName} pays ({transaction.staffFamily.relation.toLowerCase()})</p>}
                 </div>
                 <Badge variant="outline" className={`text-xs ${getSettlementBadgeClass(transaction.settlementStatus)}`}>
@@ -1111,6 +1136,7 @@ export function TransactionTable() {
                 <div className="rounded-md border border-border bg-muted/40 p-2">
                   <p className="text-muted-foreground">Total</p>
                   <p className="font-semibold text-foreground">{formatSignedRupees(transaction.totalWithTax || getTransactionTotalWithTax(transaction))}</p>
+                  {foodDiscount(bill.charges) > 0 && <p className="text-muted-foreground">{formatSignedRupees(foodDiscount(bill.charges))} discount</p>}
                 </div>
                 <div className="rounded-md border border-border bg-muted/40 p-2">
                   <p className="text-muted-foreground">App Fee</p>
@@ -1208,7 +1234,7 @@ export function TransactionTable() {
         </div>
       </motion.div>
       <BookingBillDialog vendorId={vendorId} charges={openCharges.length ? openCharges : null} totalOf={getTransactionTotalWithTax}
-        action={openCharges.length ? <>{discardButton(openCharges)}{editButton(openCharges)}</> : null} onClose={() => setOpenBill(null)} />
+        actions={(charges) => <>{discardButton(charges)}{editButton(charges)}</>} onClose={() => setOpenBill(null)} />
       <EditPaymentDialog vendorId={vendorId} target={editPayment} onClose={() => setEditPayment(null)}
         onSaved={() => setRefreshKey((key) => key + 1)} />
       <DiscardTransactionDialog vendorId={vendorId} transactionIds={discarding?.ids ?? null} kept={discarding?.kept ?? 0}

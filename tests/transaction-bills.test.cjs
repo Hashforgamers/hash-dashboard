@@ -40,3 +40,59 @@ test('separate bookings, days, walk-in sales and wallet entries stay separate',(
   assert.equal(bills.length,6)
   assert.equal(bills.reduce((s,b)=>s+b.summary.amount,0),70)
 })
+
+test('time in and time out show the play, and name another day',()=>{
+  const night={playStart:'2026-12-23T23:10',playEnd:'2026-12-24T00:10'}
+  assert.deepEqual(plain(lib.playTimes(row(1,100,night))),{timeIn:'11:10 PM, 23 Dec',timeOut:'12:10 AM'})
+  assert.deepEqual(plain(lib.playTimes(row(1,100,{playStart:'2026-12-24T13:05',playEnd:null}))),{timeIn:'01:05 PM',timeOut:'Playing now'})
+  assert.deepEqual(plain(lib.playTimes(row(1,20))),{timeIn:'-',timeOut:'-'})
+  const [bill]=lib.groupBills([row(1,100,night),row(2,50,{playStart:'2026-12-24T00:10',playEnd:'2026-12-24T01:00'}),row(3,-10)],total)
+  assert.deepEqual([bill.summary.playStart,bill.summary.playEnd],['2026-12-23T23:10','2026-12-24T01:00'])
+})
+
+test('the page shows one span with its length, and a date only for play on another day',()=>{
+  const span=(playStart,playEnd)=>plain(lib.playSpan(row(1,100,{playStart,playEnd})))
+  assert.deepEqual(span('2026-12-23T23:23','2026-12-24T00:53'),{start:'11:23 PM',end:'12:53 AM',length:'1h 30m',day:''})
+  assert.deepEqual(span('2026-12-22T09:05','2026-12-22T10:05'),{start:'9:05 AM',end:'10:05 AM',length:'1h',day:'22 Dec'})
+  assert.deepEqual(span('2026-12-24T13:05',null),{start:'1:05 PM',end:null,length:'',day:''})
+  assert.equal(lib.playSpan(row(1,20)),null)
+})
+
+test('a session and the booking that extended it are one entry, still edited one by one',()=>{
+  const first=(id,amount,more={})=>row(id,amount,{bookingId:1491,visitId:1491,shiftStaff:'Arun',...more})
+  const charges=[row(1,284.67,{bookingId:1493,visitId:1491,modeOfPayment:'upi',paymentUseCase:'upi',shiftStaff:'Yashh'}),first(2,300),first(3,20,{bookingType:'additional_meals'})]
+  const [bill,...rest]=lib.groupBills(charges,total)
+  assert.equal(rest.length,0);assert.equal(bill.summary.totalWithTax,604.67)
+  assert.equal(lib.bookingLabel(charges),'#1491, #1493');assert.equal(bill.summary.bookingId,1491)
+  assert.equal(bill.summary.label,'Play time + Food');assert.equal(bill.summary.modeOfPayment,'UPI + Cash');assert.equal(bill.summary.shiftStaff,'Yashh and Arun')
+  assert.deepEqual(plain(lib.visitParts(charges).map(part=>part.map(r=>r.id))),[[2,3],[1]])
+})
+
+test('extra time collected at the desk joins the visit it was for',()=>{
+  const extra=row('wallet-5',125,{bookingId:null,source:'cafe_wallet',label:'Extra time collected',visitId:1492})
+  const charges=[extra,row(1,170,{bookingId:1492,visitId:1492})]
+  assert.equal(lib.groupBills(charges,total).length,1)
+  assert.deepEqual(plain(lib.visitParts(charges).map(part=>part[0].id)),[1,'wallet-5'])
+  assert.equal(lib.groupBills([{...extra,visitId:undefined},charges[1]],total).length,2)
+})
+
+test('extra time says what each player paid',()=>{
+  const charges=[row(1,280),row(2,140,{bookingType:'extra'})]
+  assert.equal(lib.extraTimeEach(charges,total,2),70)
+  assert.equal(lib.extraTimeEach(charges,total,1),0);assert.equal(lib.extraTimeEach([row(1,280)],total,2),0)
+})
+
+test('a food-only sale shows its price, the discount and GST, and still adds up',()=>{
+  const sale=(id,more)=>row(id,0,{bookingId:null,bookingType:'meals_only',label:'Food & drinks only · 4× Bisleri 200ml',...more})
+  const paid=r=>r.totalWithTax
+  const lines=rows=>plain(lib.totalLines(rows,paid)).map(l=>[l.label,l.amount])
+  const food='Food & drinks only · 4× Bisleri 200ml'
+  const free=[sale(1,{originalAmount:40,waiveOffAmount:40,totalWithTax:0})]
+  assert.deepEqual(lines(free),[[food,40],['Discount',-40]]);assert.equal(lib.foodDiscount(free),40)
+  assert.deepEqual(lines([sale(1,{originalAmount:200,waiveOffAmount:100,totalWithTax:105})]),[[food,200],['Discount',-100],['GST',5]])
+  // Paid by cash and UPI: each part carries its share of the discount.
+  assert.deepEqual(lines([sale(1,{originalAmount:120,waiveOffAmount:20,totalWithTax:100}),sale(2,{splitOf:1,originalAmount:60,waiveOffAmount:10,totalWithTax:50})]),[[food,180],['Discount',-30]])
+  assert.deepEqual(lines([sale(1,{originalAmount:20,waiveOffAmount:0,totalWithTax:20})]),[[food,20]])
+  // A booking's discount is a charge of its own, so it is not counted twice.
+  assert.equal(lib.foodDiscount([row(1,90,{originalAmount:100,waiveOffAmount:10})]),0)
+})

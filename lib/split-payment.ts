@@ -7,13 +7,15 @@ export type SplitMode = "cash" | "upi" | "card" | "monthly_credit"
 /** `player` and `name` say which squad player paid it. */
 export type PaymentPart = { mode: SplitMode; amount: number; player?: number; name?: string }
 /** One player of the squad. `position` is their place on the server's player list, `key` stays put while names are typed. */
-export type SplitPlayer = { key: string; position: number; name: string }
+export type SplitPlayer = { key: string; position: number; name: string; /** Rupees still due for their own play and food, when the server worked it out. */ own?: number }
 /** What staff typed: an amount for each way of paying and, for a squad, each player's share. */
 export type SplitDraft = Partial<Record<SplitMode, string>> & { squad?: SquadDraft }
 export type SquadDraft = {
   /** Split by way of paying instead of by player. */
   byMethod?: boolean
-  /** Typed shares by line key. A line without one takes an equal part of what is left. */
+  /** Split the bill equally, even when each player's own amount is known. */
+  equally?: boolean
+  /** Typed shares by line key. A line without one takes the player's own amount, or an equal part of what is left. */
   amounts?: Record<string, string>
   modes?: Record<string, SplitMode>
   /** Keys of players who pay a second way too. */
@@ -50,15 +52,39 @@ export const paysByPlayer = (draft: SplitDraft, players: SplitPlayer[] = []) => 
 
 const secondKey = (key: string) => `${key}+`
 
-/** One line per player (and one more for a player paying two ways). Untouched lines share what is left equally. */
+/** Everyone's own amount is known, so the split can start from it. */
+export const knowsOwn = (players: SplitPlayer[]) => players.length > 1 && players.every((p) => p.own !== undefined) && players.some((p) => p.own! > 0)
+
+/** Whole rupees in place of paise, adding up to `total`; the first ones take the odd rupees and paise. */
+function wholeRupees(exact: number[], total: number) {
+  const out = exact.map((value) => Math.floor(value / 100 + 1e-6) * 100)
+  let spare = total - out.reduce((sum, value) => sum + value, 0)
+  for (let i = 0; spare > 0 && out.length; i = (i + 1) % out.length) {
+    const extra = Math.min(spare, spare % 100 || 100)
+    out[i] += extra; spare -= extra
+  }
+  return out
+}
+
+/** `left` paise over players who each owe `own`. Extra time on top is shared equally; a discount takes the same part off everyone. */
+function shareOwn(own: number[], left: number) {
+  const sum = own.reduce((a, b) => a + b, 0), more = left - sum
+  return wholeRupees(own.map((value) => (more >= 0 ? value + more / own.length : value * left / sum)), left)
+}
+
+/** One line per player (and one more for a player paying two ways). Untouched lines take the player's own amount, or share what is left equally. */
 export function squadLines(draft: SplitDraft, total: number, players: SplitPlayer[]) {
-  const { amounts = {}, modes = {}, second = [] } = draft.squad || {}
+  const { amounts = {}, modes = {}, second = [], equally } = draft.squad || {}
   const lines = players.flatMap((player) => [
     { player, key: player.key, second: false, mode: modes[player.key] || ("cash" as SplitMode), typed: amounts[player.key] as string | undefined },
     ...(second.includes(player.key) ? [{ player, key: secondKey(player.key), second: true, mode: modes[secondKey(player.key)] || ("upi" as SplitMode), typed: amounts[secondKey(player.key)] ?? "" }] : []),
   ])
-  const open = lines.filter((line) => line.typed === undefined).length
+  const untouched = lines.filter((line) => line.typed === undefined), open = untouched.length
   const left = Math.max(paise(total) - lines.reduce((sum, line) => sum + (typedPaise(line.typed) || 0), 0), 0)
+  if (open && knowsOwn(players) && !equally) {
+    const parts = shareOwn(untouched.map((line) => paise(line.player.own!)), left)
+    return lines.map((line) => ({ ...line, text: line.typed ?? String(parts[untouched.indexOf(line)] / 100) }))
+  }
   // Whole rupees each; the first players take the odd rupees and paise.
   const each = open ? Math.floor(left / open / 100) * 100 : 0
   let spare = left - each * open
