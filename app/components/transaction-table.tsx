@@ -41,7 +41,7 @@ import { settlementFields } from "@/lib/settlement-rules";
 import { useAccess } from "@/app/context/AccessContext";
 import { istDate } from "@/lib/flex-booking";
 import { discardableIds, editTarget, type EditTarget } from "@/lib/split-payment";
-import { bookingLabel, foodDiscount, visitKey, visitParts, groupBills, playSpan, type Bill } from "@/lib/transaction-bills";
+import { bookingLabel, foodDiscount, visitKey, visitParts, groupBills, playSpan, type Bill, type PlayedStation } from "@/lib/transaction-bills";
 import BookingBillDialog from "./booking-bill-dialog";
 import EditPaymentDialog from "./edit-payment-dialog";
 import DiscardedEntries from "./discarded-entries";
@@ -84,6 +84,7 @@ interface Transaction {
   slotTime: string;
   playStart?: string | null;
   playEnd?: string | null;
+  stations?: PlayedStation[];
   sourceChannel?: string;
   staffName?: string;
   shiftStaff?: string | null;

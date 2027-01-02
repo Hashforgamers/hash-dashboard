@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { Users } from "lucide-react";
+import { Gamepad2, Users } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { InlineSkeleton } from "@/components/ui/section-skeleton";
 import { BOOKING_URL } from "@/src/config/env";
 import { creditAuthHeaders } from "@/lib/credit-auth";
-import { billLines, billPayments, bookingIds, bookingLabel, extraTimeEach, foodDiscount, totalLines, visitParts, type ChargeRow } from "@/lib/transaction-bills";
+import { billLines, billPayments, bookingIds, bookingLabel, extraTimeEach, foodDiscount, totalLines, visitParts, visitStations, type ChargeRow } from "@/lib/transaction-bills";
 import { rupeeText, type PlayerPayment } from "@/lib/split-payment";
 import type { SessionPlayer } from "@/lib/session-players";
 import { withPlayTimes, withRunningExtra } from "@/lib/visit-breakdown";
@@ -60,6 +60,7 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
   const ids = charges ? bookingIds(charges) : [];
   const bookingKey = ids.join(",");
   const parts = charges ? visitParts(charges) : [];
+  const stations = visitStations(charges || []);
   const [details, setDetails] = useState<Details | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -154,6 +155,20 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
                           })}
                         </ul>
                       )}
+                  </Section>
+                )}
+                {stations.length > 0 && (
+                  <Section title={<><Gamepad2 className="h-4 w-4 text-muted-foreground" />Played on</>}>
+                    <ul className="divide-y divide-border rounded-lg border border-border text-sm">
+                      {stations.map((station) => (
+                        <li key={station.id} className="flex items-baseline justify-between gap-4 px-3 py-2.5">
+                          <span className="min-w-0 break-words font-medium text-foreground">{station.name}</span>
+                          {station.games.length ? <span className="min-w-0 break-words text-right text-foreground">{station.games.join(", ")}</span>
+                            : station.picked_game ? <span className="min-w-0 break-words text-right text-foreground">{station.picked_game}<span className="block text-xs text-muted-foreground">Chosen when booking</span></span>
+                            : <span className="shrink-0 text-xs text-muted-foreground">Game not recorded</span>}
+                        </li>
+                      ))}
+                    </ul>
                   </Section>
                 )}
                 {(parts.length > 1 || actions) && (
