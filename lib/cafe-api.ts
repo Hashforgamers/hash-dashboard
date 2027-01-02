@@ -60,6 +60,10 @@ export type Shift = {id:string; actor_id:string; actor_name:string; opening_cash
   closed_by_id?:string|null; closed_by_name?:string|null; handover_from_name?:string|null; handover_to_name?:string|null;
   opening_difference?:number|null; totals:ShiftTotals|null; difference:number|null; duration_minutes:number;
   left_in_drawer?:number|null; cash_to_owner?:number; cash_drops?:{amount:number; phase:'during'|'close'; received_by?:string|null; note?:string|null; by:string; at:string}[]};
+/** One cash movement of a shift, in paise; money out of the drawer is negative. */
+export type ShiftCashEntry = {id:string; group:'booking'|'wallet'|'returned'|'owner'; at:string; amount:number; label:string;
+  gamer:string|null; booking_id:number|null; staff:string|null; note:string|null};
+export type ShiftCashEntries = {shift_id:string; opened_at:string; opening_cash:number; expected_cash:number; entries:ShiftCashEntry[]};
 export type CurrentShift = {shift:Shift|null; mine:boolean; last_closed:Shift|null; actor:{id:string; name:string; role?:string|null}};
 export class ShiftBusyError extends CafeApiError {
   constructor(message:string, public readonly shift:Shift) {super(message,409);this.name='ShiftBusyError';}

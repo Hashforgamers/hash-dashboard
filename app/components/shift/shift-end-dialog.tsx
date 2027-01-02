@@ -7,12 +7,13 @@ import {Textarea} from '@/components/ui/textarea';
 import {rupees, Shift} from '@/lib/cafe-api';
 import {logoutStaff} from '@/app/components/log-out';
 import {useShift, requestSwitchUser} from '@/app/context/ShiftContext';
-import {CashInput, DifferenceBadge, Row, ShiftHeader, duration, errorBox, istTime, minutesSince, panel, toPaise} from './shift-ui';
+import {CashInput, DifferenceBadge, DrawerPanels, Row, ShiftHeader, duration, errorBox, istTime, minutesSince, panel, toPaise, wideDialog} from './shift-ui';
+import {ShiftCashEntriesList} from './shift-cash-entries';
 import { SectionSkeleton } from "@/components/ui/section-skeleton"
 
 /** End of shift: what should be in the drawer, the count, and the handover. */
-export function ShiftEndDialog({shift, byOther, onClose, onEnded, onKeepOpen, continueLabel}: {
-  shift: Shift; byOther: boolean; onClose: () => void; onEnded: () => void; onKeepOpen?: () => void; continueLabel?: string;
+export function ShiftEndDialog({vendorId, shift, byOther, onClose, onEnded, onKeepOpen, continueLabel}: {
+  vendorId: string | number; shift: Shift; byOther: boolean; onClose: () => void; onEnded: () => void; onKeepOpen?: () => void; continueLabel?: string;
 }) {
   const {end} = useShift();
   const [cash, setCash] = useState('');
@@ -64,10 +65,22 @@ export function ShiftEndDialog({shift, byOther, onClose, onEnded, onKeepOpen, co
   </Dialog>;
 
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-    <DialogContent className="max-w-[440px] gap-4" onPointerDownOutside={e => e.preventDefault()}>
-      <ShiftHeader icon={<Wallet />} title={byOther ? `End ${shift.actor_name}'s shift` : 'End shift'}
-        description={<>{shift.actor_name} · since {istTime(shift.opened_at)} · {duration(minutesSince(shift.opened_at))}{t ? ` · ${t.payments_count} payment${t.payments_count === 1 ? '' : 's'}` : ''}</>} />
-
+    <DialogContent className={wideDialog} onPointerDownOutside={e => e.preventDefault()}>
+      <DrawerPanels
+        header={<ShiftHeader icon={<Wallet />} title={byOther ? `End ${shift.actor_name}'s shift` : 'End shift'}
+        description={<>{shift.actor_name} · since {istTime(shift.opened_at)} · {duration(minutesSince(shift.opened_at))}{t ? ` · ${t.payments_count} payment${t.payments_count === 1 ? '' : 's'}` : ''}</>} />}
+        entries={<ShiftCashEntriesList vendorId={vendorId} shift={shift} />}
+        footer={<div className="flex flex-wrap items-center justify-between gap-2">
+        <Button variant="outline" className="h-10 max-sm:flex-1" disabled={busy} onClick={onClose}>Keep shift open</Button>
+        {onKeepOpen && <button type="button" disabled={busy} onClick={onKeepOpen}
+        className="min-w-0 flex-1 rounded-lg px-2 py-1 text-center max-sm:order-last max-sm:basis-full text-xs text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground">
+        <span className="font-medium text-foreground">Owner just looking? Switch without ending this shift</span>
+        <span className="block">{shift.actor_name.split(' ')[0]} comes back with their PIN and carries on.</span>
+      </button>}
+        <Button className="h-10 font-semibold max-sm:flex-1 sm:min-w-[260px]" disabled={!ready} onClick={submit}>
+          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{continueLabel ? 'End shift & continue' : 'End shift'}
+        </Button>
+      </div>}>
       {t ? <div className={panel}>
         <Row label="Opening cash" value={t.opening_cash} muted />
         <Row label="Bookings & sessions (cash)" value={t.booking_cash} sign="+" muted />
@@ -106,18 +119,7 @@ export function ShiftEndDialog({shift, byOther, onClose, onEnded, onKeepOpen, co
       </label>
 
       {error && <p role="alert" className={errorBox}>{error}</p>}
-
-      <div className="grid grid-cols-[1fr_1.6fr] gap-2">
-        <Button variant="outline" className="h-10" disabled={busy} onClick={onClose}>Keep shift open</Button>
-        <Button className="h-10 font-semibold" disabled={!ready} onClick={submit}>
-          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{continueLabel ? 'End shift & continue' : 'End shift'}
-        </Button>
-      </div>
-      {onKeepOpen && <button type="button" disabled={busy} onClick={onKeepOpen}
-        className="-mt-1 rounded-lg px-2 py-1.5 text-center text-xs text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground">
-        <span className="font-medium text-foreground">Owner just looking? Switch without ending this shift</span>
-        <span className="block">{shift.actor_name.split(' ')[0]} comes back with their PIN and carries on.</span>
-      </button>}
+      </DrawerPanels>
     </DialogContent>
   </Dialog>;
 }
