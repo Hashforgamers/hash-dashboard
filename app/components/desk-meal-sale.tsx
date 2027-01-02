@@ -365,6 +365,7 @@ export default function DeskMealSale({vendorId}: {vendorId: number | null}) {
               return <li key={sale.id} className="rounded border p-2">
                 <div className="flex justify-between gap-2 font-medium"><span className="truncate">{sale.customer_name}</span><span className="tabular-nums">{inr(sale.collect - Number(sale.refunded || 0))}</span></div>
                 <p className="text-muted-foreground">{saleSummary(sale.items)}</p>
+                {sale.discount > 0 && <p className="text-muted-foreground">{inr(sale.subtotal)} − {inr(sale.discount)} discount</p>}
                 {backCount > 0 && <p className="text-amber-500">Returned {returnable.filter(i => i.returned > 0).map(i => `${i.returned}× ${i.name}`).join(', ')}{sale.refunded ? ` · ${inr(sale.refunded)} back` : ''}</p>}
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-muted-foreground">{timeOf(sale.created_at)} · {METHODS.find(m => m[0] === sale.mode_of_payment)?.[1] ?? sale.mode_of_payment}{sale.staff_name ? ` · ${sale.staff_name}` : ''}</p>

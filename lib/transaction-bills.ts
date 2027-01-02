@@ -8,6 +8,7 @@ export type ChargeRow = {
   slotDate: string; slotTime: string; userId: number; userName: string
   amount: number; bookingType: string; settlementStatus: string; modeOfPayment: string
   staffName?: string; sourceChannel?: string; shiftStaff?: string | null
+  originalAmount?: number; waiveOffAmount?: number
   paymentMethodLabel?: string; hashOwesCafe?: number; collectedBy?: string
   /** When they started and stopped playing, cafe time ("2027-01-02T00:45"). playEnd is null while they still play; both missing when nothing was played. */
   playStart?: string | null; playEnd?: string | null
@@ -72,6 +73,20 @@ export function billLines<T extends ChargeRow>(charges: T[], totalOf: (row: T) =
   // Play time first, then extras, then what came off.
   const place = (line: { label: string; amount: number }) => (line.amount < 0 ? 2 : line.label === "Play time" ? 0 : 1)
   return Array.from(lines.values()).sort((a, b) => place(a) - place(b))
+}
+
+/** What came off a food-only sale. It is saved on the sale itself, not as a charge of its own like a booking's discount. */
+export const foodDiscount = (rows: ChargeRow[]) =>
+  round2(rows.reduce((sum, row) => sum + (norm(row.bookingType) === "meals_only" ? Math.max(Number(row.waiveOffAmount) || 0, 0) : 0), 0))
+
+/** billLines for "How the total adds up": a discounted food sale shows its menu price, then what came off and any GST on top. */
+export function totalLines<T extends ChargeRow>(charges: T[], totalOf: (row: T) => number) {
+  const off = foodDiscount(charges)
+  if (!off) return billLines(charges, totalOf)
+  const before = (row: T) => (foodDiscount([row]) ? Number(row.originalAmount) || 0 : totalOf(row))
+  const lines = billLines(charges, before)
+  const gst = round2(charges.reduce((sum, row) => sum + totalOf(row) - before(row), 0) + off)
+  return [...lines, { label: "Discount", count: 1, amount: -off }, ...(gst ? [{ label: "GST", count: 1, amount: gst }] : [])]
 }
 
 /** What each player paid for extra time. Everyone plays until the end, so it is an equal share of the charge. */
