@@ -39,11 +39,12 @@ import { buildSettlementWorkbook, settlementReportFileName } from "@/lib/settlem
 import { settlementFields } from "@/lib/settlement-rules";
 import { useAccess } from "@/app/context/AccessContext";
 import { istDate } from "@/lib/flex-booking";
-import { discardableIds, editTarget, type EditTarget } from "@/lib/split-payment";
+import { collectTarget, discardableIds, editTarget, type EditTarget } from "@/lib/split-payment";
 import { formatRupees } from "@/lib/desk-bill";
 import { NO_FILTERS, dayTitle, isPrepaidMovement, matchesFilters, rangeLabel, shortDate, statusOf, transactionTotals, type TransactionFilters } from "@/lib/transaction-view";
 import { bookingLabel, chargeLabel, foodDiscount, paidBy, visitKey, visitParts, groupBills, playSpan, type Bill, type PlayedStation } from "@/lib/transaction-bills";
 import BookingBillDialog from "./booking-bill-dialog";
+import CollectPaymentDialog from "./collect-payment-dialog";
 import EditPaymentDialog from "./edit-payment-dialog";
 import DiscardedEntries from "./discarded-entries";
 import DiscardTransactionDialog from "./discard-transaction-dialog";
@@ -296,6 +297,7 @@ export function TransactionTable() {
   const { can, activeStaff } = useAccess();
   const isOwner = activeStaff?.role === "owner";
   const [editPayment, setEditPayment] = useState<EditTarget | null>(null);
+  const [collecting, setCollecting] = useState<{ bookingId: number; customer: string } | null>(null);
   const [discarding, setDiscarding] = useState<{ ids: number[]; kept: number } | null>(null);
   const [filters, setFilters] = useState<TransactionFilters>(NO_FILTERS);
   const [taxProfile, setTaxProfile] = useState<VendorTaxProfile | null>(null);
@@ -649,7 +651,7 @@ export function TransactionTable() {
           <TableCell className="px-4 py-3">
             <span className="inline-flex items-center gap-1 whitespace-nowrap text-foreground">
               {transaction.modeOfPayment}
-              {editButton(charges, true)}
+              {collectButton(charges) || editButton(charges, true)}
             </span>
           </TableCell>
         );
@@ -717,6 +719,17 @@ export function TransactionTable() {
         title="Edit payment" aria-label={`Edit payment of ${charges[0].userName}`}
         onClick={(event) => { event.stopPropagation(); setOpenBill(null); setEditPayment(target); }}>
         <Pencil className="h-3.5 w-3.5" />{!iconOnly && "Edit payment"}
+      </Button>
+    );
+  };
+
+  /** Takes the money for a bill that is still unpaid. Bookings of one visit are collected one by one, from the opened bill. */
+  const collectButton = (charges: Transaction[]) => {
+    const bookingId = can("booking.manage") && visitParts(charges).length === 1 ? collectTarget(charges) : null;
+    return bookingId && (
+      <Button size="sm" className="h-7 gap-1 px-2 text-xs" aria-label={`Collect payment from ${charges[0].userName}`}
+        onClick={(event) => { event.stopPropagation(); setOpenBill(null); setCollecting({ bookingId, customer: charges[0].userName }); }}>
+        <IndianRupee className="h-3 w-3" />Collect payment
       </Button>
     );
   };
@@ -827,7 +840,7 @@ export function TransactionTable() {
                   {[bookingLabel(bill.charges), shortDate(transaction.slotDate, today), Number(transaction.appFeeAmount) ? `App fee ${formatRupees(Number(transaction.appFeeAmount))}` : ""].filter(Boolean).join(" · ")}
                 </p>
                 <div className="flex gap-2">
-                  {editButton(bill.charges)}
+                  {collectButton(bill.charges)}{editButton(bill.charges)}
                   <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => showBill(bill)}>Bill &amp; players</Button>
                 </div>
               </div>
@@ -905,9 +918,10 @@ export function TransactionTable() {
         </div>
       </div>
       <BookingBillDialog vendorId={vendorId} charges={openCharges.length ? openCharges : null} totalOf={getTransactionTotalWithTax}
-        actions={(charges) => <>{discardButton(charges)}{editButton(charges)}</>} onClose={() => setOpenBill(null)} />
+        actions={(charges) => <>{discardButton(charges)}{editButton(charges)}{collectButton(charges)}</>} onClose={() => setOpenBill(null)} />
       <EditPaymentDialog vendorId={vendorId} target={editPayment} onClose={() => setEditPayment(null)}
         onSaved={() => setRefreshKey((key) => key + 1)} />
+      <CollectPaymentDialog target={collecting} onClose={() => setCollecting(null)} onCollected={() => setRefreshKey((key) => key + 1)} />
       <DiscardTransactionDialog vendorId={vendorId} transactionIds={discarding?.ids ?? null} kept={discarding?.kept ?? 0}
         onClose={() => setDiscarding(null)} onDiscarded={() => setRefreshKey((key) => key + 1)} />
     </div>

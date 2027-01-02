@@ -293,3 +293,48 @@ export const discardedCharges = (entry: DiscardedEntry) => entry.charges.map((c)
   amount: c.amount, bookingType: c.type || "", settlementStatus: c.status || "", modeOfPayment: c.mode || "", paymentUseCase: c.use_case || "",
   sourceChannel: c.source || "", splitOf: c.part ? 1 : null,
 }))
+
+// Collecting a bill that is still unpaid, from Transactions.
+const UNPAID = new Set(["pending", "unpaid", "due"])
+/** Not waiting at the desk: on the gamer's credit, or being paid online or with a pass. */
+const PAID_ELSEWHERE = new Set(["monthly_credit", "payment_gateway", "gateway", "online", "hash_wallet", "cafe_wallet", "hash_global_pass", "pass",
+  "cafe_pass", "global_pass", "cafe_specific_pass", "date_pass", "hour_pass"])
+const dueAtDesk = (status: unknown, mode: unknown, useCase: unknown, amount: unknown) =>
+  UNPAID.has(norm(status)) && Number(amount) > 0 && !PAID_ELSEWHERE.has(norm(mode)) && !PAID_ELSEWHERE.has(norm(useCase))
+
+/** The booking Collect payment opens, or null. A session still being played is paid when it ends. */
+export function collectTarget(charges: (ReportRow & { bookingId?: number | null; playStart?: string | null; playEnd?: string | null })[]): number | null {
+  if (charges.some((row) => row.playStart && !row.playEnd)) return null
+  const ids = new Set(charges.filter((row) => !row.source && row.bookingId
+    && dueAtDesk(row.settlementStatus, row.modeOfPayment, row.paymentUseCase, row.amount)).map((row) => Number(row.bookingId)))
+  return ids.size === 1 ? Array.from(ids)[0] : null
+}
+
+export type DueLine = { booking_type: string | null; settlement_status: string | null; mode_of_payment: string | null; payment_use_case: string | null; line_total: number }
+export type UnpaidBill = { bookingId: number; due: number; types: string[] }
+
+/** What the desk still has to collect on a booking, from its payment summary. */
+export function unpaidBill(bookingId: number, lines: DueLine[]): UnpaidBill {
+  const open = lines.filter((line) => dueAtDesk(line.settlement_status, line.mode_of_payment, line.payment_use_case, line.line_total))
+  const types = Array.from(new Set(open.map((line) => norm(line.booking_type)).filter(Boolean)))
+  // The server settles by type, so an unpaid credit or online charge of the same type would be settled along with it.
+  if (lines.some((line) => UNPAID.has(norm(line.settlement_status)) && Number(line.line_total) > 0 && !open.includes(line) && types.includes(norm(line.booking_type))))
+    throw new Error("Part of this bill is on credit or being paid online, so it can't be collected here.")
+  return { bookingId, due: open.reduce((sum, line) => sum + paise(line.line_total), 0) / 100, types }
+}
+
+export async function loadUnpaidBill(bookingId: number): Promise<UnpaidBill> {
+  const response = await fetch(`${BOOKING_URL}/api/booking/${bookingId}/payment-summary`, { headers: creditAuthHeaders(), cache: "no-store" })
+  const data = await response.json().catch(() => null)
+  if (!response.ok || !data?.financial_summary) throw new Error("Could not load what is due. Please retry.")
+  return unpaidBill(bookingId, data.financial_summary.line_items || [])
+}
+
+/** The amounts are always sent: the server refuses them when the bill changed or was paid meanwhile. */
+export async function collectBill(bill: UnpaidBill, parts: PaymentPart[], discount: number): Promise<void> {
+  const response = await fetch(`${BOOKING_URL}/api/booking/${bill.bookingId}/settle-pending`, { method: "POST", headers: creditAuthHeaders(),
+    body: JSON.stringify({ mode_of_payment: parts[0]?.mode, payments: parts, waive_off_amount: discount, booking_types: bill.types }) })
+  const data = await response.json().catch(() => null)
+  if (data?.demo) throw new Error("This is the demo, so payments can't be collected here.")
+  if (!response.ok || !data?.success) throw new Error(data?.message || data?.error || "Could not save. Nothing was collected.")
+}
