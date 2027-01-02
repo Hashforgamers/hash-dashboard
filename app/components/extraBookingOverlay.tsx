@@ -9,6 +9,7 @@ import { billFormatter, canRoundOff, chargeUnmetered, collectLabel, kioskDueWith
 import { useState, useEffect, useRef } from "react";
 import { BOOKING_URL } from "@/src/config/env";
 import SplitPaymentInput from "./split-payment-input";
+import { payingPlayers } from "@/lib/player-checkout";
 import { useVisitBreakdown } from "./dashboard/visit-breakdown";
 import { draftUsesCredit, rosterPlayers, splitState, takeParts, type PaymentPart, type SplitDraft, type SplitMode, type SplitPlayer } from "@/lib/split-payment";
 import { playersUrl } from "@/lib/session-players";
@@ -214,7 +215,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   // Each player's own play and food, so a split starts from what they really owe. Not for a bill that also holds another visit.
   const visit = useVisitBreakdown(showOverlay ? vendorId : null, groupBookingIds);
   const squad = visit && groupBookingIds.every((id) => visit.booking_ids.includes(id))
-    ? roster.map((player) => ({ ...player, own: visit.players.find((one) => one.position === player.position)?.due })) : roster;
+    ? payingPlayers(roster, visit) : roster;
   const [overtimeQuote, setOvertimeQuote] = useState<OvertimeQuote | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState("");

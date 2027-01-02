@@ -17,7 +17,7 @@ import {
   type ChargeMode, type Friend, type JoinPayment, type SessionPlayer, type SessionPlayers,
 } from "@/lib/session-players"
 import { TimeField } from "../time-field"
-import { PlayerFood, PlayerTimes } from "./visit-breakdown"
+import { PlayerFood, PlayerPays, PlayerTimes } from "./visit-breakdown"
 import type { Visit } from "@/lib/visit-breakdown"
 
 const FIELD = "h-10 w-full min-w-0 rounded-lg border border-border bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
@@ -35,7 +35,9 @@ async function send(url: string, method: "POST" | "PUT", body: unknown) {
 }
 
 /** Every player by name; one without a name says so and can be named here. With `visit`, also when each came and left, and their price. */
-export function PlayerList({ players, visit, vendorId, bookingId, canEdit, onSaved }: {
+export function PlayerList({ players, visit, vendorId, bookingId, canEdit, onSaved, onCheckOut, onBringBack }: {
+  /** Shown on a running session with two or more playing. */
+  onCheckOut?: (position: number) => void; onBringBack?: (position: number) => void
   visit?: Visit | null
   players: SessionPlayer[]; vendorId: number | null; bookingId: number | null; canEdit: boolean; onSaved: (players: SessionPlayer[]) => void
 }) {
@@ -87,10 +89,16 @@ export function PlayerList({ players, visit, vendorId, bookingId, canEdit, onSav
               const played = visit?.players.find(p => p.position === player.position)
               return played && (
                 <span className="flex flex-col items-end">
-                  <span className="flex items-baseline gap-1.5 font-medium tabular-nums text-foreground"><PlayerFood player={played} />{formatRupees(played.amount)}</span>
+                  <span className="flex items-baseline gap-1.5 font-medium tabular-nums text-foreground"><PlayerFood player={played} />{visit && <PlayerPays player={played} visit={visit} />}{formatRupees(played.amount)}</span>
                   <PlayerTimes player={played} className="mt-0.5" />
                 </span>
               )
+            })()}
+            {(() => {
+              const played = visit?.players.find(p => p.position === player.position)
+              if (played?.state === "playing" && onCheckOut) return <Button type="button" size="sm" variant="outline" onClick={() => onCheckOut(player.position)}>Check out</Button>
+              if (played?.left_early && visit?.state === "playing" && onBringBack) return <Button type="button" size="sm" variant="ghost" onClick={() => onBringBack(player.position)}>Bring back</Button>
+              return null
             })()}
             {canEdit && (player.name
               ? <button type="button" aria-label={`Edit ${player.name}`} onClick={() => open(player)} className="grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"><Pencil className="h-3.5 w-3.5" /></button>

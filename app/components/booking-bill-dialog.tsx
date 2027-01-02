@@ -10,7 +10,8 @@ import { billLines, billPayments, bookingIds, bookingLabel, extraTimeEach, visit
 import { rupeeText, type PlayerPayment } from "@/lib/split-payment";
 import type { SessionPlayer } from "@/lib/session-players";
 import { withPlayTimes } from "@/lib/visit-breakdown";
-import { PlayerFood, PlayerTimes, useVisitBreakdown } from "./dashboard/visit-breakdown";
+import { headCount } from "@/lib/player-checkout";
+import { PlayerFood, PlayerPays, PlayerTimes, VisitTotal, WINDOW, WINDOW_BODY, WINDOW_MAIN, WINDOW_SIDE, useVisitBreakdown } from "./dashboard/visit-breakdown";
 import type { StaffFamilyCharge } from "@/lib/staff-family";
 
 type Details = {
@@ -38,8 +39,8 @@ function visitDetails(loaded: Details[]): Details {
 
 function Section({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
-    <section className="space-y-1.5 border-t border-border pt-3">
-      <h3 className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">{title}</h3>
+    <section className="space-y-2">
+      <h3 className="flex items-center gap-1.5 text-sm font-medium text-foreground">{title}</h3>
       {children}
     </section>
   );
@@ -85,102 +86,123 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
   const extraEach = charges ? extraTimeEach(charges, totalOf, players.length) : 0;
   const family = charges?.find((row) => row.staffFamily)?.staffFamily;
 
+  const payments = charges ? billPayments(charges, totalOf) : [];
+  const due = payments.filter((one) => one.due).reduce((sum, one) => sum + one.amount, 0);
+  const people = players.length ? players : [{ position: 1, name: first?.userName || null, phone: details?.customer?.phone || null }];
+  // The full breakdown, when it covers exactly what this bill does.
+  const explained = visit && visit.lines.length > 0 && Math.abs(visit.total - total) < 0.01 ? visit : null;
+
+  const bill = charges && (
+    <Section title="How the total adds up">
+      {explained ? <VisitTotal visit={explained} linesOnly /> : (
+        <dl className="space-y-2 text-sm tabular-nums">
+          {billLines(charges, totalOf).map((line) => (
+            <div key={line.label} className="flex justify-between gap-3">
+              <dt className="text-foreground">{line.label}{line.count > 1 ? ` ×${line.count}` : ""}
+                {line.label === "Extra time" && extraEach > 0 && <span className="block text-xs text-muted-foreground">{money(extraEach)} for each player</span>}
+              </dt><dd>{money(line.amount)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {!!details?.meals?.length && <p className="text-xs text-muted-foreground">Food: {details.meals.map((meal) => `${meal.quantity}× ${meal.name}`).join(", ")}</p>}
+    </Section>
+  );
+
   return (
     <Dialog open={Boolean(first)} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-h-[92vh] max-w-md gap-3 overflow-y-auto p-5">
+      <DialogContent className={WINDOW}>
         {first && charges && (
           <>
-            <DialogHeader className="text-left">
-              <DialogTitle className="text-base">{first.userName || "Walk-in customer"}</DialogTitle>
-              <DialogDescription className="text-xs">
+            <DialogHeader className="shrink-0 border-b border-border px-5 py-4 pr-12 text-left">
+              <DialogTitle className="text-xl">{first.userName || "Walk-in customer"}</DialogTitle>
+              <DialogDescription className="text-sm">
                 {[ids.length ? `Booking ${bookingLabel(charges)}` : "", `${first.slotDate}, ${first.slotTime}`, details?.source_label].filter(Boolean).join(" · ")}
               </DialogDescription>
             </DialogHeader>
 
-            {ids.length > 0 && (
-              <Section title={<><Users className="h-3.5 w-3.5" />Who played{players.length ? ` (${players.length})` : ""}</>}>
-                {failed ? <p className="text-sm text-muted-foreground">Player details could not be loaded. Close and open the booking to retry.</p>
-                  : !details ? <InlineSkeleton className="w-40" label="Loading players" />
-                  : (
-                    <ul className="divide-y divide-border rounded-lg border border-border text-sm">
-                      {(players.length ? players : [{ position: 1, name: first.userName, phone: details.customer?.phone || null }]).map((player) => {
-                        const own = visit?.players.find((one) => one.position === player.position);
-                        return (
-                          <li key={player.position} className="flex items-center justify-between gap-3 px-3 py-2">
-                            <span className="min-w-0">
-                              <span className={`block truncate font-medium ${player.name ? "text-foreground" : "text-muted-foreground"}`}>
-                                {player.name || `Player ${player.position}, name not added`}
-                                {player.position === 1 && <span className="ml-2 text-xs font-normal text-muted-foreground">{family ? `${family.staffName} pays` : details.player_payments?.length ? "Main person" : "Main person, pays"}</span>}
-                              </span>
-                              {own && player.phone && <span className="mt-0.5 block text-xs tabular-nums text-muted-foreground">{player.phone}</span>}
-                            </span>
-                            {own ? (
-                              <span className="flex shrink-0 flex-col items-end">
-                                <span className="flex items-baseline gap-1.5 font-medium tabular-nums text-foreground"><PlayerFood player={own} />{money(own.amount)}</span>
-                                <PlayerTimes player={own} className="mt-0.5" />
-                              </span>
-                            ) : player.phone && <span className="shrink-0 tabular-nums text-muted-foreground">{player.phone}</span>}
-                          </li>
-                        );
-                      })}
+            <div className={WINDOW_BODY}>
+              <div className={WINDOW_MAIN}>
+                {ids.length === 0 ? bill : (
+                  <Section title={<><Users className="h-4 w-4 text-muted-foreground" />{players.length ? headCount(players.length, visit) : "Who played"}</>}>
+                    {failed ? <p className="text-sm text-muted-foreground">Player details could not be loaded. Close and open the booking to retry.</p>
+                      : !details ? <InlineSkeleton className="w-40" label="Loading players" />
+                      : (
+                        <ul className="divide-y divide-border rounded-lg border border-border text-sm">
+                          {people.map((player) => {
+                            const own = visit?.players.find((one) => one.position === player.position);
+                            return (
+                              <li key={player.position} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-3 py-2.5 sm:grid-cols-[minmax(0,1fr)_160px_150px]">
+                                <span className="min-w-0">
+                                  <span className={`block truncate font-medium ${player.name ? "text-foreground" : "text-muted-foreground"}`}>
+                                    {player.name || `Player ${player.position}, name not added`}
+                                    {player.position === 1 && <span className="ml-2 text-xs font-normal text-muted-foreground">{family ? `${family.staffName} pays` : "Main person"}</span>}
+                                  </span>
+                                  {player.phone && <span className="mt-0.5 block text-xs tabular-nums text-muted-foreground">{player.phone}</span>}
+                                </span>
+                                {own && <PlayerTimes player={own} className="order-3 sm:order-none" />}
+                                {own && (
+                                  <span className="flex flex-col items-end">
+                                    <span className="font-medium tabular-nums text-foreground">{money(own.amount)}</span>
+                                    <span className="flex items-baseline gap-1.5"><PlayerFood player={own} />{visit && <PlayerPays player={own} visit={visit} />}</span>
+                                  </span>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                  </Section>
+                )}
+                {(parts.length > 1 || actions) && (
+                  <Section title={parts.length > 1 ? "Bookings in this visit" : "Booking"}>
+                    <ul className="divide-y divide-border rounded-lg border border-border">
+                      {parts.map((part) => (
+                        <li key={String(part[0].id)} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
+                          <span className="min-w-0">
+                            <span className="block font-medium text-foreground">{bookingLabel(part) || "Collected at the desk"}</span>
+                            <span className="mt-0.5 block text-xs text-muted-foreground">{billLines(part, totalOf).map((line) => line.label).join(" + ")} · {billPayments(part, totalOf).map((payment) => payment.label).join(" + ")}</span>
+                          </span>
+                          <span className="flex shrink-0 items-center gap-3">
+                            <span className="tabular-nums">{money(part.reduce((sum, row) => sum + totalOf(row), 0))}</span>
+                            {actions && <span className="flex gap-2 empty:hidden">{actions(part)}</span>}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </Section>
+                )}
+              </div>
+
+              <div className={WINDOW_SIDE}>
+                {ids.length > 0 && bill}
+                <Section title="Payment">
+                  <dl className="space-y-2 text-sm tabular-nums">
+                    {payments.map((payment) => (
+                      <div key={payment.label} className="flex justify-between gap-3">
+                        <dt className={payment.due ? "text-amber-600 dark:text-amber-400" : "text-foreground"}>{payment.label}</dt><dd>{money(payment.amount)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  {!!details?.player_payments?.length && (
+                    <ul aria-label="Paid by" className="space-y-1 rounded-md border border-border bg-card px-2.5 py-2 text-xs tabular-nums">
+                      {details.player_payments.map((paid) => (
+                        <li key={`${paid.player}-${paid.mode}`} className="flex justify-between gap-3">
+                          <span className="min-w-0 truncate text-foreground">{paid.name}</span>
+                          <span className="shrink-0 text-muted-foreground">{paid.label} <span className="text-foreground">{money(paid.amount)}</span></span>
+                        </li>
+                      ))}
                     </ul>
                   )}
-              </Section>
-            )}
+                  {recordedBy && <p className="text-xs text-muted-foreground">Recorded by {recordedBy}</p>}
+                </Section>
+              </div>
+            </div>
 
-            <Section title="Bill">
-              <dl className="space-y-1 text-sm tabular-nums">
-                {billLines(charges, totalOf).map((line) => (
-                  <div key={line.label} className="flex justify-between gap-3">
-                    <dt className="text-foreground">{line.label}{line.count > 1 ? ` ×${line.count}` : ""}
-                      {line.label === "Extra time" && extraEach > 0 && <span className="block text-xs text-muted-foreground">{money(extraEach)} for each player</span>}
-                    </dt><dd>{money(line.amount)}</dd>
-                  </div>
-                ))}
-                <div className="flex justify-between gap-3 border-t border-border pt-1.5 font-semibold text-foreground"><dt>Total</dt><dd>{money(total)}</dd></div>
-              </dl>
-              {!!details?.meals?.length && <p className="text-xs text-muted-foreground">Food: {details.meals.map((meal) => `${meal.quantity}× ${meal.name}`).join(", ")}</p>}
-            </Section>
-
-            <Section title="Payment">
-              <dl className="space-y-1 text-sm tabular-nums">
-                {billPayments(charges, totalOf).map((payment) => (
-                  <div key={payment.label} className="flex justify-between gap-3">
-                    <dt className={payment.due ? "text-amber-600 dark:text-amber-400" : "text-foreground"}>{payment.label}</dt><dd>{money(payment.amount)}</dd>
-                  </div>
-                ))}
-              </dl>
-              {!!details?.player_payments?.length && (
-                <ul aria-label="Paid by" className="space-y-1 rounded-md border border-border bg-muted/20 px-2.5 py-2 text-xs tabular-nums">
-                  {details.player_payments.map((paid) => (
-                    <li key={`${paid.player}-${paid.mode}`} className="flex justify-between gap-3">
-                      <span className="min-w-0 truncate text-foreground">{paid.name}</span>
-                      <span className="shrink-0 text-muted-foreground">{paid.label} <span className="text-foreground">{money(paid.amount)}</span></span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {recordedBy && <p className="text-xs text-muted-foreground">Recorded by {recordedBy}</p>}
-            </Section>
-            {actions && parts.length === 1 && <div className="flex justify-end gap-2 border-t border-border pt-3 empty:hidden">{actions(charges)}</div>}
-            {parts.length > 1 && (
-              <Section title="Bookings in this visit">
-                <ul className="divide-y divide-border rounded-lg border border-border">
-                  {parts.map((part) => (
-                    <li key={String(part[0].id)} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-                      <span className="min-w-0">
-                        <span className="block font-medium text-foreground">{bookingLabel(part) || "Collected at the desk"}</span>
-                        <span className="mt-0.5 block text-xs text-muted-foreground">{billLines(part, totalOf).map((line) => line.label).join(" + ")} · {billPayments(part, totalOf).map((payment) => payment.label).join(" + ")}</span>
-                      </span>
-                      <span className="flex shrink-0 items-center gap-3">
-                        <span className="tabular-nums">{money(part.reduce((sum, row) => sum + totalOf(row), 0))}</span>
-                        {actions && <span className="flex gap-2 empty:hidden">{actions(part)}</span>}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </Section>
-            )}
+            <dl className="flex shrink-0 items-baseline justify-end gap-6 border-t border-border px-5 py-3 tabular-nums">
+              {due > 0 && <div className="flex items-baseline gap-2 text-sm text-amber-600 dark:text-amber-300"><dt>Still due</dt><dd className="font-medium">{money(due)}</dd></div>}
+              <div className="flex items-baseline gap-2 font-semibold text-foreground"><dt className="text-sm">Total</dt><dd className="text-xl">{money(total)}</dd></div>
+            </dl>
           </>
         )}
       </DialogContent>
