@@ -17,11 +17,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { motion } from "framer-motion";
-import FilterComponent from "./filterComponenet";
+import { ActiveFilters, ColumnsButton, DateRangeButton, FilterButton } from "./transaction-toolbar";
 import { Input } from "@/components/ui/input";
-import { ArrowUpIcon, ArrowDownIcon, SearchIcon, DollarSignIcon, CreditCardIcon, UserIcon, ClockIcon, FilterIcon, Download, ChevronRight, Pencil, Trash2 } from 'lucide-react';
+import { Banknote, ChevronRight, Clock, Download, IndianRupee, Pencil, Search, Trash2, Users } from 'lucide-react';
+import { toast } from "sonner";
 import { saveAs } from "file-saver";
 import { Badge } from "@/components/ui/badge";
 import { jwtDecode } from "jwt-decode";
@@ -41,7 +40,9 @@ import { settlementFields } from "@/lib/settlement-rules";
 import { useAccess } from "@/app/context/AccessContext";
 import { istDate } from "@/lib/flex-booking";
 import { discardableIds, editTarget, type EditTarget } from "@/lib/split-payment";
-import { bookingLabel, foodDiscount, visitKey, visitParts, groupBills, playSpan, type Bill, type PlayedStation } from "@/lib/transaction-bills";
+import { formatRupees } from "@/lib/desk-bill";
+import { NO_FILTERS, dayTitle, isPrepaidMovement, matchesFilters, rangeLabel, shortDate, statusOf, transactionTotals, type TransactionFilters } from "@/lib/transaction-view";
+import { bookingLabel, chargeLabel, foodDiscount, paidBy, visitKey, visitParts, groupBills, playSpan, type Bill, type PlayedStation } from "@/lib/transaction-bills";
 import BookingBillDialog from "./booking-bill-dialog";
 import EditPaymentDialog from "./edit-payment-dialog";
 import DiscardedEntries from "./discarded-entries";
@@ -154,8 +155,8 @@ const transactionColumns: Array<{ key: ColumnKey; label: string }> = [
   { key: "slotTime", label: "Time in – out" },
   { key: "bookingType", label: "For" },
   { key: "totalWithTax", label: "Total (incl. GST)" },
-  { key: "modeOfPayment", label: "Paid by" },
   { key: "settlementStatus", label: "Status" },
+  { key: "modeOfPayment", label: "Paid by" },
   { key: "staffFamily", label: "Staff Family" },
   { key: "staffName", label: "Staff" },
   { key: "shiftStaff", label: "Shift" },
@@ -170,6 +171,45 @@ const transactionColumns: Array<{ key: ColumnKey; label: string }> = [
   { key: "sourceChannel", label: "Source" },
   { key: "slotDate", label: "Date" },
 ];
+
+// What a cafe reads every day. The rest is one tap away under Columns, and the choice is kept on this device.
+const USUAL_COLUMNS: ColumnKey[] = ["bookingId", "userName", "slotTime", "bookingType", "totalWithTax", "modeOfPayment", "settlementStatus", "staffName"];
+const COLUMNS_KEY = "transactions:columns:v1";
+const columnSet = (shown: ColumnKey[]) => Object.fromEntries(transactionColumns.map(({ key }) => [key, shown.includes(key)])) as Record<ColumnKey, boolean>;
+const RIGHT_ALIGNED = new Set<ColumnKey>(["totalWithTax", "amount", "appFeeAmount", "netAmount", "hashOwesCafe"]);
+
+function savedColumns(): Record<ColumnKey, boolean> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(COLUMNS_KEY) || "null");
+    if (Array.isArray(saved)) return columnSet(saved);
+  } catch { /* Unreadable choice: show the usual columns. */ }
+  return columnSet(USUAL_COLUMNS);
+}
+
+const STATUS_TONES = {
+  paid: "border-emerald-500/30 bg-emerald-500/10 text-emerald-400",
+  owed: "border-amber-500/40 bg-amber-500/20 text-amber-400",
+  other: "border-border text-muted-foreground",
+};
+function StatusBadge({ status }: { status: string }) {
+  const { label, tone } = statusOf(status);
+  return <Badge variant="outline" className={`whitespace-nowrap text-xs ${STATUS_TONES[tone]}`}>{label}</Badge>;
+}
+
+/** One headline figure. `hint` explains what is counted, on hover. */
+function Figure({ label, value, note, hint, icon: Icon, alert = false, onClick, pressed }: {
+  label: string; value: string; note: string; hint: string; icon: typeof Clock; alert?: boolean; onClick?: () => void; pressed?: boolean;
+}) {
+  const body = <>
+    <span className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground sm:text-sm">{label}<Icon aria-hidden="true" className={`h-4 w-4 shrink-0 ${alert ? "text-amber-400" : "text-muted-foreground"}`} /></span>
+    <span className={`mt-1 dash-kpi-value block truncate tabular-nums !text-lg sm:!text-2xl ${alert ? "!text-amber-400" : "text-foreground"}`}>{value}</span>
+    <span className="mt-0.5 block text-xs text-muted-foreground">{note}</span>
+  </>;
+  const look = "block min-w-0 rounded-lg border border-border bg-card p-3 text-left sm:p-4";
+  return onClick
+    ? <button type="button" title={hint} aria-pressed={pressed} onClick={onClick} className={`${look} transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${pressed ? "ring-1 ring-primary/50" : ""}`}>{body}</button>
+    : <div title={hint} className={look}>{body}</div>;
+}
 
 function getToken() {
   if (typeof window !== "undefined") {
@@ -198,8 +238,6 @@ function PlayTime({ row }: { row: Transaction }) {
     </div>
   );
 }
-
-const formatSignedRupees = (value: number) => `${value < 0 ? "−" : ""}₹${Math.abs(value).toFixed(2)}`;
 
 function getVendorIdFromToken(decoded: any): number | null {
   if (!decoded) return null;
@@ -250,8 +288,6 @@ export function TransactionTable() {
   const refreshRef = useRef<() => void>(() => {});
   useEffect(() => { if (refreshKey) refreshRef.current(); }, [refreshKey]);
   const [mobileLimit, setMobileLimit] = useState(MOBILE_PAGE_SIZE);
-  const [fromDate, setFromDate] = useState<string>(getMonthStartISODate());
-  const [toDate, setToDate] = useState<string>(getTodayISODate());
   const [appliedFromDate, setAppliedFromDate] = useState<string>(getMonthStartISODate());
   const [appliedToDate, setAppliedToDate] = useState<string>(getTodayISODate());
   // Until someone picks dates, the range is "this month to today" and moves on at midnight.
@@ -261,82 +297,30 @@ export function TransactionTable() {
   const isOwner = activeStaff?.role === "owner";
   const [editPayment, setEditPayment] = useState<EditTarget | null>(null);
   const [discarding, setDiscarding] = useState<{ ids: number[]; kept: number } | null>(null);
-  const [filters, setFilters] = useState({
-    modeOfPayment: null as string | null,
-    bookingType: null as string | null,
-    settlementStatus: null as string | null,
-  });
-  const [showFilter, setShowFilter] = useState(false);
-  const [showColumnSelector, setShowColumnSelector] = useState(false);
+  const [filters, setFilters] = useState<TransactionFilters>(NO_FILTERS);
   const [taxProfile, setTaxProfile] = useState<VendorTaxProfile | null>(null);
   const [deepLinkReady, setDeepLinkReady] = useState(false);
-  const [visibleColumns, setVisibleColumns] = useState<Record<ColumnKey, boolean>>({
-    bookingId: true,
-    slotDate: true,
-    slotTime: true,
-    userName: true,
-    amount: true,
-    appFeeAmount: true,
-    netAmount: true,
-    collectedBy: true,
-    hashOwesCafe: true,
-    modeOfPayment: true,
-    paymentUseCase: true,
-    bookingType: true,
-    settlementStatus: true,
-    sourceChannel: true,
-    staffName: true,
-    shiftStaff: true,
-    staffFamily: true,
-    breakup: true,
-    gst: true,
-    totalWithTax: true,
-  });
-
-  const cardVariants = {
-    hidden: { opacity: 0, y: 20 },
-    visible: { opacity: 1, y: 0 },
-  };
-
-  const tableVariants = {
-    hidden: { opacity: 0 },
-    visible: { opacity: 1 },
-  };
-
-  const boxVariants = {
-    hidden: { opacity: 1, scale: 0.5 },
-    visible: { opacity: 1, scale: 1 },
-    hover: { scale: 1.1 },
+  const [visibleColumns, setVisibleColumns] = useState<Record<ColumnKey, boolean>>(() => columnSet(USUAL_COLUMNS));
+  useEffect(() => { setVisibleColumns(savedColumns()); }, []);
+  const chooseColumns = (next: Record<ColumnKey, boolean>) => {
+    setVisibleColumns(next);
+    try { localStorage.setItem(COLUMNS_KEY, JSON.stringify(transactionColumns.map(({ key }) => key).filter((key) => next[key]))); } catch { /* Kept for this visit only. */ }
   };
 
   const filteredTransactions = useMemo(() => {
     // Ensure transactions is always an array before filtering
     if (!Array.isArray(transactions)) return [];
+    // "#1431" is how this page writes a booking, so it finds one too.
+    const wanted = searchTerm.trim().toLowerCase().replace(/^#/, "");
     return transactions.filter((t) => {
-      const isModeOfPaymentValid =
-        !filters.modeOfPayment ||
-        (t.modeOfPayment &&
-          t.modeOfPayment.toLowerCase().trim() ===
-            filters.modeOfPayment.toLowerCase().trim());
-
-      const isBookingTypeValid =
-        !filters.bookingType ||
-        (t.bookingType &&
-          t.bookingType.toLowerCase().trim() ===
-            filters.bookingType.toLowerCase().trim());
-
-      const isSettlementStatusValid =
-        !filters.settlementStatus ||
-        (t.settlementStatus &&
-          t.settlementStatus.toLowerCase().trim() ===
-            filters.settlementStatus.toLowerCase().trim());
-
       // Search term check (case-insensitive)
       const searchFields = [
         String(t.bookingId ?? ""),
         t.userName,
         t.modeOfPayment,
+        paidBy(t),
         t.bookingType,
+        chargeLabel(t),
         t.paymentUseCase || "",
         t.sourceChannel || "",
         t.staffName || "",
@@ -344,16 +328,10 @@ export function TransactionTable() {
       ].map((field) => String(field).toLowerCase()
       );
       const isSearchMatch = searchFields.some((field) =>
-        field.includes(searchTerm.toLowerCase())
+        field.includes(wanted)
       );
 
-      // Return true only if all filter conditions and search term match
-      return (
-        isModeOfPaymentValid &&
-        isBookingTypeValid &&
-        isSettlementStatusValid &&
-        isSearchMatch
-      );
+      return isSearchMatch && matchesFilters(t, filters);
     });
   }, [searchTerm, filters, transactions]);
 
@@ -393,8 +371,6 @@ export function TransactionTable() {
     const linkedSettle = readStringParam(searchParams, "settle", "");
 
     setSearchTerm(q);
-    setFromDate(linkedFrom);
-    setToDate(linkedTo);
     setAppliedFromDate(linkedFrom);
     setAppliedToDate(linkedTo);
     setFilters({
@@ -416,8 +392,6 @@ export function TransactionTable() {
   }, [today]);
 
   const applyRange = (from: string, to: string) => {
-    setFromDate(from);
-    setToDate(to);
     setAppliedFromDate(from);
     setAppliedToDate(to);
     setAutoRange(from === getMonthStartISODate() && to === getTodayISODate());
@@ -560,44 +534,7 @@ export function TransactionTable() {
     return taxable + getTransactionTax(t);
   };
 
-  const metrics = useMemo(() => {
-    if (!filteredTransactions.length) {
-      return {
-        total: 0,
-        appFeeTotal: 0,
-        netTotal: 0,
-        uniqueUsers: 0,
-        pendingSettlements: 0,
-        cashTransactions: 0,
-        cashPct: 0,
-      };
-    }
-
-    // Gross is what gamers actually paid. It used to add an estimated GST on
-    // top of every amount and count cafe wallet top-ups as sales, so money a
-    // gamer prepaid was counted again when they spent it.
-    const isPrepaidMovement = (t: Transaction) =>
-      t.source === "cafe_wallet" && ["wallet_topup", "wallet_refund"].includes(String(t.bookingType || ""));
-    const total = filteredTransactions.reduce(
-      (sum, t) => sum + (isPrepaidMovement(t) ? 0 : Number(t.amount || 0)),
-      0
-    );
-    const appFeeTotal = filteredTransactions.reduce(
-      (sum, t) => sum + Number(t.appFeeAmount || 0),
-      0
-    );
-    const netTotal = total - appFeeTotal;
-    const uniqueUsers = new Set(filteredTransactions.map((t) => t.userName)).size;
-    const pendingSettlements = filteredTransactions.filter(
-      (t) => String(t.settlementStatus || "").toLowerCase() === "pending"
-    ).length;
-    const cashTransactions = filteredTransactions.filter(
-      (t) => String(t.modeOfPayment || "").toLowerCase() === "cash"
-    ).length;
-    const cashPct = (cashTransactions / filteredTransactions.length) * 100;
-
-    return { total, appFeeTotal, netTotal, uniqueUsers, pendingSettlements, cashTransactions, cashPct };
-  }, [filteredTransactions, taxProfile]);
+  const totals = useMemo(() => transactionTotals(filteredTransactions, getTransactionTotalWithTax), [filteredTransactions, taxProfile]);
 
   async function downloadFilteredData() {
     if (!vendorId || downloading) return;
@@ -632,6 +569,7 @@ export function TransactionTable() {
       );
     } catch (error) {
       console.error("Settlement report download failed:", error);
+      toast.error("The report could not be downloaded. Please try again.");
     } finally {
       setDownloading(false);
     }
@@ -668,30 +606,31 @@ export function TransactionTable() {
       case "bookingId":
         return <TableCell className="whitespace-nowrap px-4 py-3 font-medium text-primary">{bookingLabel(charges) || "View"}</TableCell>;
       case "slotDate":
-        return <TableCell className="whitespace-nowrap px-4 py-3 text-muted-foreground">{transaction.slotDate}</TableCell>;
+        return <TableCell className="whitespace-nowrap px-4 py-3 text-muted-foreground">{shortDate(transaction.slotDate, today)}</TableCell>;
       case "slotTime":
         return <TableCell className="whitespace-nowrap px-4 py-3"><PlayTime row={transaction} /></TableCell>;
       case "userName":
-        return <TableCell className="whitespace-nowrap px-4 py-3 font-medium text-foreground"><GamerName userId={transaction.userId} name={transaction.userName} className="font-medium" /></TableCell>;
+        return <TableCell className="whitespace-nowrap px-4 py-3 font-medium text-foreground"><GamerName userId={transaction.userId} name={transaction.userName} className="font-medium" />
+          {transaction.staffFamily && !visibleColumns.staffFamily && <span className="mt-1 block text-xs font-normal text-muted-foreground">{transaction.staffFamily.staffName} pays ({transaction.staffFamily.relation.toLowerCase()})</span>}</TableCell>;
       case "amount":
-        return <TableCell className="px-4 py-3 text-right font-medium text-foreground">{formatSignedRupees(transaction.amount)}</TableCell>;
+        return <TableCell className="px-4 py-3 text-right font-medium tabular-nums text-foreground">{formatRupees(transaction.amount)}</TableCell>;
       case "appFeeAmount":
-  return (
-          <TableCell className="px-4 py-3 text-right text-muted-foreground">
-            ₹{Number(transaction.appFeeAmount || 0).toFixed(2)}
+        return (
+          <TableCell className="px-4 py-3 text-right tabular-nums text-muted-foreground">
+            {formatRupees(Number(transaction.appFeeAmount || 0))}
           </TableCell>
         );
       case "netAmount":
         return (
-          <TableCell className="px-4 py-3 text-right font-medium text-foreground">
-            {formatSignedRupees(Number(transaction.netAmount ?? (transaction.amount - (transaction.appFeeAmount || 0))))}
+          <TableCell className="px-4 py-3 text-right font-medium tabular-nums text-foreground">
+            {formatRupees(Number(transaction.netAmount ?? (transaction.amount - (transaction.appFeeAmount || 0))))}
           </TableCell>
         );
       case "collectedBy": {
         const who = settlementFields(transaction).collectedBy;
         return (
           <TableCell className="px-4 py-3">
-            <Badge variant="outline" className={who === "hash" ? "border-sky-400/50 text-sky-600 dark:text-sky-300" : "border-zinc-300 text-zinc-700 dark:border-zinc-500/70 dark:text-zinc-300"}>
+            <Badge variant="outline" className={who === "hash" ? "border-primary/40 text-primary" : "border-border text-muted-foreground"}>
               {who === "hash" ? "Hash" : "Cafe"}
             </Badge>
           </TableCell>
@@ -700,17 +639,17 @@ export function TransactionTable() {
       case "hashOwesCafe": {
         const owed = transaction.source === "cafe_wallet" ? 0 : settlementFields(transaction).hashOwesCafe;
         return (
-          <TableCell className={`px-4 py-3 text-right ${owed < 0 ? "text-rose-500" : "text-zinc-700 dark:text-zinc-300"}`}>
-            {owed < 0 ? "−" : ""}₹{Math.abs(owed).toFixed(2)}
+          <TableCell className={`px-4 py-3 text-right tabular-nums ${owed < 0 ? "text-red-400" : "text-foreground"}`}>
+            {formatRupees(owed)}
           </TableCell>
         );
       }
       case "modeOfPayment":
         return (
           <TableCell className="px-4 py-3">
-            <span className="inline-flex items-center gap-2 whitespace-nowrap">
-              <Badge variant="secondary" className="bg-muted/80 text-foreground">{transaction.modeOfPayment}</Badge>
-              {editButton(charges)}
+            <span className="inline-flex items-center gap-1 whitespace-nowrap text-foreground">
+              {transaction.modeOfPayment}
+              {editButton(charges, true)}
             </span>
           </TableCell>
         );
@@ -729,34 +668,13 @@ export function TransactionTable() {
           </TableCell>
         );
       case "settlementStatus":
-        return (
-          <TableCell className="px-4 py-3">
-            <Badge
-              variant={
-                transaction.settlementStatus === "done"
-                  ? "default"
-                  : transaction.settlementStatus === "pending"
-                  ? "secondary"
-                  : "outline"
-              }
-              className={
-                transaction.settlementStatus === "done"
-                  ? "border-emerald-500/30 bg-emerald-500/20 text-emerald-400"
-                  : transaction.settlementStatus === "pending"
-                  ? "border-amber-500/30 bg-amber-500/20 text-amber-400"
-                  : "border-border text-muted-foreground"
-              }
-            >
-              {transaction.settlementStatus}
-            </Badge>
-          </TableCell>
-        );
+        return <TableCell className="px-4 py-3"><StatusBadge status={transaction.settlementStatus} /></TableCell>;
       case "sourceChannel":
         return <TableCell className="px-4 py-3 text-muted-foreground">{transaction.sourceChannel || "-"}</TableCell>;
       case "staffName":
-        return <TableCell className="px-4 py-3 text-muted-foreground">{transaction.staffName || "-"}</TableCell>;
+        return <TableCell className="whitespace-nowrap px-4 py-3 text-muted-foreground">{transaction.staffName || "—"}</TableCell>;
       case "shiftStaff":
-        return <TableCell className="px-4 py-3 text-muted-foreground">{transaction.shiftStaff ? `${transaction.shiftStaff}'s shift` : "No shift"}</TableCell>;
+        return <TableCell className="whitespace-nowrap px-4 py-3 text-muted-foreground">{transaction.shiftStaff ? `${transaction.shiftStaff}'s shift` : "No shift"}</TableCell>;
       case "staffFamily":
         return (
           <TableCell className="whitespace-nowrap px-4 py-3 text-muted-foreground">
@@ -781,8 +699,8 @@ export function TransactionTable() {
       case "totalWithTax":
         return (
           <TableCell className="px-4 py-3 text-right font-semibold tabular-nums text-foreground">
-            {formatSignedRupees(transaction.totalWithTax || getTransactionTotalWithTax(transaction))}
-            {foodDiscount(charges) > 0 && <span className="mt-1 block whitespace-nowrap text-xs font-normal text-muted-foreground">{formatSignedRupees(foodDiscount(charges))} discount</span>}
+            {formatRupees(transaction.totalWithTax || getTransactionTotalWithTax(transaction))}
+            {foodDiscount(charges) > 0 && <span className="mt-1 block whitespace-nowrap text-xs font-normal text-muted-foreground">{formatRupees(foodDiscount(charges))} discount</span>}
           </TableCell>
         );
       default:
@@ -791,13 +709,14 @@ export function TransactionTable() {
   };
 
   /** Edit button for money taken at the desk; nothing for online, wallet, pass or credit payments. */
-  const editButton = (charges: Transaction[]) => {
+  const editButton = (charges: Transaction[], iconOnly = false) => {
     // Bookings of one visit may be paid in different shifts: each is edited from the opened bill.
     const target = can("wallet.refund") && visitParts(charges).length === 1 ? editTarget(charges) : null;
     return target && (
-      <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" aria-label={`Edit payment of ${charges[0].userName}`}
+      <Button size="sm" variant={iconOnly ? "ghost" : "outline"} className={iconOnly ? "h-8 w-8 p-0 text-muted-foreground hover:text-foreground" : "h-7 gap-1 px-2 text-xs"}
+        title="Edit payment" aria-label={`Edit payment of ${charges[0].userName}`}
         onClick={(event) => { event.stopPropagation(); setOpenBill(null); setEditPayment(target); }}>
-        <Pencil className="h-3 w-3" />Edit payment
+        <Pencil className="h-3.5 w-3.5" />{!iconOnly && "Edit payment"}
       </Button>
     );
   };
@@ -817,344 +736,100 @@ export function TransactionTable() {
     );
   };
 
-  const getSettlementBadgeClass = (status: string) => {
-    const normalized = String(status || "").toLowerCase();
-    if (normalized === "done") {
-      return "border-emerald-500/30 bg-emerald-500/20 text-emerald-400";
-    }
-    if (normalized === "pending") {
-      return "border-amber-500/30 bg-amber-500/20 text-amber-400";
-    }
-    return "border-border text-muted-foreground";
-  };
-
-  if (boolTrans) {
-    return <SectionSkeleton variant="table" rows={8} label="Loading transactions…" />;
-  }
-
-  const reportTabs=<nav className="flex flex-wrap gap-2 border-b pb-2" aria-label="Transaction report views"><Button variant={reportView==='bookings'?'secondary':'ghost'} onClick={()=>setReportView('bookings')}>Booking transactions</Button><Button variant={reportView==='settlement'?'secondary':'ghost'} onClick={()=>setReportView('settlement')}>Settlement</Button><Button variant={reportView==='ledger'?'secondary':'ghost'} onClick={()=>setReportView('ledger')}>Money & wallet ledger</Button><Button variant={reportView==='shifts'?'secondary':'ghost'} onClick={()=>setReportView('shifts')}>Shifts & cash drawer</Button><Button variant={reportView==='family'?'secondary':'ghost'} onClick={()=>setReportView('family')}>Staff family</Button>{isOwner&&<Button variant={reportView==='discarded'?'secondary':'ghost'} onClick={()=>setReportView('discarded')}>Discarded</Button>}{vendorId && <HistoryImport key={vendorId} vendor={vendorId} />}</nav>;
-  if(reportView==='settlement')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}<div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">Date-wise settlement for {appliedFromDate} to {appliedToDate}. Change the dates on Booking transactions.</p><Button variant="outline" onClick={()=>downloadFilteredData()} disabled={downloading}><Download className="h-4 w-4 mr-2" />{downloading?"Preparing...":"Download report"}</Button></div><SettlementSummaryPanel vendorId={vendorId} from={appliedFromDate} to={appliedToDate}/></div>;
-  if(reportView==='family')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}<p className="text-sm text-muted-foreground">Family of the owner and staff, {appliedFromDate} to {appliedToDate}. Change the dates on Booking transactions.</p>{loadError&&<div role="alert" className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300"><span>{loadError}</span><Button size="sm" variant="outline" onClick={()=>setReloadKey(k=>k+1)}>Retry</Button></div>}{(!loadError||transactions.length>0)&&<StaffFamilyReport rows={transactions}/>}</div>;
+  const reportTabs=<nav className="flex shrink-0 gap-2 overflow-x-auto border-b pb-2 md:flex-wrap md:overflow-visible [&>*]:shrink-0" aria-label="Transaction report views"><Button variant={reportView==='bookings'?'secondary':'ghost'} onClick={()=>setReportView('bookings')}>Booking transactions</Button><Button variant={reportView==='settlement'?'secondary':'ghost'} onClick={()=>setReportView('settlement')}>Settlement</Button><Button variant={reportView==='ledger'?'secondary':'ghost'} onClick={()=>setReportView('ledger')}>Money & wallet ledger</Button><Button variant={reportView==='shifts'?'secondary':'ghost'} onClick={()=>setReportView('shifts')}>Shifts & cash drawer</Button><Button variant={reportView==='family'?'secondary':'ghost'} onClick={()=>setReportView('family')}>Staff family</Button>{isOwner&&<Button variant={reportView==='discarded'?'secondary':'ghost'} onClick={()=>setReportView('discarded')}>Discarded</Button>}{vendorId && <HistoryImport key={vendorId} vendor={vendorId} />}</nav>;
+  if(reportView==='settlement')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}<div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">Date-wise settlement: {rangeLabel(appliedFromDate, appliedToDate, today)}. Change the dates on Booking transactions.</p><Button variant="outline" onClick={()=>downloadFilteredData()} disabled={downloading}><Download className="h-4 w-4 mr-2" />{downloading?"Preparing...":"Download report"}</Button></div><SettlementSummaryPanel vendorId={vendorId} from={appliedFromDate} to={appliedToDate}/></div>;
+  if(reportView==='family')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}<p className="text-sm text-muted-foreground">Family of the owner and staff: {rangeLabel(appliedFromDate, appliedToDate, today)}. Change the dates on Booking transactions.</p>{loadError&&<div role="alert" className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300"><span>{loadError}</span><Button size="sm" variant="outline" onClick={()=>setReloadKey(k=>k+1)}>Retry</Button></div>}{boolTrans?<SectionSkeleton variant="table" rows={6} label="Loading transactions…" />:(!loadError||transactions.length>0)&&<StaffFamilyReport rows={transactions}/>}</div>;
   if(reportView==='discarded'&&isOwner)return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}{vendorId&&<DiscardedEntries key={vendorId} vendorId={vendorId} onRestored={()=>setRefreshKey((key)=>key+1)}/>}</div>;
   if(reportView==='shifts')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}{vendorId&&<ShiftReport key={vendorId} vendorId={vendorId}/>}</div>;
   if(reportView==='ledger')return <div className="space-y-4 overflow-y-auto p-2">{reportTabs}{vendorId&&<CafeAuditPanel key={vendorId} vendorId={vendorId}/>}</div>;
+  if (boolTrans) return <div className="flex h-full min-h-0 w-full min-w-0 flex-col gap-3">{reportTabs}<SectionSkeleton variant="table" rows={8} label="Loading transactions…" /></div>;
+  // Nothing came back from the server: say so instead of showing zeros.
+  const unknown = Boolean(loadError) && transactions.length === 0;
+  const narrowed = Boolean(searchTerm.trim() || filters.modeOfPayment || filters.bookingType || filters.settlementStatus);
+  const emptyNote = (
+    <div className="flex flex-col items-center gap-3 px-4 py-12 text-center text-sm text-muted-foreground">
+      <p>{unknown ? "Transactions are not loaded." : narrowed && transactions.length ? "No transaction matches this search and filter." : "No transactions in these dates."}</p>
+      {narrowed && transactions.length > 0 && <Button size="sm" variant="outline" onClick={() => { setSearchTerm(""); setFilters(NO_FILTERS); }}>Clear search and filters</Button>}
+    </div>
+  );
   return (
-    <div className="flex h-full min-h-0 w-full min-w-0 flex-col gap-3 overflow-hidden sm:gap-3">
+    <div className="flex w-full min-w-0 flex-col gap-3 md:h-full md:min-h-0 md:overflow-hidden">
       {reportTabs}
       {loadError && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300">
           <span>
             {loadError}
-            {transactions.length > 0 ? " Showing the last loaded figures." : " The figures below are not your real totals."}
+            {transactions.length > 0 ? " Showing the last loaded figures." : ""}
           </span>
           <Button size="sm" variant="outline" onClick={() => setReloadKey((k) => k + 1)}>Retry</Button>
         </div>
       )}
       {appliedToDate < today && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-foreground">
-          <span>These figures stop at {appliedToDate}. Payments after that, including today&apos;s ({today}), are not counted.</span>
+          <span>These figures stop at {shortDate(appliedToDate, today)}. Payments after that, including today&apos;s, are not counted.</span>
           <Button size="sm" variant="outline" onClick={() => applyRange(appliedFromDate, today)}>Include today</Button>
         </div>
       )}
-      {/* <CHANGE> Updated metric cards to use default card styling instead of colorful gradients */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
-        <motion.div
-          variants={cardVariants}
-          initial="hidden"
-          animate="visible"
-          transition={{ duration: 0.3, delay: 0 }}
-        >
-          <Card className="gaming-kpi-card">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 sm:pb-2">
-              <CardTitle className="dash-kpi-label">
-                Gross Revenue
-              </CardTitle>
-              <DollarSignIcon className="h-4 w-4 text-emerald-400" />
-            </CardHeader>
-            <CardContent>
-              <div className="dash-kpi-value !text-base sm:!text-2xl">
-                ₹{metrics.total.toFixed(2)}
-              </div>
-              <p className="text-xs text-emerald-400 sm:text-xs">
-                App Fee: ₹{metrics.appFeeTotal.toFixed(2)} · Net: ₹{metrics.netTotal.toFixed(2)}
-              </p>
-            </CardContent>
-          </Card>
-        </motion.div>
-
-        <motion.div
-          variants={cardVariants}
-          initial="hidden"
-          animate="visible"
-          transition={{ duration: 0.3, delay: 0.1 }}
-        >
-          <Card className="gaming-kpi-card">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 sm:pb-2">
-              <CardTitle className="dash-kpi-label">
-                Unique Users
-              </CardTitle>
-              <UserIcon className="h-4 w-4 text-primary" />
-            </CardHeader>
-            <CardContent>
-              <div className="dash-kpi-value !text-base sm:!text-2xl">
-                {metrics.uniqueUsers}
-              </div>
-
-            </CardContent>
-          </Card>
-        </motion.div>
-
-        <motion.div
-          variants={cardVariants}
-          initial="hidden"
-          animate="visible"
-          transition={{ duration: 0.3, delay: 0.2 }}
-        >
-          <Card className="gaming-kpi-card">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 sm:pb-2">
-              <CardTitle className="dash-kpi-label">
-                Pending Settlements
-              </CardTitle>
-              <ClockIcon className="h-4 w-4 text-amber-400" />
-            </CardHeader>
-            <CardContent>
-              <div className="dash-kpi-value !text-base sm:!text-2xl">
-                {metrics.pendingSettlements}
-              </div>
-
-            </CardContent>
-          </Card>
-        </motion.div>
-
-        <motion.div
-          variants={cardVariants}
-          initial="hidden"
-          animate="visible"
-          transition={{ duration: 0.3, delay: 0.3 }}
-        >
-          <Card className="gaming-kpi-card">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 sm:pb-2">
-              <CardTitle className="dash-kpi-label">
-                Cash Transactions
-              </CardTitle>
-              <CreditCardIcon className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="dash-kpi-value !text-base sm:!text-2xl">
-                {metrics.cashTransactions}
-              </div>
-              <p className="text-xs text-muted-foreground sm:text-xs">
-                {metrics.cashPct.toFixed(1)}
-                % of total
-              </p>
-            </CardContent>
-          </Card>
-        </motion.div>
+      <div className="grid shrink-0 grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
+        <Figure label="Gross revenue" icon={IndianRupee} value={unknown ? "—" : formatRupees(totals.gross)}
+          note={unknown ? "Not loaded" : totals.appFee ? `${formatRupees(totals.net)} after ${formatRupees(totals.appFee)} app fee` : "No app fee"}
+          hint="Every sale in these dates, money still to be collected included. Wallet top-ups are not counted: they become a sale when the gamer spends them." />
+        <Figure label="Still to collect" icon={Clock} alert={totals.owed > 0} value={unknown ? "—" : formatRupees(totals.owed)}
+          note={unknown ? "Not loaded" : totals.owedBills ? `${totals.owedBills} ${totals.owedBills === 1 ? "bill" : "bills"}` : "All collected"}
+          hint="Bills of these dates that are not paid yet. Tap to list them." pressed={filters.settlementStatus === "owed"}
+          onClick={() => setFilters((now) => ({ ...now, settlementStatus: now.settlementStatus === "owed" ? null : "owed" }))} />
+        <Figure label="Cash sales" icon={Banknote} value={unknown ? "—" : formatRupees(totals.cash)}
+          note={unknown ? "Not loaded" : totals.cashShare === null ? "—" : `${totals.cashShare}% of gross`}
+          hint="Sales paid in cash. Wallet top-ups and drawer money are under Shifts & cash drawer." />
+        <Figure label="Gamers" icon={Users} value={unknown ? "—" : totals.gamers.toLocaleString("en-IN")}
+          note={unknown ? "Not loaded" : `${bills.length.toLocaleString("en-IN")} ${bills.length === 1 ? "bill" : "bills"}`}
+          hint="Different gamers with a bill in these dates." />
       </div>
 
-      {/* <CHANGE> Updated search bar and buttons for better responsiveness */}
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, delay: 0.4 }}
-        className="dashboard-toolbar shrink-0 flex-col items-stretch gap-2 md:flex-row md:items-center"
-      >
-        <div className="relative min-w-0 flex-1 md:min-w-[220px]">
-          <SearchIcon data-search-icon="" aria-hidden="true" className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input data-search-input=""
-            placeholder="Search transactions..."
-            className="dashboard-module-input h-10 w-full pl-10 text-sm"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
+      <div className="flex shrink-0 flex-col gap-2 md:flex-row md:items-center">
+        <div className="relative min-w-0 flex-1">
+          <Search data-search-icon="" aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input data-search-input="" aria-label="Search transactions" placeholder="Search gamer, booking or staff"
+            className="dashboard-module-input h-10 w-full pl-10 text-sm" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:flex md:flex-wrap">
-          <Input
-            type="date"
-            value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
-            className="dashboard-module-input col-span-1 h-10 w-full text-xs sm:text-sm md:w-[150px]"
-          />
-          <Input
-            type="date"
-            value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
-            className="dashboard-module-input col-span-1 h-10 w-full text-xs sm:text-sm md:w-[150px]"
-          />
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            initial="hidden"
-            animate="visible"
-            variants={boxVariants}
-            transition={{ duration: 0.1 }}
-            className="dashboard-action-button col-span-2 min-h-10 text-xs sm:col-span-1 sm:text-sm md:col-auto"
-            onClick={() => {
-              if (!fromDate || !toDate) return;
-              if (fromDate > toDate) return;
-              applyRange(fromDate, toDate);
-            }}
-          >
-            <span>Apply Range</span>
-          </motion.button>
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            initial="hidden"
-            animate="visible"
-            variants={boxVariants}
-            transition={{ duration: 0.1 }}
-            className="dashboard-action-button col-span-1 min-h-10 text-xs sm:text-sm md:col-auto"
-            onClick={() => setShowColumnSelector((prev) => !prev)}
-          >
-            <span>Columns</span>
-          </motion.button>
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            initial="hidden"
-            animate="visible"
-            variants={boxVariants}
-            transition={{ duration: 0.1 }}
-            className="dashboard-action-button col-span-1 min-h-10 text-xs sm:text-sm md:col-auto"
-            onClick={() => setShowFilter(!showFilter)}
-          >
-            <FilterIcon className="h-4 w-4 mr-2" />
-            <span>Filter</span>
-          </motion.button>
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            initial="hidden"
-            animate="visible"
-            variants={boxVariants}
-            transition={{ duration: 0.2 }}
-            className="dashboard-action-button col-span-2 min-h-10 text-xs sm:col-span-1 sm:text-sm md:col-auto"
-            onClick={() => void downloadFilteredData()}
-            disabled={downloading}
-            title="Excel settlement report for the selected dates: summary, settlement, ledger and every transaction"
-          >
-            <Download className="h-4 w-4 mr-2" />
-            <span>{downloading ? "Preparing..." : "Download"}</span>
-          </motion.button>
+        <div className="grid grid-cols-3 gap-2 md:flex">
+          <DateRangeButton from={appliedFromDate} to={appliedToDate} today={today} onApply={applyRange} />
+          <FilterButton rows={transactions} filters={filters} onChange={setFilters} />
+          <ColumnsButton columns={transactionColumns} visible={visibleColumns} onChange={chooseColumns} onReset={() => chooseColumns(columnSet(USUAL_COLUMNS))} />
+          <Button variant="outline" className="h-10 min-w-0 justify-center gap-2 px-3 text-sm" onClick={() => void downloadFilteredData()} disabled={downloading}
+            title="Excel settlement report for these dates: summary, settlement, ledger and every transaction. Search and filters do not change it.">
+            <Download className="h-4 w-4 shrink-0" /><span className="truncate">{downloading ? "Preparing…" : "Download"}</span>
+          </Button>
         </div>
-      </motion.div>
+      </div>
+      <ActiveFilters rows={transactions} filters={filters} onChange={setFilters} />
 
-      {showColumnSelector && (
-        <div
-          className="fixed inset-0 z-40 md:static md:bg-transparent bg-black/60 backdrop-blur-sm"
-          onClick={() => setShowColumnSelector(false)}
-        >
-          <div
-            className="dashboard-module-surface fixed inset-x-2 bottom-2 top-20 shrink-0 overflow-y-auto rounded-lg border p-3 md:static md:max-h-none md:overflow-visible"
-            onClick={(e) => e.stopPropagation()}
-          >
-          <div className="mb-2 flex items-center justify-between">
-            <p className="text-sm font-semibold text-foreground">Show/Hide Columns</p>
-            <div className="flex flex-wrap justify-end gap-2">
-              <button
-                type="button"
-                className="rounded border px-2 py-1 text-xs border-border text-foreground hover:bg-muted"
-                onClick={() => {
-                  setVisibleColumns((prev) => {
-                    const next = { ...prev };
-                    transactionColumns.forEach((col) => { next[col.key] = true; });
-                    return next;
-                  });
-                }}
-              >
-                Select All
-              </button>
-              <button
-                type="button"
-                className="rounded border px-2 py-1 text-xs border-border text-foreground hover:bg-muted"
-                onClick={() => {
-                  setVisibleColumns((prev) => {
-                    const next = { ...prev };
-                    transactionColumns.forEach((col) => { next[col.key] = false; });
-                    return next;
-                  });
-                }}
-              >
-                Unselect All
-              </button>
-              <button
-                type="button"
-                className="rounded border px-2 py-1 text-xs border-border text-foreground hover:bg-muted"
-                onClick={() => setShowColumnSelector(false)}
-              >
-                Close
-              </button>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-4">
-            {transactionColumns.map((col) => (
-              <label key={col.key} className="flex items-center gap-2 text-xs text-foreground">
-                <input
-                  type="checkbox"
-                  checked={visibleColumns[col.key]}
-                  onChange={() => {
-                    setVisibleColumns((prev) => ({
-                      ...prev,
-                      [col.key]: !prev[col.key],
-                    }));
-                  }}
-                />
-                {col.label}
-              </label>
-            ))}
-          </div>
-          </div>
-        </div>
-      )}
-
-      <FilterComponent
-        filters={filters}
-        setFilters={setFilters}
-        showFilter={showFilter}
-        setShowFilter={setShowFilter}
-      />
-
-      <div className="md:hidden space-y-3 overflow-y-auto pr-1">
-        {filteredTransactions.length === 0 ? (
-          <MobileCompactCard className="p-4 text-sm border-border bg-muted/40 text-muted-foreground">
-            No transactions found for selected filters.
-          </MobileCompactCard>
-        ) : (
+      <div className="space-y-2 md:hidden">
+        {!bills.length ? emptyNote : (
           <>
           {bills.slice(0, mobileLimit).map((bill) => { const transaction = bill.summary; return (
             <MobileCompactCard key={`mobile_txn_${bill.key}`}>
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-sm font-semibold text-foreground">{transaction.userName || "Unknown"}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {bookingLabel(bill.charges) ? `Booking ${bookingLabel(bill.charges)} · ` : ""}{transaction.slotDate}
-                  </p>
-                  <div className="mt-1.5"><PlayTime row={transaction} /></div>
-                  {transaction.staffFamily && <p className="text-xs text-foreground">{transaction.staffFamily.staffName} pays ({transaction.staffFamily.relation.toLowerCase()})</p>}
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-foreground">{transaction.userName || "Unknown"}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{transaction.label || transaction.bookingType || "—"} · {transaction.modeOfPayment || "—"}</p>
                 </div>
-                <Badge variant="outline" className={`text-xs ${getSettlementBadgeClass(transaction.settlementStatus)}`}>
-                  {transaction.settlementStatus || "-"}
-                </Badge>
-              </div>
-              <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                <div className="rounded-md border border-border bg-muted/40 p-2">
-                  <p className="text-muted-foreground">Total</p>
-                  <p className="font-semibold text-foreground">{formatSignedRupees(transaction.totalWithTax || getTransactionTotalWithTax(transaction))}</p>
-                  {foodDiscount(bill.charges) > 0 && <p className="text-muted-foreground">{formatSignedRupees(foodDiscount(bill.charges))} discount</p>}
-                </div>
-                <div className="rounded-md border border-border bg-muted/40 p-2">
-                  <p className="text-muted-foreground">App Fee</p>
-                  <p className="font-semibold text-foreground">₹{Number(transaction.appFeeAmount || 0).toFixed(2)}</p>
-                </div>
-                <div className="rounded-md border border-border bg-muted/40 p-2">
-                  <p className="text-muted-foreground">Payment</p>
-                  <p className="font-semibold text-foreground">{transaction.modeOfPayment || "-"}</p>
-                </div>
-                <div className="rounded-md border border-border bg-muted/40 p-2">
-                  <p className="text-muted-foreground">For</p>
-                  <p className="font-semibold text-foreground">{transaction.label || transaction.bookingType || "-"}</p>
+                <div className="shrink-0 text-right">
+                  <p className="text-sm font-semibold tabular-nums text-foreground">{formatRupees(transaction.totalWithTax || getTransactionTotalWithTax(transaction))}</p>
+                  {foodDiscount(bill.charges) > 0 && <p className="text-xs text-muted-foreground">{formatRupees(foodDiscount(bill.charges))} discount</p>}
+                  <div className="mt-1"><StatusBadge status={transaction.settlementStatus} /></div>
                 </div>
               </div>
-              <div className="mt-2 flex flex-wrap justify-end gap-2">
-                {editButton(bill.charges)}
-                <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => showBill(bill)}>Bill &amp; players</Button>
+              <div className="mt-2"><PlayTime row={transaction} /></div>
+              {transaction.staffFamily && <p className="mt-1 text-xs text-foreground">{transaction.staffFamily.staffName} pays ({transaction.staffFamily.relation.toLowerCase()})</p>}
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">
+                  {[bookingLabel(bill.charges), shortDate(transaction.slotDate, today), Number(transaction.appFeeAmount) ? `App fee ${formatRupees(Number(transaction.appFeeAmount))}` : ""].filter(Boolean).join(" · ")}
+                </p>
+                <div className="flex gap-2">
+                  {editButton(bill.charges)}
+                  <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => showBill(bill)}>Bill &amp; players</Button>
+                </div>
               </div>
             </MobileCompactCard>
           ); })}
@@ -1167,23 +842,16 @@ export function TransactionTable() {
         )}
       </div>
 
-      {/* <CHANGE> Updated table styling to match Figma reference with proper dark theme */}
-      <motion.div
-        variants={tableVariants}
-        initial="hidden"
-        animate="visible"
-        transition={{ duration: 0.3, delay: 0.5 }}
-        className="dashboard-module-surface relative hidden min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border md:flex"
-      >
+      <div className="dashboard-module-surface relative hidden min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border md:flex">
         {/* The table scrolls inside this box only; its own 70vh limit used to push the last row off the screen. */}
         <div className="min-h-0 w-full [&>.dashboard-table-wrap]:h-full [&>.dashboard-table-wrap]:max-h-none">
-          <Table className="min-w-[1700px]">
+          <Table className="min-w-full">
             <TableHeader className="dashboard-module-table-head sticky top-0 backdrop-blur-sm">
               <TableRow className="hover:bg-transparent border-border">
                 {transactionColumns
                   .filter((col) => visibleColumns[col.key])
                   .map((col) => (
-                    <TableHead key={col.key} className="px-4 py-3 font-semibold text-white">
+                    <TableHead key={col.key} className={`whitespace-nowrap px-4 py-3 font-semibold ${RIGHT_ALIGNED.has(col.key) ? "text-right" : ""}`}>
                       {col.key === "breakup" ? (
                         <span className="group relative inline-flex items-center gap-1">
                           <span>{col.label}</span>
@@ -1202,8 +870,10 @@ export function TransactionTable() {
               </TableRow>
             </TableHeader>
             <TableBody>
+              {!bills.length && <TableRow className="hover:bg-transparent"><TableCell colSpan={transactionColumns.length} className="p-0">{emptyNote}</TableCell></TableRow>}
               {Array.from(billsByDate, ([slotDate, dayBills]) => {
                 const dayTotal = dayBills.reduce((sum, bill) => sum + bill.charges.reduce((part, charge) => part + getTransactionTotalWithTax(charge), 0), 0);
+                const topUps = dayBills.reduce((sum, bill) => sum + bill.charges.reduce((part, charge) => part + (isPrepaidMovement(charge) ? getTransactionTotalWithTax(charge) : 0), 0), 0);
                 const visibleCols = transactionColumns.filter((col) => visibleColumns[col.key]);
                 const expanded = expandedDates.includes(slotDate);
                 return (
@@ -1211,11 +881,11 @@ export function TransactionTable() {
                     <TableRow className="border-border bg-muted/40 hover:bg-muted/70">
                       <TableCell colSpan={Math.max(visibleCols.length, 1)} className="whitespace-nowrap px-4 py-2.5">
                         <button type="button" onClick={() => toggleDateExpand(slotDate)} className="inline-flex items-center gap-2 text-left font-medium text-foreground"
-                          aria-expanded={expanded} aria-label={`Toggle transactions for ${slotDate}`}>
+                          aria-expanded={expanded} aria-label={`${expanded ? "Hide" : "Show"} transactions of ${dayTitle(slotDate, today)}`}>
                           <ChevronRight aria-hidden="true" className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ${expanded ? "rotate-90" : ""}`} />
-                          <span>{slotDate}</span>
-                          <span className={`font-semibold tabular-nums ${dayTotal < 0 ? "text-red-400" : ""}`}>{formatSignedRupees(dayTotal)}</span>
-                          <span className="text-xs font-normal text-muted-foreground">{dayBills.length} {dayBills.length === 1 ? "entry" : "entries"}</span>
+                          <span>{dayTitle(slotDate, today)}</span>
+                          <span className={`font-semibold tabular-nums ${dayTotal < 0 ? "text-red-400" : ""}`}>{formatRupees(dayTotal)}</span>
+                          <span className="text-xs font-normal text-muted-foreground">{dayBills.length} {dayBills.length === 1 ? "entry" : "entries"}{topUps ? ` · includes ${formatRupees(topUps)} wallet top-ups` : ""}</span>
                         </button>
                       </TableCell>
                     </TableRow>
@@ -1233,7 +903,7 @@ export function TransactionTable() {
             </TableBody>
           </Table>
         </div>
-      </motion.div>
+      </div>
       <BookingBillDialog vendorId={vendorId} charges={openCharges.length ? openCharges : null} totalOf={getTransactionTotalWithTax}
         actions={(charges) => <>{discardButton(charges)}{editButton(charges)}</>} onClose={() => setOpenBill(null)} />
       <EditPaymentDialog vendorId={vendorId} target={editPayment} onClose={() => setEditPayment(null)}
