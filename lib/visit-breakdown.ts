@@ -16,7 +16,7 @@ export type VisitPlayer = {
   /** Checked out while the others played on. `paid_by` is the friend who pays their part. */
   left_early?: boolean; paid_by?: number | null; paying_for?: { position: number; amount: number }[]
 }
-export type VisitLine = { kind: string; amount: number; positions?: number[]; booking_id?: number; start?: string | null; end?: string | null; for_player?: boolean; /** Set while the extra time is still running. */ minutes?: number }
+export type VisitLine = { kind: string; amount: number; positions?: number[]; booking_id?: number; start?: string | null; end?: string | null; for_player?: boolean; /** Extra time when players stayed for different times. */ parts?: { position: number; amount: number }[]; /** Set while the extra time is still running. */ minutes?: number }
 export type Visit = {
   booking_ids: number[]; state: VisitState; start: string; booked_end: string; ended_at: string | null
   players: VisitPlayer[]; lines: VisitLine[]; total: number; due: number
@@ -43,6 +43,8 @@ export function playerTimes(player: Pick<VisitPlayer, "check_in" | "check_out" |
 export function lineText(line: VisitLine, visit: Visit, show: (clock: string) => string): { title: string; detail: string } {
   const at = (iso?: string | null) => show(clockFromIso(iso))
   const people = line.positions?.length || 0
+  const who = (position: number) => visit.players.find(one => one.position === position)?.name || `Player ${position}`
+  if (line.parts) return { title: "Extra time", detail: line.parts.map(one => `${who(one.position)} ₹${Math.round(one.amount).toLocaleString("en-IN")}`).join(", ") }
   const each = people ? line.amount / people : 0
   const detail = people > 1 ? `${people} players, ${Number.isInteger(each) ? "" : "about "}₹${Math.round(each).toLocaleString("en-IN")} each` : ""
   if (line.kind === "play") return { title: `Booked ${at(line.start)} – ${at(line.end)}`, detail }

@@ -38,3 +38,18 @@ test('a check out needs a payment or a friend, and sends exactly the shown amoun
   same(m.checkoutBody({...base,pay:'split',split:{cash:'100',upi:'30'}}).payments.map(p=>[p.mode,p.amount]),[['cash',100],['upi',30]])
   assert.equal(m.nameList(['Abhay','Panav','Jeel']),'Abhay, Panav and Jeel')
 })
+
+test('each player is asked for their own extra time, and only for the minutes they stayed',()=>{
+  const roster=[1,3].map(position=>({key:String(position),position,name:`P${position}`}))
+  same(m.payingPlayers(roster,visit,{1:84,3:28}).map(p=>p.own),[445,259])
+  const left={3:'2027-01-02T05:26',5:'2027-01-02T05:14'}
+  assert.equal(m.leftQuery(left),'3@2027-01-02T05:26,5@2027-01-02T05:14')
+  assert.equal(m.leftQuery({}),'')
+  same(m.leftBody(left)[1],{player:5,left_at:'2027-01-02T05:14'})
+})
+
+test('a player can leave now and pay at the end',()=>{
+  const input={chosen:[5],quote,pay:'later',friend:null,split:{},roundOff:false,requestId:'r'}
+  assert.equal(m.checkoutProblem(input),null)
+  same(m.checkoutBody(input),{players:[5],left_at:quote.left_at,expected_total:130,request_id:'r',pay_later:true})
+})

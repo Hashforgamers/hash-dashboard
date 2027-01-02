@@ -9,7 +9,8 @@ import { billFormatter, canRoundOff, chargeUnmetered, collectLabel, kioskDueWith
 import { useState, useEffect, useRef } from "react";
 import { BOOKING_URL } from "@/src/config/env";
 import SplitPaymentInput from "./split-payment-input";
-import { payingPlayers } from "@/lib/player-checkout";
+import { leftBody, leftQuery, payingPlayers, stillPlaying } from "@/lib/player-checkout";
+import { LeftTimes } from "./dashboard/left-times";
 import { useVisitBreakdown } from "./dashboard/visit-breakdown";
 import { draftUsesCredit, rosterPlayers, splitState, takeParts, type PaymentPart, type SplitDraft, type SplitMode, type SplitPlayer } from "@/lib/split-payment";
 import { playersUrl } from "@/lib/session-players";
@@ -78,6 +79,8 @@ interface OvertimeQuote {
   players?: number;
   // Each player's equal share of `amount`.
   amount_per_player?: number;
+  /** Each player's own extra time, by the minutes they stayed. */
+  by_player?: { position: number; amount: number }[];
   // false: the cafe chose not to charge extra time (Settings > Session timing).
   charge_extra_time?: boolean;
   // Most extra minutes staff may leave uncharged; 0 or missing = switched off.
@@ -131,6 +134,9 @@ interface ReleaseQuote {
   refund_method: string;
   recorded: { mode: string; amount: number } | null;
 }
+
+/** Each player of a PC group has their own PC, ended on its own. */
+const isPcGroup = (slot: any) => String(slot?.squadDetails?.console_group || slot?.consoleType || "").toLowerCase().startsWith("pc");
 
 const istDate = (naive?: string | null) => (naive ? new Date(`${naive.slice(0, 19)}+05:30`) : null);
 const clockOfIso = (naive?: string | null) => (naive ? naive.slice(11, 16) : "");
@@ -214,8 +220,8 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const isGroupBill = groupBookingIds.length > 1;
   // Each player's own play and food, so a split starts from what they really owe. Not for a bill that also holds another visit.
   const visit = useVisitBreakdown(showOverlay ? vendorId : null, groupBookingIds);
-  const squad = visit && groupBookingIds.every((id) => visit.booking_ids.includes(id))
-    ? payingPlayers(roster, visit) : roster;
+  // Players who left before the end: they pay no extra time after that.
+  const [left, setLeft] = useState<Record<number, string>>({});
   const [overtimeQuote, setOvertimeQuote] = useState<OvertimeQuote | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState("");
@@ -352,6 +358,9 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showOverlay, selectedSlot, summaryVersion]);
 
+  const leftKey = leftQuery(left);
+  useEffect(() => { setLeft({}); }, [showOverlay, selectedSlot]);
+
   useEffect(() => {
     if (!showOverlay || !selectedSlot) {
       setFrozenExtraSeconds(0);
@@ -372,6 +381,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
     const consoleId = selectedSlot.consoleId || selectedSlot.consoleNumber;
     if (consoleId) params.set("console_id", String(consoleId));
     if (playedUntil) params.set("played_until", playedUntil);
+    if (leftKey) params.set("left", leftKey);
     setQuoteLoading(true);
     setQuoteError("");
     fetch(`${BOOKING_URL}/api/booking/${bookingId}/overtime-quote?${params}`, {
@@ -393,7 +403,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       .finally(() => setQuoteLoading(false));
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showOverlay, selectedSlot, noOvertime, playedUntil, summaryVersion]);
+  }, [showOverlay, selectedSlot, noOvertime, playedUntil, leftKey, summaryVersion]);
 
   useEffect(() => {
     const bookingId = resolveBookingId(selectedSlot);
@@ -514,6 +524,14 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       runtimeLock.current = false;
     }
   };
+
+  // Each player's own extra time; missing on an older booking service.
+  const extraByPlayer = overtimeQuote?.by_player ? Object.fromEntries(overtimeQuote.by_player.map((one) => [one.position, one.amount])) : null;
+  const squad = visit && groupBookingIds.every((id) => visit.booking_ids.includes(id))
+    ? payingPlayers(roster, visit, roundOffChosen ? null : extraByPlayer) : roster;
+  const staying = visit ? stillPlaying(visit) : [];
+  const asksWhoStayed = !noOvertime && staying.length > 1 && extraByPlayer !== null && overtimeQuote?.charge_extra_time !== false
+    && overtimeQuote!.overtime_seconds >= 60 && !isPcGroup(selectedSlot);
 
   const usesCredit = paymentMode === "credit" || (paymentMode === "split" && draftUsesCredit(splitDraft, squad));
   useEffect(() => {
@@ -787,6 +805,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       modeOfPayment: "pending",
       waiveOffAmount: 0,
       played_until: playedUntil || undefined,
+      left: leftKey ? leftBody(left) : undefined,
       // Collect with "Now" selected is the staff confirmation the server asks for on 3h+ overtime.
       confirm_full_overtime: longOvertime.confirmFull,
     };
@@ -809,6 +828,9 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
       } else if (roundOff && !noOvertime) {
         // Priced at the moment on screen, so a slow tap cannot push it over the limit.
         await createExtraBooking({ ...extraBookingPayload, round_off: true, played_until: playedUntil || overtimeQuote?.priced_until });
+      } else if (leftKey && !noOvertime) {
+        // Nothing to charge, but the bill still shows when each player left.
+        await createExtraBooking(extraBookingPayload);
       }
       const pendingTypes = (paymentSummary?.line_items || [])
         .filter((item) => isPendingStatus(item.settlement_status))
@@ -1103,6 +1125,11 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                     </div>
                   )}
 
+                  {asksWhoStayed && visit && (
+                    <LeftTimes players={staying} left={left} onChange={setLeft} start={visit.start} bookedEnd={overtimeQuote!.scheduled_end}
+                      amounts={quoteLoading ? null : extraByPlayer} disabled={loading || !!upiQr} />
+                  )}
+
                   {strip && (
                     <div className="mb-3 rounded-lg border border-border bg-muted/20 px-3 py-2.5" aria-label="Session">
                       <div className="flex items-baseline justify-between gap-3 text-sm">
@@ -1157,7 +1184,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                         <span className="min-w-0">
                           <span className="text-foreground">Extra time {durationLabel(overtimeMinutes)}</span>
                           {overtimeQuote ? <span className="block text-xs text-muted-foreground">{overtimeQuote.charge_extra_time === false ? "Not charged at your cafe" : <>₹{overtimeQuote.rate_per_hour.toFixed(0)}/h{overtimeQuote.pricing_source === "rate_card" ? ` · ${overtimeQuote.rate_card?.name || "rate card"}` : ""}{overtimeQuote.already_recorded > 0 ? ` · ${fmt(overtimeQuote.already_recorded)} already billed` : ""}</>}</span> : null}
-                          {(overtimeQuote?.players || 1) > 1 && computedExtraAmount > 0 && overtimeQuote?.amount_per_player ? <span className="block text-xs text-muted-foreground">{overtimeQuote.players} players, {fmt(overtimeQuote.amount_per_player)} each</span> : null}
+                          {!asksWhoStayed && (overtimeQuote?.players || 1) > 1 && computedExtraAmount > 0 && overtimeQuote?.amount_per_player ? <span className="block text-xs text-muted-foreground">{overtimeQuote.players} players, {fmt(overtimeQuote.amount_per_player)} each</span> : null}
                           <span className="block text-xs">{extraTimeSetting}</span>
                         </span>
                         <span className="tabular-nums text-foreground">{quoteLoading && !overtimeQuote ? "…" : fmt(computedExtraAmount)}</span>
