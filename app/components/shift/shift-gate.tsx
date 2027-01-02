@@ -7,7 +7,7 @@ import {Textarea} from '@/components/ui/textarea';
 import {CurrentShift, rupees} from '@/lib/cafe-api';
 import {useShift, requestSwitchUser} from '@/app/context/ShiftContext';
 import {ShiftCashEntriesList} from './shift-cash-entries';
-import {CashInput, DifferenceBadge, Row, ShiftAvatar, ShiftHeader, duration, errorBox, fromPaise, istTime, minutesSince, panel, toPaise} from './shift-ui';
+import {CashInput, DifferenceBadge, DrawerPanels, Row, ShiftAvatar, ShiftHeader, duration, errorBox, fromPaise, istTime, minutesSince, panel, toPaise, wideDialog} from './shift-ui';
 
 /**
  * Shown when the active staff member has no open shift.
@@ -71,17 +71,11 @@ export function ShiftGate({vendorId, current, staffName, canSkip, onSkip, onView
     </Dialog>;
   }
 
-  return <Dialog open onOpenChange={open => { if (!open && canSkip) { if (other) setTakingOver(false); else onSkip(); } }}>
-    <DialogContent
-      className={`max-h-[94vh] max-w-[440px] gap-4 overflow-y-auto ${canSkip ? '' : '[&>button:last-child]:!hidden'}`}
-      onEscapeKeyDown={e => { if (!canSkip) e.preventDefault(); }}
-      onPointerDownOutside={e => e.preventDefault()}
-      onInteractOutside={e => e.preventDefault()}>
-      <ShiftHeader icon={other ? <ArrowLeftRight /> : <Banknote />}
+  const header = <ShiftHeader icon={other ? <ArrowLeftRight /> : <Banknote />}
         title={other ? `Take over from ${other.actor_name}` : 'Start your shift'}
         description={other ? 'Count the drawer. This closes their shift and starts yours.'
-          : `${staffName} · count the cash in the drawer to begin.`} />
-
+          : `${staffName} · count the cash in the drawer to begin.`} />;
+  const body = <>
       {other ? <div className={panel}>
         <div className="flex items-center gap-2.5 pb-2">
           <ShiftAvatar name={other.actor_name} />
@@ -96,7 +90,6 @@ export function ShiftGate({vendorId, current, staffName, canSkip, onSkip, onView
           {!!other.totals.cash_returned && <Row label="Cash returned" value={other.totals.cash_returned} sign="−" muted />}
           {!!other.totals.cash_to_owner_during && <Row label="Handed to owner" value={other.totals.cash_to_owner_during} sign="−" muted />}
           <Row label="Should be in drawer" value={other.totals.expected_cash} strong />
-          <ShiftCashEntriesList vendorId={vendorId} shift={other} />
         </div>}
       </div> : handover ? <div className={`${panel} flex items-center gap-2.5`}>
         <ShiftAvatar name={handover.actor_name} />
@@ -122,9 +115,9 @@ export function ShiftGate({vendorId, current, staffName, canSkip, onSkip, onView
       </label>}
 
       {error && <p role="alert" className={errorBox}>{error}</p>}
-
-      <div className="space-y-2">
-        <Button className="h-10 w-full font-semibold" disabled={!ready} onClick={submit}>
+  </>;
+  const actions = <div className={other ? 'flex flex-wrap items-center justify-between gap-2 sm:flex-row-reverse' : 'space-y-2'}>
+        <Button className={`h-10 w-full font-semibold ${other ? 'sm:w-auto sm:min-w-[300px]' : ''}`} disabled={!ready} onClick={submit}>
           {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <LogIn className="mr-2 h-4 w-4" />}
           {other ? `Close ${other.actor_name.split(' ')[0]}'s shift & start mine` : 'Start shift'}
         </Button>
@@ -137,7 +130,17 @@ export function ShiftGate({vendorId, current, staffName, canSkip, onSkip, onView
               <Button variant="ghost" size="sm" className="h-8 px-2 text-xs text-muted-foreground" onClick={onSkip}>Not handling cash</Button>
             </span>)}
         </div>
-      </div>
+      </div>;
+
+  return <Dialog open onOpenChange={open => { if (!open && canSkip) { if (other) setTakingOver(false); else onSkip(); } }}>
+    <DialogContent
+      className={`${other ? wideDialog : 'max-w-[440px] gap-4'} ${canSkip ? '' : '[&>button:last-child]:!hidden'}`}
+      onEscapeKeyDown={e => { if (!canSkip) e.preventDefault(); }}
+      onPointerDownOutside={e => e.preventDefault()}
+      onInteractOutside={e => e.preventDefault()}>
+      {other
+        ? <DrawerPanels header={header} entries={<ShiftCashEntriesList vendorId={vendorId} shift={other} />} footer={actions}>{body}</DrawerPanels>
+        : <>{header}{body}{actions}</>}
     </DialogContent>
   </Dialog>;
 }

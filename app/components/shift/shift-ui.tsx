@@ -76,5 +76,19 @@ export function ShiftHeader({icon, title, description, tone = 'default'}: {icon:
   </div>;
 }
 
-export const panel = 'min-w-0 rounded-lg border bg-muted/30 px-3 py-2';
+export const panel = 'rounded-lg border bg-muted/30 px-3 py-2';
 export const errorBox = 'rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[13px] text-red-600 dark:text-red-300';
+
+/** Wide window of one fixed size (as End session): the cash entries left, the drawer count right, buttons pinned below.
+ *  On a phone it fills the screen and the entries come after the count. */
+export const wideDialog = 'flex h-[min(760px,92vh)] w-[calc(100%-1.5rem)] max-w-[1120px] flex-col gap-0 overflow-hidden !p-0 max-sm:!h-[100dvh] max-sm:!max-h-none max-sm:!w-full max-sm:!max-w-none max-sm:!rounded-none';
+export function DrawerPanels({header, entries, children, footer}: {header: ReactNode; entries: ReactNode; children: ReactNode; footer: ReactNode}) {
+  return <>
+    <div className="shrink-0 border-b px-5 py-3">{header}</div>
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,420px)] md:overflow-hidden">
+      <div className="space-y-4 bg-muted/20 px-5 py-4 md:order-last md:min-h-0 md:overflow-y-auto md:border-l">{children}</div>
+      <div className="border-t md:min-h-0 md:border-t-0">{entries}</div>
+    </div>
+    <div className="shrink-0 border-t px-5 py-3">{footer}</div>
+  </>;
+}
