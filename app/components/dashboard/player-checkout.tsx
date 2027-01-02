@@ -1,5 +1,5 @@
 "use client"
-// One or two players leave early: they pay their own part, or a friend who plays on pays for them.
+// One or two players leave early: they pay their own part now or at the end, or a friend who plays on pays for them.
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Check, Loader2, LogOut } from "lucide-react"
@@ -17,6 +17,7 @@ import {
 import { withRunningExtra } from "@/lib/visit-breakdown"
 import type { SplitDraft } from "@/lib/split-payment"
 import SplitPaymentInput from "../split-payment-input"
+import { useTimeFormat } from "@/app/hooks/useTimeFormat"
 import { TimeField } from "../time-field"
 import { InlineSkeleton } from "@/components/ui/section-skeleton"
 import { PlayerFood, useVisitBreakdown } from "./visit-breakdown"
@@ -39,6 +40,7 @@ export function PlayerCheckoutDialog({ vendorId, bookingId, station, first, onCl
   vendorId: number | null; bookingId: number; station: string; /** The player whose Check out was pressed. */ first?: number
   onClose: () => void; onDone: () => void
 }) {
+  const { time: showClock } = useTimeFormat()
   const loadedVisit = useVisitBreakdown(vendorId, [bookingId])
   const visit = loadedVisit && withRunningExtra(loadedVisit)
   const playing = stillPlaying(visit)
@@ -95,7 +97,7 @@ export function PlayerCheckoutDialog({ vendorId, bookingId, station, first, onCl
         if (data?.code === "price_changed" || data?.code === "changed") setAgain(n => n + 1)
         throw new Error(errorText(response.status, data))
       }
-      toast.success(`${names} checked out.${total ? pay === "friend" ? ` ${formatRupees(total)} is now on ${playerName(quote.staying.find(p => p.position === payer))}.` : ` ${formatRupees(total)} paid.` : ""}`)
+      toast.success(`${names} checked out.${total ? pay === "friend" ? ` ${formatRupees(total)} is now on ${playerName(quote.staying.find(p => p.position === payer))}.` : pay === "later" ? ` ${formatRupees(total)} stays on the bill.` : ` ${formatRupees(total)} paid.` : ""}`)
       onDone(); onClose()
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not check out the player.")
@@ -123,7 +125,7 @@ export function PlayerCheckoutDialog({ vendorId, bookingId, station, first, onCl
                       <input type="checkbox" className="peer sr-only" checked={on} disabled={last || saving} onChange={() => toggle(player.position)} />
                       <span aria-hidden className={cn("grid h-5 w-5 shrink-0 place-items-center rounded border peer-focus-visible:ring-2 peer-focus-visible:ring-ring", on ? "border-primary bg-primary text-primary-foreground" : "border-border")}>{on && <Check className="h-3.5 w-3.5" />}</span>
                       <span className="min-w-0 flex-1 truncate font-medium text-foreground">{playerName(player)}</span>
-                      <PlayerFood player={player} />
+                      <PlayerFood player={priced ? { ...player, food: priced.food, extra: Math.max(0, priced.amount - (player.amount - (player.extra || 0))) } : player} />
                       <span className="shrink-0 tabular-nums text-foreground">{formatRupees(priced?.due ?? player.due ?? player.amount)}</span>
                     </label>
                   )
@@ -135,12 +137,15 @@ export function PlayerCheckoutDialog({ vendorId, bookingId, station, first, onCl
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="font-medium text-foreground">Left at</span>
             <TimeField value={clock || clockFromIso(quote?.left_at)} onValueChange={setClock} minuteStep={1} disabled={saving} aria-label="Left at" />
+            {quote && quote.booked_end < quote.server_time && clock !== clockFromIso(quote.booked_end) && (
+              <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => setClock(clockFromIso(quote.booked_end))}>At booked end, {showClock(clockFromIso(quote.booked_end))}</Button>
+            )}
             {clock ? <Button type="button" size="sm" variant="ghost" onClick={() => setClock("")}>Use now</Button> : <span className="text-xs text-muted-foreground">Now</span>}
           </div>
           {quote?.extra_time && (
             <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-800 dark:text-amber-200">
               {roundOff ? `${quote.extra_time.minutes} min of extra time will not be charged to them.`
-                : `Includes their part of ${quote.extra_time.minutes} min extra time (${formatRupees(quote.extra_time.amount)} for the group).`}
+                : `Includes ${formatRupees(quote.extra_time.amount)} for ${quote.extra_time.minutes} min of extra time.`}
               {quote.extra_time.can_round_off && (
                 <label className="mt-1.5 flex items-center gap-2 text-xs"><input type="checkbox" checked={roundOff} onChange={e => setRoundOff(e.target.checked)} />Don&apos;t charge them for it</label>
               )}
