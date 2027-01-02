@@ -1027,6 +1027,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
   const overtimeMinutes = quotedMinutes ?? Math.round(computedExtraSeconds / 60);
   const playedMinutes = releaseQuote ? releaseQuote.played_minutes + (releaseQuote.unused_minutes === 0 ? overtimeMinutes : 0) : null;
   const bookedPaid = releaseQuote ? releaseQuote.paid_amount : paidInitialAmount;
+  const bookedUnpaid = bookedPaid <= 0 && pendingBaseAmount > 0;
   // The setting opens in a new tab; coming back to this one prices the bill again.
   const repriceOnReturn = () => window.addEventListener("focus", () => setSummaryVersion((v) => v + 1), { once: true });
   const extraTimeSetting = <SessionTimingLink setting="extra-time" onClick={repriceOnReturn}>Charge extra time: Yes / No</SessionTimingLink>;
@@ -1070,7 +1071,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
           >
             <motion.div
               ref={overlayRef}
-              className="session-settlement-modal dashboard-module-panel relative mx-3 flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-lg shadow-xl max-sm:mx-0 max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:rounded-none"
+              className="session-settlement-modal dashboard-module-panel relative mx-3 flex h-[min(760px,92vh)] w-full max-w-[1120px] flex-col overflow-hidden rounded-lg shadow-xl max-sm:mx-0 max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:rounded-none"
               initial={{ scale: 0.97, y: 20, opacity: 0 }}
               animate={{ scale: 1, y: 0, opacity: 1 }}
               exit={{ scale: 0.97, y: 20, opacity: 0 }}
@@ -1081,7 +1082,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
               aria-modal="true"
               tabIndex={-1}
             >
-              <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
+              <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-3">
                 <div className="min-w-0">
                   <h2 id="extra-payment-title" className="text-lg font-semibold text-foreground">End session</h2>
                   <p className="truncate text-sm text-muted-foreground" title={machineName(selectedSlot.consoleId) || undefined}>
@@ -1092,13 +1093,14 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
               </div>
 
               {summaryLoading || !paymentSummary || summaryBookingId !== resolveBookingId(selectedSlot) ? (
-                <div className="p-6 text-center" aria-live="polite" aria-busy={summaryLoading}>
+                <div className="my-auto p-6 text-center" aria-live="polite" aria-busy={summaryLoading}>
                   {summaryError
                     ? <><p role="alert" className="text-sm text-red-300">{summaryError}</p><button type="button" className="mt-3 rounded-md border px-4 py-2 text-sm" onClick={() => { setSummaryLoading(true); setSummaryVersion((v) => v + 1); }}>Retry</button></>
                     : <><Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-muted-foreground" /><p className="text-sm">Checking the bill…</p></>}
                 </div>
               ) : (
-                <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-sm">
+                <div className="min-h-0 flex-1 overflow-y-auto text-sm md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,460px)] md:overflow-hidden">
+                <div className="px-5 py-4 md:min-h-0 md:overflow-y-auto">
                   {!noOvertime && (
                     <div className="mb-3">
                       <p className="mb-1.5 text-xs font-medium text-muted-foreground">Play ended</p>
@@ -1153,7 +1155,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                         <span className="text-foreground">Booked{releaseQuote ? ` ${durationLabel(releaseQuote.booked_minutes)}` : ""}</span>
                         {releaseQuote && <span className="block text-xs tabular-nums text-muted-foreground">{showClock(clockOfIso(releaseQuote.booked_start))} – {showClock(clockOfIso(releaseQuote.booked_end))}</span>}
                       </span>
-                      <span className="flex items-baseline gap-2 tabular-nums text-muted-foreground">{fmt(bookedPaid)}<span className="text-xs font-semibold text-emerald-400">Paid</span></span>
+                      <span className="flex items-baseline gap-2 tabular-nums text-muted-foreground">{bookedUnpaid ? fmt(pendingBaseAmount) : fmt(bookedPaid)}{bookedUnpaid ? <span className="text-xs font-semibold text-amber-300">Unpaid</span> : <span className="text-xs font-semibold text-emerald-400">Paid</span>}</span>
                     </div>
                     {meteredByKiosk ? (
                       <div className={rowCls}>
@@ -1219,7 +1221,7 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                     )}
                     {historicalPendingExtraAmount > 0 && <div className={rowCls}><span className="text-muted-foreground">Earlier extra time</span><span className="tabular-nums">{fmt(historicalPendingExtraAmount)}</span></div>}
                     {pendingMealsAmount > 0 && <div className={rowCls}><span className="text-muted-foreground">Meals unpaid</span><span className="tabular-nums">{fmt(pendingMealsAmount)}</span></div>}
-                    {pendingBaseAmount > 0 && <div className={rowCls}><span className="text-muted-foreground">Booking unpaid</span><span className="tabular-nums">{fmt(pendingBaseAmount)}</span></div>}
+                    {pendingBaseAmount > 0 && !bookedUnpaid && <div className={rowCls}><span className="text-muted-foreground">Booking unpaid</span><span className="tabular-nums">{fmt(pendingBaseAmount)}</span></div>}
                     {!upiQr && dueBeforeWaive + kioskDue - pendingReduction > 0 && (
                       <div className={rowCls}>
                         <span className="text-muted-foreground">Discount</span>
@@ -1264,7 +1266,9 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                     </div>
                   )}
 
-                  <div className="mt-3 space-y-1.5 border-t border-border pt-3">
+                </div>
+                <div className="border-t border-border bg-muted/20 px-5 py-4 md:min-h-0 md:overflow-y-auto md:border-l md:border-t-0">
+                  <div className="space-y-1.5">
                     {(payableAmount > 0 || returnAmount === 0) && (
                       <div className="flex items-baseline justify-between"><span className="text-sm font-medium text-foreground">To collect</span><strong className="text-3xl font-semibold tabular-nums text-foreground">{fmt(payableAmount)}</strong></div>
                     )}
@@ -1284,11 +1288,11 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                   </div>
 
                   {!upiQr && payableAmount > 0 && (
-                    <div className="mt-3 grid gap-1 rounded-lg border border-border bg-muted/20 p-1" style={{ gridTemplateColumns: `repeat(${methods.length}, minmax(0, 1fr))` }} role="radiogroup" aria-label="Payment method">
+                    <div className="mt-3 grid grid-cols-3 gap-1 rounded-lg border border-border bg-muted/20 p-1" role="radiogroup" aria-label="Payment method">
                       {methods.map(({ key, label, Icon }) => (
                         <button key={key} type="button" role="radio" aria-checked={paymentMode === key} disabled={loading} title={label}
                           onClick={() => setPaymentMode(key)} onKeyDown={(e) => handlePaymentModeKeyDown(e, key)}
-                          className={`flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-md px-1 text-sm font-medium transition-colors disabled:opacity-50 ${paymentMode === key ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/40" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}>
+                          className={`flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-md px-1 text-sm font-medium transition-colors disabled:opacity-50 ${paymentMode === key ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/40" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}>
                           <Icon className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{label}</span>
                         </button>
                       ))}
@@ -1325,16 +1329,17 @@ const SettlementOverlay: React.FC<ExtraBookingOverlayProps> = ({
                     </div>
                   )}
                 </div>
+                </div>
               )}
 
               {!upiQr && paymentSummary && !summaryLoading && (
-                <div className="flex gap-2 border-t border-border px-4 py-3">
+                <div className="flex justify-between gap-2 border-t border-border px-5 py-3">
                   <button type="button" onClick={() => setShowOverlay(false)} disabled={loading} className="rounded-md px-4 py-2.5 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">Cancel</button>
                   <button
                     type="button"
                     onClick={handleSettle}
                     aria-label="End session"
-                    className="dashboard-btn-primary flex-1 rounded-md px-4 py-2.5 text-sm font-semibold disabled:opacity-50"
+                    className="dashboard-btn-primary flex-1 rounded-md px-4 md:max-w-[420px] py-2.5 text-sm font-semibold disabled:opacity-50"
                     disabled={loading || summaryLoading || !!summaryError || !!waiveOffError || !vendorId || !!kioskBlocker || (paymentMode === "split" && payableAmount > 0 && !split.ok) || (usesCredit && payableAmount > 0 && !(familyMode && !family) && (!creditAccount?.is_active || availableCreditAmount < creditCharge))}
                   >
                     <span className="flex items-center justify-center gap-2">
