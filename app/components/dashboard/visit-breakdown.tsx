@@ -17,11 +17,17 @@ export function useVisitBreakdown(vendorId: number | null, bookingIds: (number |
   useEffect(() => {
     if (!vendorId || !ids) return
     const abort = new AbortController()
-    fetch(breakdownUrl(BOOKING_URL, vendorId, ids.split(",")), { headers: creditAuthHeaders(), cache: "no-store", signal: abort.signal })
+    let timer = 0
+    const load = () => fetch(breakdownUrl(BOOKING_URL, vendorId, ids.split(",")), { headers: creditAuthHeaders(), cache: "no-store", signal: abort.signal })
       .then(r => (r.ok ? r.json() : null))
-      .then(body => { if (!abort.signal.aborted) setFound(body?.success ? { ids, visit: body.breakdown } : null) })
+      .then(body => { if (!abort.signal.aborted) {
+        setFound(body?.success ? { ids, visit: body.breakdown } : null)
+        // Extra time grows while they play.
+        if (body?.breakdown?.state === "playing") timer = window.setTimeout(load, 60_000)
+      } })
       .catch(() => { if (!abort.signal.aborted) setFound(null) })
-    return () => abort.abort()
+    void load()
+    return () => { abort.abort(); window.clearTimeout(timer) }
   }, [vendorId, ids, refresh])
   return found?.ids === ids ? found.visit : null
 }
@@ -40,9 +46,10 @@ export function PlayerTimes({ player, className }: { player: VisitPlayer; classN
   )
 }
 
-/** "incl. ₹60 food" */
+/** "incl. ₹60 food, ₹23 extra time" */
 export function PlayerFood({ player }: { player: VisitPlayer }) {
-  return player.food ? <span className="text-xs font-normal tabular-nums text-muted-foreground">incl. {formatRupees(player.food)} food</span> : null
+  const parts = [player.food ? `${formatRupees(Math.round(player.food))} food` : "", player.extra ? `${formatRupees(Math.round(player.extra))} extra time` : ""].filter(Boolean)
+  return parts.length ? <span className="text-xs font-normal tabular-nums text-muted-foreground">incl. {parts.join(", ")}</span> : null
 }
 
 /** "Jeel pays", "Paid", or "+ ₹130 for Abhay" */

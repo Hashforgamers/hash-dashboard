@@ -21,6 +21,15 @@ test('someone on the station reads Playing, someone who left reads their time ou
   assert.equal(m.playerTimes({check_in:'2027-01-02T03:35',check_out:null,state:'ended'},show).out,'Ended')
 })
 
+test('running extra time is added to the total and to those still playing',()=>{
+  same(m.withRunningExtra(visit),JSON.parse(JSON.stringify(visit)))
+  const now={...visit,extra_now:{minutes:15,amount:140},players:visit.players.map(p=>({...p,due:p.amount,extra:p.position===5?0:35}))}
+  const got=m.withRunningExtra(now)
+  assert.equal(got.total,1134); assert.equal(got.due,1134)
+  same(got.players.map(p=>[p.amount,p.due]),[[266,266],[266,266],[266,266],[266,266],[70,70]])
+  same(m.lineText(got.lines[got.lines.length-1],got,show),{title:'Extra time so far, 15 min',detail:'4 players, ₹35 each'})
+})
+
 test('each part of the total says what it was and who shares it',()=>{
   same(visit.lines.map(l=>m.lineText(l,visit,show)),[
     {title:'Booked 03:35 – 04:35',detail:'4 players, ₹140 each'},{title:'Extended 04:35 – 05:14',detail:'4 players, ₹91 each'},

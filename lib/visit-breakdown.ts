@@ -11,13 +11,17 @@ export type VisitPlayer = {
   check_in: string | null; check_out: string | null; joined_later: boolean; state: VisitState; amount: number
   /** Part of `amount` that is food, and what is still unpaid. */
   food?: number; due?: number
+  /** Their part of the extra time running now, not charged yet (see withRunningExtra). */
+  extra?: number
   /** Checked out while the others played on. `paid_by` is the friend who pays their part. */
   left_early?: boolean; paid_by?: number | null; paying_for?: { position: number; amount: number }[]
 }
-export type VisitLine = { kind: string; amount: number; positions?: number[]; booking_id?: number; start?: string | null; end?: string | null; for_player?: boolean }
+export type VisitLine = { kind: string; amount: number; positions?: number[]; booking_id?: number; start?: string | null; end?: string | null; for_player?: boolean; /** Set while the extra time is still running. */ minutes?: number }
 export type Visit = {
   booking_ids: number[]; state: VisitState; start: string; booked_end: string; ended_at: string | null
   players: VisitPlayer[]; lines: VisitLine[]; total: number; due: number
+  /** Extra time played so far; End session charges it. */
+  extra_now?: { minutes: number; amount: number } | null
 }
 
 export function breakdownUrl(base: string, vendorId: number | string, bookingIds: (number | string)[]) {
@@ -48,8 +52,22 @@ export function lineText(line: VisitLine, visit: Visit, show: (clock: string) =>
     return { title: `${names.join(", ")} joined${line.start ? ` at ${at(line.start)}` : ""}`, detail }
   }
   if (line.kind === "food") return { title: line.for_player ? `Food for ${visit.players.find(one => one.position === line.positions?.[0])?.name || `Player ${line.positions?.[0]}`}` : "Food for everyone", detail }
+  if (line.kind === "extra_time" && line.minutes) return { title: `Extra time so far, ${line.minutes} min`, detail }
   if (line.kind === "extra_time") return { title: "Extra time", detail }
   return { title: chargeLabel({ bookingType: line.kind }), detail: "" }
+}
+
+/** The visit as if it ended now: the running extra time counted in the total and in each player's price. */
+export function withRunningExtra(visit: Visit): Visit {
+  const running = visit.extra_now
+  if (!running || running.amount <= 0) return visit
+  const add = (a: number, b: number) => Math.round((a + b) * 100) / 100
+  const positions = visit.players.filter((p) => p.extra).map((p) => p.position)
+  return {
+    ...visit, total: add(visit.total, running.amount), due: add(visit.due, running.amount),
+    players: visit.players.map((p) => ({ ...p, amount: add(p.amount, p.extra || 0), due: p.due === undefined ? undefined : add(p.due, p.extra || 0) })),
+    lines: [...visit.lines, { kind: "extra_time", amount: running.amount, positions, minutes: running.minutes }],
+  }
 }
 
 /** Minutes from start to end, both cafe-local. */
