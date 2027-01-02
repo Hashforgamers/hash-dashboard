@@ -7,6 +7,7 @@ import SlotManagement from "./newSlot"
 import { OverviewBoard } from "./dashboard/overview-board"
 import dynamic from "next/dynamic"
 import { motion } from "framer-motion"
+import { toast } from "sonner"
 import {
   IndianRupee, CalendarCheck, WalletCards, Eye, EyeOff,
   TrendingUp, Lock, MonitorPlay, ExternalLink, Ticket, UtensilsCrossed
@@ -116,20 +117,7 @@ export function DashboardContent() {
   }, [router, searchParams])
 
   const showDashboardToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'info') => {
-    const toast = document.createElement('div')
-    const bgClass =
-      type === 'success' ? 'bg-emerald-500' : type === 'error' ? 'bg-red-500' : 'bg-primary'
-    toast.className = `fixed top-4 right-4 px-5 py-3 rounded-lg shadow-xl z-[10000] text-white font-medium transform transition-all duration-300 ${bgClass}`
-    toast.innerHTML = `
-      <div class="flex items-center gap-2">
-        <div class="w-2 h-2 rounded-full bg-white animate-pulse"></div>
-        <span>${message}</span>
-      </div>
-    `
-    document.body.appendChild(toast)
-    setTimeout(() => {
-      if (toast.parentNode) toast.parentNode.removeChild(toast)
-    }, 4500)
+    toast[type](message)
   }, [])
 
   useEffect(() => {
