@@ -1163,7 +1163,8 @@ const handleSaveDay = async (day: OperatingDay) => {
     );
   };
 
-  // Fetch vendor dashboard on vendorId change
+  // Fetch vendor dashboard on vendorId change, or again after a failed load
+  const [reloadKey, setReloadKey] = useState(0);
  useEffect(() => {
   async function fetchVendorDashboard() {
     if (!vendorId) {
@@ -1242,7 +1243,7 @@ const handleSaveDay = async (day: OperatingDay) => {
     }
   }
   fetchVendorDashboard();
-}, [vendorId]);
+}, [vendorId, reloadKey]);
 
 
 const handleDeleteImageByUrl = async (imageIndex: number) => {
@@ -1355,7 +1356,12 @@ const handleDeleteImage = async (imageIndex: number) => {
   }, [page]);
 
   if (loading) return <SectionSkeleton variant="cards" rows={4} label="Loading your account…" />;
-  if (!data) return <div className="text-center text-destructive p-8">Failed to load data. Please try again later.</div>;
+  if (!data) return (
+    <div role="alert" className="flex flex-col items-center gap-3 p-8 text-center text-sm text-muted-foreground">
+      <p>Settings could not load. Check the internet connection and try again.</p>
+      <Button variant="outline" size="sm" onClick={() => setReloadKey((key) => key + 1)}>Try again</Button>
+    </div>
+  );
 
   // Add this Toggle Switch component before your main component
 const ToggleSwitch = ({ 
