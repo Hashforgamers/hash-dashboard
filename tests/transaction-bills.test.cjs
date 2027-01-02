@@ -96,3 +96,10 @@ test('a food-only sale shows its price, the discount and GST, and still adds up'
   // A booking's discount is a charge of its own, so it is not counted twice.
   assert.equal(lib.foodDiscount([row(1,90,{originalAmount:100,waiveOffAmount:10})]),0)
 })
+
+test('a visit lists each station once with every game played on it',()=>{
+  const pc={id:4,name:'PC 4',games:['Valorant'],picked_game:null},ps={id:9,name:'PS5 Lounge',games:[],picked_game:'FC 26'}
+  const rows=[row(1,100,{stations:[pc]}),row(2,-10),row(3,50,{stations:[{...pc,games:['GTA V','Valorant']},ps]})]
+  assert.deepEqual(plain(lib.visitStations(rows)),[{...pc,games:['Valorant','GTA V']},ps])
+  assert.deepEqual(plain(lib.visitStations([row(1,40)])),[])
+})

@@ -12,7 +12,12 @@ export type ChargeRow = {
   paymentMethodLabel?: string; hashOwesCafe?: number; collectedBy?: string
   /** When they started and stopped playing, cafe time ("2027-01-02T00:45"). playEnd is null while they still play; both missing when nothing was played. */
   playStart?: string | null; playEnd?: string | null
+  /** Where they played, first station first. Missing when nothing was played. */
+  stations?: PlayedStation[]
 }
+
+/** games: what the PC reported, most played first. picked_game: what staff chose for the price, when the station reports nothing. */
+export type PlayedStation = { id: number; name: string; games: string[]; picked_game?: string | null }
 
 const norm = (value: unknown) => String(value ?? "").trim().toLowerCase()
 const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
@@ -52,6 +57,16 @@ export const bookingIds = (rows: ChargeRow[]) =>
   Array.from(new Set(rows.flatMap((row) => (row.bookingId ? [Number(row.bookingId)] : [])))).sort((a, b) => a - b)
 
 export const bookingLabel = (rows: ChargeRow[]) => bookingIds(rows).map((id) => `#${id}`).join(", ")
+
+/** Every station of a visit once, with all the games played on it. */
+export function visitStations(rows: Pick<ChargeRow, "stations">[]): PlayedStation[] {
+  const found = new Map<number, PlayedStation>()
+  for (const one of rows.flatMap((row) => row.stations || [])) {
+    const before = found.get(one.id)
+    found.set(one.id, before ? { ...before, games: unique([...before.games, ...one.games]), picked_game: before.picked_game || one.picked_game } : one)
+  }
+  return Array.from(found.values())
+}
 
 /** The bookings (and desk collections) inside one visit, first one first. Each is paid, edited and discarded on its own. */
 export function visitParts<T extends ChargeRow>(charges: T[]): T[][] {
