@@ -12,6 +12,7 @@ import type { SessionPlayer } from "@/lib/session-players";
 import { withPlayTimes, withRunningExtra } from "@/lib/visit-breakdown";
 import { headCount } from "@/lib/player-checkout";
 import { PlayerFood, PlayerPays, PlayerTimes, VisitTotal, WINDOW, WINDOW_BODY, WINDOW_MAIN, WINDOW_SIDE, useVisitBreakdown } from "./dashboard/visit-breakdown";
+import { ExtrasList } from "./dashboard/extras-list";
 import type { StaffFamilyCharge } from "@/lib/staff-family";
 
 type Details = {
@@ -108,7 +109,6 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
           ))}
         </dl>
       )}
-      {!!details?.meals?.length && <p className="text-xs text-muted-foreground">Food: {details.meals.map((meal) => `${meal.quantity}× ${meal.name}`).join(", ")}</p>}
     </Section>
   );
 
@@ -157,6 +157,7 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
                       )}
                   </Section>
                 )}
+                <ExtrasList meals={details?.meals} />
                 {stations.length > 0 && (
                   <Section title={<><Gamepad2 className="h-4 w-4 text-muted-foreground" />Played on</>}>
                     <ul className="divide-y divide-border rounded-lg border border-border text-sm">

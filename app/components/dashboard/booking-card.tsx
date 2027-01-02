@@ -19,6 +19,8 @@ import { clockFromIso, playersOfRow, type SessionPlayer } from "@/lib/session-pl
 import { canCheckOutPlayers, headCount } from "@/lib/player-checkout"
 import { PlayerCheckoutDialog, bringBack } from "./player-checkout"
 import { VisitTotal, WINDOW, WINDOW_BODY, WINDOW_MAIN, WINDOW_SIDE, useVisitBreakdown } from "./visit-breakdown"
+import { ExtrasList } from "./extras-list"
+import type { BookedExtra } from "@/lib/booking-extras"
 import { minutesBetween, withRunningExtra } from "@/lib/visit-breakdown"
 import { InlineSkeleton } from "@/components/ui/section-skeleton"
 
@@ -144,6 +146,20 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
   const loadedVisit = useVisitBreakdown(vendorId, [booking.bookingId], `${reload}-${live ? booking.end : ""}`)
   const visit = loadedVisit && withRunningExtra(loadedVisit)
 
+  // Food ordered after an extension is saved on the extension's own booking.
+  const otherIds = (loadedVisit?.booking_ids || []).filter(id => Number(id) !== Number(booking.bookingId)).join(",")
+  const [otherMeals, setOtherMeals] = useState<BookedExtra[]>([])
+  useEffect(() => {
+    setOtherMeals([])
+    if (!vendorId || !otherIds) return
+    const abort = new AbortController()
+    Promise.all(otherIds.split(",").map(id => fetch(`${BOOKING_URL}/api/vendor/${vendorId}/bookings/${id}/details`, { headers: creditAuthHeaders(), signal: abort.signal })
+      .then(r => (r.ok ? r.json() : null)).then(json => (json?.success && json.booking?.meals) || []).catch(() => [])))
+      .then(lists => { if (!abort.signal.aborted) setOtherMeals(lists.flat()) })
+    return () => abort.abort()
+  }, [vendorId, otherIds, reload])
+  const meals = [...(data?.meals || []), ...otherMeals]
+
   const putBack = async (position: number) => {
     if (!vendorId || !booking.bookingId) return
     try { await bringBack(vendorId, booking.bookingId, position); setReload(n => n + 1); onAfter(); toast.success("Playing again") }
@@ -160,7 +176,6 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
   const visitEnd = visit ? istClockOf(Math.max(extra.end, Date.parse(`${visit.booked_end}:00+05:30`))) : istClockOf(extra.end)
   const visitStart = visit ? clockFromIso(visit.start) : istClockOf(booking.start)
   const minutes = visit ? Math.max(minutesBetween(visit.start, visit.booked_end), Math.round((extra.end - Date.parse(`${visit.start}:00+05:30`)) / 60000)) : Math.round((extra.end - booking.start) / 60000)
-  const meals = data?.meals?.length ? data.meals.map(m => `${m.quantity}× ${m.name}`).join(", ") : raw.hasMeals ? "Meals added" : null
   const bookingStatus = data?.payment?.label || (raw ? paymentLabel(raw) : null)
   // What the whole session owes: the booking plus the time added on the PC.
   const totalDue = (visit ? visit.due : data?.payment?.due || 0) + extra.due
@@ -181,7 +196,8 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
     ["Amount", visit?.lines.length ? null : data?.payment?.total ? formatRupees(data.payment.total) : raw.slot_price ? `${formatRupees(Number(raw.slot_price))} / slot` : null],
     ["Extra time", extra.due > 0 && !visit?.lines.length ? `${formatRupees(extra.due)} due so far` : null],
     ["Payment", [data?.payment?.method_label, payStatus].filter(Boolean).join(" · ") || null],
-    ["Extras", meals],
+    // The items have their own list; this is for when the booking service could not send them.
+    ["Extras", state !== "loading" && !meals.length && raw.hasMeals ? "Meals added" : null],
   ] as [string, React.ReactNode][]).filter(([, value]) => value !== null && value !== undefined && value !== "")
 
   return (
@@ -212,6 +228,7 @@ export function BookingDetailsDialog({ booking, code, name, live, vendorId, onCl
               onSaved={next => { setData(d => d && { ...d, players: next }); onAfter() }} />
           </section>
         )}
+        <ExtrasList meals={meals} />
         </div>
         <div className={WINDOW_SIDE}>
         {!!visit?.lines.length && (
