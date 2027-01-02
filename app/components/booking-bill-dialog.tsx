@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { InlineSkeleton } from "@/components/ui/section-skeleton";
 import { BOOKING_URL } from "@/src/config/env";
 import { creditAuthHeaders } from "@/lib/credit-auth";
-import { billLines, billPayments, bookingIds, bookingLabel, extraTimeEach, visitParts, type ChargeRow } from "@/lib/transaction-bills";
+import { billLines, billPayments, bookingIds, bookingLabel, extraTimeEach, foodDiscount, totalLines, visitParts, type ChargeRow } from "@/lib/transaction-bills";
 import { rupeeText, type PlayerPayment } from "@/lib/split-payment";
 import type { SessionPlayer } from "@/lib/session-players";
 import { withPlayTimes, withRunningExtra } from "@/lib/visit-breakdown";
@@ -98,7 +98,7 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
     <Section title="How the total adds up">
       {explained ? <VisitTotal visit={explained} linesOnly /> : (
         <dl className="space-y-2 text-sm tabular-nums">
-          {billLines(charges, totalOf).map((line) => (
+          {totalLines(charges, totalOf).map((line) => (
             <div key={line.label} className="flex justify-between gap-3">
               <dt className="text-foreground">{line.label}{line.count > 1 ? ` ×${line.count}` : ""}
                 {line.label === "Extra time" && extraEach > 0 && <span className="block text-xs text-muted-foreground">{money(extraEach)} for each player</span>}
@@ -163,7 +163,7 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
                         <li key={String(part[0].id)} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
                           <span className="min-w-0">
                             <span className="block font-medium text-foreground">{bookingLabel(part) || "Collected at the desk"}</span>
-                            <span className="mt-0.5 block text-xs text-muted-foreground">{billLines(part, totalOf).map((line) => line.label).join(" + ")} · {billPayments(part, totalOf).map((payment) => payment.label).join(" + ")}</span>
+                            <span className="mt-0.5 block text-xs text-muted-foreground">{[billLines(part, totalOf).map((line) => line.label).join(" + "), foodDiscount(part) ? `${money(foodDiscount(part))} discount` : "", billPayments(part, totalOf).map((payment) => payment.label).join(" + ")].filter(Boolean).join(" · ")}</span>
                           </span>
                           <span className="flex shrink-0 items-center gap-3">
                             <span className="tabular-nums">{money(part.reduce((sum, row) => sum + totalOf(row), 0))}</span>
@@ -186,6 +186,7 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
                       </div>
                     ))}
                   </dl>
+                  {!payments.length && total === 0 && foodDiscount(charges) > 0 && <p className="text-sm text-foreground">Nothing to pay after the discount</p>}
                   {!!details?.player_payments?.length && (
                     <ul aria-label="Paid by" className="space-y-1 rounded-md border border-border bg-card px-2.5 py-2 text-xs tabular-nums">
                       {details.player_payments.map((paid) => (

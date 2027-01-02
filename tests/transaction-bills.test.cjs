@@ -81,3 +81,18 @@ test('extra time says what each player paid',()=>{
   assert.equal(lib.extraTimeEach(charges,total,2),70)
   assert.equal(lib.extraTimeEach(charges,total,1),0);assert.equal(lib.extraTimeEach([row(1,280)],total,2),0)
 })
+
+test('a food-only sale shows its price, the discount and GST, and still adds up',()=>{
+  const sale=(id,more)=>row(id,0,{bookingId:null,bookingType:'meals_only',label:'Food & drinks only · 4× Bisleri 200ml',...more})
+  const paid=r=>r.totalWithTax
+  const lines=rows=>plain(lib.totalLines(rows,paid)).map(l=>[l.label,l.amount])
+  const food='Food & drinks only · 4× Bisleri 200ml'
+  const free=[sale(1,{originalAmount:40,waiveOffAmount:40,totalWithTax:0})]
+  assert.deepEqual(lines(free),[[food,40],['Discount',-40]]);assert.equal(lib.foodDiscount(free),40)
+  assert.deepEqual(lines([sale(1,{originalAmount:200,waiveOffAmount:100,totalWithTax:105})]),[[food,200],['Discount',-100],['GST',5]])
+  // Paid by cash and UPI: each part carries its share of the discount.
+  assert.deepEqual(lines([sale(1,{originalAmount:120,waiveOffAmount:20,totalWithTax:100}),sale(2,{splitOf:1,originalAmount:60,waiveOffAmount:10,totalWithTax:50})]),[[food,180],['Discount',-30]])
+  assert.deepEqual(lines([sale(1,{originalAmount:20,waiveOffAmount:0,totalWithTax:20})]),[[food,20]])
+  // A booking's discount is a charge of its own, so it is not counted twice.
+  assert.equal(lib.foodDiscount([row(1,90,{originalAmount:100,waiveOffAmount:10})]),0)
+})

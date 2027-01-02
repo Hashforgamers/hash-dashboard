@@ -41,7 +41,7 @@ import { settlementFields } from "@/lib/settlement-rules";
 import { useAccess } from "@/app/context/AccessContext";
 import { istDate } from "@/lib/flex-booking";
 import { discardableIds, editTarget, type EditTarget } from "@/lib/split-payment";
-import { bookingLabel, visitKey, visitParts, groupBills, playSpan, type Bill } from "@/lib/transaction-bills";
+import { bookingLabel, foodDiscount, visitKey, visitParts, groupBills, playSpan, type Bill } from "@/lib/transaction-bills";
 import BookingBillDialog from "./booking-bill-dialog";
 import EditPaymentDialog from "./edit-payment-dialog";
 import DiscardedEntries from "./discarded-entries";
@@ -781,6 +781,7 @@ export function TransactionTable() {
         return (
           <TableCell className="px-4 py-3 text-right font-semibold tabular-nums text-foreground">
             {formatSignedRupees(transaction.totalWithTax || getTransactionTotalWithTax(transaction))}
+            {foodDiscount(charges) > 0 && <span className="mt-1 block whitespace-nowrap text-xs font-normal text-muted-foreground">{formatSignedRupees(foodDiscount(charges))} discount</span>}
           </TableCell>
         );
       default:
@@ -1135,6 +1136,7 @@ export function TransactionTable() {
                 <div className="rounded-md border border-border bg-muted/40 p-2">
                   <p className="text-muted-foreground">Total</p>
                   <p className="font-semibold text-foreground">{formatSignedRupees(transaction.totalWithTax || getTransactionTotalWithTax(transaction))}</p>
+                  {foodDiscount(bill.charges) > 0 && <p className="text-muted-foreground">{formatSignedRupees(foodDiscount(bill.charges))} discount</p>}
                 </div>
                 <div className="rounded-md border border-border bg-muted/40 p-2">
                   <p className="text-muted-foreground">App Fee</p>
