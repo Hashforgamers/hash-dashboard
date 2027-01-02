@@ -395,7 +395,7 @@ export function layoutStations(
   columns: number,
   reserved: Zone[] = [],
 ): { cells: Map<number, Cell>; autoZones: Zone[]; rows: number; cols: number } {
-  const cols = Math.max(4, Math.floor(columns))
+  const cols = Math.max(2, Math.floor(columns))
   // Auto-placed stations follow their labels: PC 1, PC 2 ... PC 10.
   const byLabel = (a: (typeof stations)[number], b: (typeof stations)[number]) =>
     compareStationLabels(a.code || "", b.code || "") || (a.number ?? 1e9) - (b.number ?? 1e9) || a.id - b.id

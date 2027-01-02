@@ -252,7 +252,19 @@ export function StationMapView({ embedded = false, actions, placing = null, onPl
   }
   const occupied = stations.filter(s => isLiveState(s.state)).length
 
-  const layout = useMemo(() => layoutStations(stations, DEFAULT_COLUMNS, mapLayout.zones), [stations, mapLayout.zones])
+  // Front Desk: stations nobody arranged wrap to the panel's width, so none hide past its right edge.
+  // Arranged stations keep their saved places.
+  const [fitColumns, setFitColumns] = useState(DEFAULT_COLUMNS)
+  useEffect(() => {
+    const box = viewportRef.current
+    if (!embedded || !box) return
+    const observer = new ResizeObserver(() => {
+      if (box.clientWidth) setFitColumns(Math.min(DEFAULT_COLUMNS, Math.floor((box.clientWidth - 32 + GAP) / (CELL_W + GAP))))
+    })
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [embedded])
+  const layout = useMemo(() => layoutStations(stations, fitColumns, mapLayout.zones), [stations, fitColumns, mapLayout.zones])
   const liveZones = useMemo(() => {
     return mergeZones(mapLayout.zones, layout.autoZones)
   }, [mapLayout.zones, layout.autoZones])
