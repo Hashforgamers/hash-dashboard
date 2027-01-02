@@ -205,7 +205,6 @@ export default function EmployeeAccessPage() {
     if (duplicateStaff) {
       const message = "This PIN is already assigned. Please use a different PIN.";
       toast.error(message);
-      window.alert(message);
       return;
     }
 
@@ -216,7 +215,6 @@ export default function EmployeeAccessPage() {
       if (!result.ok) {
         const message = result.message || "Failed to update PIN";
         toast.error(message);
-        window.alert(message);
         return;
       }
       toast.success("PIN updated");
@@ -224,7 +222,6 @@ export default function EmployeeAccessPage() {
     } catch (e: any) {
       const message = e?.message || "Failed to update PIN";
       toast.error(message);
-      window.alert(message);
     } finally {
       toast.dismiss(loadingToastId);
       setPendingStaffAction((prev) => {

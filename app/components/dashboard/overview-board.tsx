@@ -224,7 +224,7 @@ export function OverviewBoard({ vendorId, landing, stats, isOwner, isConnected, 
                       onDragStart={e => { e.dataTransfer.effectAllowed = "copy"; e.dataTransfer.setData("text/plain", String(b.bookingId || "")); dragPill(e, b.name, code); setOpenBooking(null); startPlacing(b) }}
                       onDragEnd={() => window.setTimeout(() => setPlacing(null), 50)}
                       className={cn("group flex w-full cursor-grab items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-muted/60 active:cursor-grabbing", (openBooking === key || placing?.booking === b) && "bg-muted/60", freshSoon.has(key) && FRESH_ROW)}>
-                      <span className="w-[4.25rem] shrink-0 text-xs tabular-nums text-foreground">
+                      <span className="min-w-[4.25rem] shrink-0 whitespace-nowrap text-xs tabular-nums text-foreground">
                         <span className="block font-semibold">{showClock(istClockOf(b.start))}</span>
                         {members.length > 1 && <span className="block text-[11px] text-muted-foreground">– {showClock(istClockOf(b.end))}</span>}
                       </span>

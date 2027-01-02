@@ -10,7 +10,7 @@ type Row = {
 
 const STATE: Record<ChargeState, { label: string; tone: string }> = {
   paid: { label: "Paid", tone: "border-emerald-500/30 bg-emerald-500/20 text-emerald-400" },
-  credit: { label: "On staff credit", tone: "border-sky-500/30 bg-sky-500/15 text-sky-400" },
+  credit: { label: "On staff credit", tone: "border-blue-500/30 bg-blue-500/15 text-blue-400" },
   due: { label: "Not collected yet", tone: "border-amber-500/30 bg-amber-500/20 text-amber-400" },
   refunded: { label: "Refunded", tone: "border-border text-muted-foreground" },
 }

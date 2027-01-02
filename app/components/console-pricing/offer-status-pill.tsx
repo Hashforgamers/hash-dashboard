@@ -3,7 +3,7 @@ import { OFFER_STATUS_LABEL, offerStatus } from "@/lib/pricing-setup";
 
 const STATUS_STYLE = {
   live: "border-emerald-500/20 bg-emerald-500/10 text-emerald-300",
-  scheduled: "border-sky-500/20 bg-sky-500/10 text-sky-300",
+  scheduled: "border-blue-500/20 bg-blue-500/10 text-blue-300",
   ended: "border-border bg-muted text-muted-foreground",
   off: "border-border bg-muted text-muted-foreground",
 } as const;

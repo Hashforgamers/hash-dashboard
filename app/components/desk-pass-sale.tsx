@@ -295,7 +295,7 @@ export default function DeskPassSale({ vendorId }: { vendorId: number | null }) 
               {known?.customer.has_email && !known.customer.email ? "Email is already on their Hash account." : membership ? "The Member ID and plan are sent to this email." : ""}
             </p>
           </div>}
-          {renewing && <p className="text-xs text-sky-300"><Clock className="mr-1 inline h-3.5 w-3.5" />Already a {known?.membership?.plan.name || ""} member. The new one starts on {day(renewing)}.
+          {renewing && <p className="text-xs text-blue-300"><Clock className="mr-1 inline h-3.5 w-3.5" />Already a {known?.membership?.plan.name || ""} member. The new one starts on {day(renewing)}.
             {known?.membership?.upgrades?.some(u => u.plan_id === item.id) && <> <button type="button" className="font-semibold underline" onClick={() => setUpgradeNow(true)}>Upgrade today instead</button></>}</p>}
         </div>
         <div className="flex gap-2" role="group" aria-label="Payment method">

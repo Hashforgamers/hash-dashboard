@@ -30,7 +30,7 @@ export function DemoBanner() {
         PS TV software demo
       </a>
       <a
-        className="rounded-full bg-black px-2.5 py-0.5 text-amber-300 hover:bg-neutral-800"
+        className="rounded-full bg-black px-2.5 py-0.5 text-amber-300 hover:bg-zinc-800"
         href={SIGNUP_URL}
         target="_blank"
         rel="noopener"

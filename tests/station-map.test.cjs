@@ -122,7 +122,8 @@ test('New session is a two-panel dialog: floor map left, details right, pinned a
   assert.match(form,/slot-booking-wide/)
   assert.match(form,/lg:w-\[60%\][\s\S]*<StationFloorPicker[\s\S]*lg:w-\[40%\]/)
   assert.doesNotMatch(form,/switchFor|More…/)
-  assert.match(form,/aria-label="Booking for"[\s\S]*Individual[\s\S]*Squad/)
+  // One Players stepper: 1 books as an individual, 2 or more as a squad.
+  assert.match(form,/const playerCount = isSquadMode \? squadPlayerCount : 1/)
   assert.match(form,/\{PAYMENT_TYPES\.map\(method/)
   assert.match(form,/if \(isOpen\) return\n    setName\(""\); setEmail\(""\); setPhone\(""\)/)
   assert.match(form,/slot-booking-modal-footer sticky bottom-0[\s\S]*\{paymentSelector\}[\s\S]*type="submit" form="slot-booking-form"/)
@@ -200,8 +201,9 @@ test('a device-only layout saved before the fix is cleaned when read back',()=>{
 
 test('New session asks for the player name before the phone; extend sheet too',()=>{
   const form=fs.readFileSync(path.join(__dirname,'../app/components/newSlot.tsx'),'utf8')
-  const player=form.slice(form.indexOf('<FormSection label={isSquadMode ? "Captain" : "Player"}>'))
-  assert.ok(player.indexOf('"Player Name"')<player.indexOf('"Mobile Number"'))
+  const player=form.slice(form.indexOf('<FormSection label="Player"'))
+  assert.ok(player.indexOf('placeholder="Player Name"')<player.indexOf('placeholder="Mobile or Member ID"'))
+  assert.match(player,/placeholder="Mobile or Member ID"/)
   const sheet=form.slice(form.indexOf('aria-label="Extend session"'))
   assert.ok(sheet.indexOf('placeholder="Player Name"')<sheet.indexOf('placeholder="Mobile Number"'))
 })

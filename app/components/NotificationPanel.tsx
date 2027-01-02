@@ -8,6 +8,7 @@ import { creditAuthHeaders } from "@/lib/credit-auth"
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { createPortal } from 'react-dom'
+import { toast } from 'sonner'
 import { Bell, X, Check, Clock, User, Calendar, Wallet, Gamepad2, FileWarning, AlertTriangle, ArrowUpRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -419,18 +420,7 @@ export function NotificationPanel({
 
 
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
-    const toast = document.createElement('div')
-    toast.className = `fixed top-4 right-4 px-6 py-3 rounded-lg shadow-xl z-[10000] text-white font-medium transform transition-all duration-300 ${
-      type === 'success' ? 'bg-emerald-500' : 'bg-red-500'
-    }`
-    toast.innerHTML = `
-      <div class="flex items-center gap-2">
-        <div class="w-2 h-2 rounded-full bg-white animate-pulse"></div>
-        <span>${message}</span>
-      </div>
-    `
-    document.body.appendChild(toast)
-    setTimeout(() => document.body.removeChild(toast), 4000)
+    toast[type](message)
   }
 
 

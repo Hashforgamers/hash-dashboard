@@ -76,7 +76,7 @@ export function ResultsTab({ detail, token, run, busy, winners }: TabProps & { w
             const prize = prizes.find((p) => p.rank === w.rank);
             return (
               <li key={w.team_id} className="flex items-center gap-3 rounded-lg border border-border bg-muted/10 px-4 py-3">
-                <Medal className={["text-amber-300", "text-zinc-300", "text-orange-400"][w.rank - 1] || "text-muted-foreground"} />
+                <Medal className={["text-amber-300", "text-zinc-300", "text-amber-600"][w.rank - 1] || "text-muted-foreground"} />
                 <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-foreground">{w.team.name}</span>
                   <span className="text-xs text-muted-foreground">{place(w.rank)}{prize ? `, ${prizeText(prize)}` : ""}</span></span>
               </li>

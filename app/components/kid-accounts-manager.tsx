@@ -34,7 +34,7 @@ const EMPTY:Page = {items:[], total:0, counts:{all:0, active:0, disabled:0, lock
 
 function Pill({tone, children}:{tone:'muted'|'amber'|'sky'; children:React.ReactNode}) {
   const tones = {muted:'bg-muted text-muted-foreground', amber:'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30',
-    sky:'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30'};
+    sky:'bg-blue-500/15 text-blue-300 ring-1 ring-blue-500/30'};
   return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${tones[tone]}`}>{children}</span>;
 }
 
