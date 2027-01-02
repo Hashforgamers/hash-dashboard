@@ -125,7 +125,7 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
 
             <div className={WINDOW_BODY}>
               <div className={WINDOW_MAIN}>
-                {ids.length === 0 ? bill : (
+                {ids.length > 0 && (
                   <Section title={<><Users className="h-4 w-4 text-muted-foreground" />{players.length ? headCount(players.length, visit) : "Who played"}</>}>
                     {failed ? <p className="text-sm text-muted-foreground">Player details could not be loaded. Close and open the booking to retry.</p>
                       : !details ? <InlineSkeleton className="w-40" label="Loading players" />
@@ -157,7 +157,7 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
                   </Section>
                 )}
                 {(parts.length > 1 || actions) && (
-                  <Section title={parts.length > 1 ? "Bookings in this visit" : "Booking"}>
+                  <Section title={parts.length > 1 ? "Bookings in this visit" : ids.length ? "Booking" : "Sale"}>
                     <ul className="divide-y divide-border rounded-lg border border-border">
                       {parts.map((part) => (
                         <li key={String(part[0].id)} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
@@ -177,7 +177,7 @@ export default function BookingBillDialog<T extends ChargeRow & { staffFamily?: 
               </div>
 
               <div className={WINDOW_SIDE}>
-                {ids.length > 0 && bill}
+                {bill}
                 <Section title="Payment">
                   <dl className="space-y-2 text-sm tabular-nums">
                     {payments.map((payment) => (
