@@ -26,7 +26,14 @@ const iconMap = {
   Clock,
 }
 
-// Replace mock data with dynamic API call
+/** Rows drawn at a time: a cafe with thousands of gamers used to draw them all and freeze the page. */
+const ROWS_STEP = 200
+
+/** A full browser store must not turn a good load into an error. */
+const saveCache = (key: string, entry: object) => { try { localStorage.setItem(key, JSON.stringify(entry)) } catch { localStorage.removeItem(key) } }
+
+const changeTone = (change: string) => Number.parseFloat(change) > 0 ? "text-emerald-400" : Number.parseFloat(change) < 0 ? "text-red-400" : "text-muted-foreground"
+
 export function KnowYourGamers() {
   const { can } = useAccess()
   const pathname = usePathname()
@@ -42,6 +49,8 @@ export function KnowYourGamers() {
   const [campaignOpen, setCampaignOpen] = useState(false)
   const [combining, setCombining] = useState<GamerRow[] | null>(null)
   const [reload, setReload] = useState(0)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [rowLimit, setRowLimit] = useState(ROWS_STEP)
   const [deepLinkReady, setDeepLinkReady] = useState(false)
   const linkedGamer = Number(readStringParam(searchParams, "gamer", "")) || null
 
@@ -65,10 +74,19 @@ export function KnowYourGamers() {
     setDeepLinkReady(true)
   }, [])
 
+  // Never leave the previous cafe's gamers on screen while, or after, another cafe loads.
+  useEffect(() => {
+    setGamerData([])
+    setStats([])
+    setLoadFailed(false)
+    setLoading(true)
+  }, [vendorId])
+
   useEffect(() => {
     if (!vendorId) return
 
     let pollingInterval: NodeJS.Timeout
+    let cancelled = false
 
     const loadGamerData = async (isInitial = false) => {
       try {
@@ -80,7 +98,7 @@ export function KnowYourGamers() {
         const gamerParsed = cachedGamer ? JSON.parse(cachedGamer) : null
         const statsParsed = cachedStats ? JSON.parse(cachedStats) : null
 
-        const isCacheValid = (entry: any) => entry && entry.timestamp && now - entry.timestamp < CACHE_TTL
+        const isCacheValid = (entry: any) => entry && entry.vendorId === vendorId && entry.timestamp && now - entry.timestamp < CACHE_TTL
 
         if (isInitial && isCacheValid(gamerParsed) && isCacheValid(statsParsed)) {
           setGamerData(gamerParsed.data)
@@ -95,54 +113,62 @@ export function KnowYourGamers() {
           fetch(`${DASHBOARD_URL}/api/vendor/${vendorId}/knowYourGamer/stats`),
         ])
 
+        // An error answer must not be shown, or kept, as a cafe with no gamers.
+        if (!gamerRes.ok) throw new Error(`Gamers ${gamerRes.status}`)
         const gamerJson = await gamerRes.json()
-        const statsJson = await statsRes.json()
 
+        if (cancelled) return
         if (Array.isArray(gamerJson)) {
           setGamerData(gamerJson)
-          localStorage.setItem(GAMER_CACHE_KEY, JSON.stringify({ data: gamerJson, timestamp: now }))
+          saveCache(GAMER_CACHE_KEY, { vendorId, data: gamerJson, timestamp: now })
         }
+        // The list still shows when only the totals above it fail.
+        if (!statsRes.ok) throw new Error(`Gamer stats ${statsRes.status}`)
+        const statsJson = await statsRes.json()
 
         const formattedStats = [
           {
             title: "Total Gamers",
             value: statsJson.totalGamers?.toLocaleString() || "0",
             icon: "Users",
-            change: statsJson.totalGamersGrowth || "+0%",
+            change: statsJson.totalGamersGrowth || null,
           },
           {
             title: "Average Revenue",
             value: `₹${statsJson.averageRevenue?.toLocaleString() || "0"}`,
             icon: "TrendingUp",
-            change: statsJson.revenueGrowth || "+0%",
+            change: statsJson.revenueGrowth || null,
           },
           {
             title: "Premium Members",
             value: statsJson.premiumMembers?.toLocaleString() || "0",
             icon: "Award",
-            change: statsJson.premiumMembersGrowth || statsJson.membersGrowth || "+0%",
+            change: statsJson.premiumMembersGrowth || statsJson.membersGrowth || null,
           },
           {
             title: "Avg. Session Time",
             value: statsJson.avgSessionTime ?? "N/A",
             icon: "Clock",
-            change: statsJson.sessionGrowth || "+0%",
+            change: statsJson.sessionGrowth || null,
           },
         ]
 
+        if (cancelled) return
         setStats(formattedStats)
-        localStorage.setItem(STATS_CACHE_KEY, JSON.stringify({ data: formattedStats, timestamp: now }))
+        setLoadFailed(false)
+        saveCache(STATS_CACHE_KEY, { vendorId, data: formattedStats, timestamp: now })
       } catch (err) {
         console.error("Error fetching gamer/stats:", err)
+        if (!cancelled) setLoadFailed(true)
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     }
 
     loadGamerData(true) // Initial load with cache
     pollingInterval = setInterval(() => { if (!document.hidden) void loadGamerData(false); }, POLL_INTERVAL)
 
-    return () => clearInterval(pollingInterval)
+    return () => { cancelled = true; clearInterval(pollingInterval) }
   }, [vendorId, reload])
 
   useEffect(() => {
@@ -177,8 +203,15 @@ export function KnowYourGamers() {
 
   return (
     <div className="dashboard-module dashboard-typography flex h-full min-h-0 flex-col gap-3">
+      {loadFailed && (
+        <div role="alert" className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
+          <span>{gamerData.length ? "Could not refresh everything. Some figures may be out of date." : "Gamers could not load. Check the internet connection and try again."}</span>
+          <Button size="sm" variant="outline" onClick={() => setReload(value => value + 1)}>Retry</Button>
+        </div>
+      )}
+
       {/* Stats Cards */}
-      <div className="shrink-0 grid grid-cols-2 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
+      {stats.length > 0 && <div className="shrink-0 grid grid-cols-2 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
         {stats.map((stat, index) => {
           const Icon = iconMap[stat.icon as keyof typeof iconMap]
           return (
@@ -196,16 +229,16 @@ export function KnowYourGamers() {
                 </div>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
-                <span className={String(stat.change).startsWith("-") ? "text-red-400" : "text-emerald-400"}>{stat.change}</span> vs last month
+                {stat.change ? <><span className={changeTone(stat.change)}>{stat.change}</span> vs last month</> : "—"}
               </p>
             </div>
           )
         })}
-      </div>
+      </div>}
 
       {/* Filters and Search */}
       <div className="gaming-panel shrink-0 rounded-lg border">
-        <div className="dashboard-toolbar p-4">
+        <div className="dashboard-toolbar !p-3">
           <div className="relative flex-1 min-w-0 sm:min-w-[220px]">
             <Search data-search-icon="" aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input data-search-input=""
@@ -259,10 +292,10 @@ export function KnowYourGamers() {
           <SectionSkeleton variant="list" rows={5} label="Loading gamers" />
         ) : filteredData.length === 0 ? (
           <MobileCompactCard className="p-4 text-sm text-muted-foreground">
-            No gamers found for this filter.
+            {loadFailed && !gamerData.length ? "Gamers could not load." : "No gamers found for this filter."}
           </MobileCompactCard>
         ) : (
-          filteredData.map((gamer) => (
+          filteredData.slice(0, rowLimit).map((gamer) => (
             <MobileCompactCard key={gamer.id}>
               <button type="button" className="flex w-full items-start justify-between gap-2 text-left" onClick={() => openGamer(gamer.id)}>
                 <div>
@@ -337,11 +370,11 @@ export function KnowYourGamers() {
               ) : filteredData.length === 0 ? (
                 <tr>
                   <td className="px-4 py-8 text-center text-sm text-muted-foreground" colSpan={12}>
-                    No gamers found for this filter.
+                    {loadFailed && !gamerData.length ? "Gamers could not load." : "No gamers found for this filter."}
                   </td>
                 </tr>
               ) : (
-                filteredData.map((gamer) => (
+                filteredData.slice(0, rowLimit).map((gamer) => (
                 <tr key={gamer.id} className="dashboard-module-row cursor-pointer" onClick={() => openGamer(gamer.id)} title="Open booking history">
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-foreground">{gamer.id}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm font-semibold text-primary">{gamer.name}</td>
@@ -365,6 +398,10 @@ export function KnowYourGamers() {
           </table>
         </div>
       </div>
+
+      {!loading && filteredData.length > rowLimit && (
+        <Button variant="outline" className="shrink-0" onClick={() => setRowLimit(limit => limit + ROWS_STEP)}>Show more ({filteredData.length - rowLimit} left)</Button>
+      )}
 
       <GamerProfileSheet vendorId={vendorId} gamerId={linkedGamer} onOpenChange={open => { if (!open) openGamer(null) }} />
       {can("booking.manage") && (
