@@ -49,11 +49,11 @@ export function generatePassword() {
 }
 
 export function Avatar({name, kid}:{name:string; kid?:boolean}) {
-  return <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${kid ? 'bg-violet-500/15 text-violet-300 ring-1 ring-violet-500/30' : 'bg-muted text-foreground/80'}`}>{initials(name)}</span>;
+  return <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${kid ? 'bg-purple-500/15 text-purple-300 ring-1 ring-purple-500/30' : 'bg-muted text-foreground/80'}`}>{initials(name)}</span>;
 }
 
 export function KidBadge({children = 'Kid · PC login'}:{children?:React.ReactNode}) {
-  return <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-medium text-violet-300 ring-1 ring-violet-500/30"><Baby className="h-3 w-3" aria-hidden />{children}</span>;
+  return <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/15 px-2 py-0.5 text-[10px] font-medium text-purple-300 ring-1 ring-purple-500/30"><Baby className="h-3 w-3" aria-hidden />{children}</span>;
 }
 
 // ------------------------------------------------------------------ unified search
@@ -109,7 +109,7 @@ export function DeskGamerSearch({cafeId, disabled, canManage, onSelect}:{cafeId:
         <Plus className="h-4 w-4" aria-hidden />Kid account</Button>}
     </div>
     {!searchable(q) && <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"><span>Type at least 2 letters. No phone or email? Use <span className="font-medium text-foreground/80">Kid account</span> to give them a PC login.</span>
-      {canManage && <Link href="/kid-accounts" className="inline-flex items-center gap-1 font-medium text-violet-300 hover:text-violet-200 hover:underline"><List className="h-3.5 w-3.5" aria-hidden />All kid accounts</Link>}</p>}
+      {canManage && <Link href="/kid-accounts" className="inline-flex items-center gap-1 font-medium text-purple-300 hover:text-purple-200 hover:underline"><List className="h-3.5 w-3.5" aria-hidden />All kid accounts</Link>}</p>}
     {loading && <div className="space-y-2" role="status" aria-label="Searching">{[0, 1].map(i => <div key={i} className="h-14 animate-pulse rounded-lg bg-muted/40" />)}</div>}
     {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
     {!loading && !error && searchable(q) && rows.length === 0 && <div className="rounded-lg border border-dashed p-4 text-center">
@@ -221,7 +221,7 @@ export function KidAccountForm({cafeId, initialName, onCreated, submitLabel = 'C
       guardian_name:guardian.trim() || null, guardian_phone:normalizeIndianMobile(guardianPhone) || null, notes:notes.trim() || null});
     onCreated(result.account, result.temporary_password ?? password, mustChange);
   }); }}>
-    <DialogHeader><DialogTitle className="flex items-center gap-2"><Baby className="h-5 w-5 text-violet-300" aria-hidden />New kid account</DialogTitle>
+    <DialogHeader><DialogTitle className="flex items-center gap-2"><Baby className="h-5 w-5 text-purple-300" aria-hidden />New kid account</DialogTitle>
       <DialogDescription>For players without a phone or email. They sign in on this cafe&apos;s PCs with this username and password.</DialogDescription></DialogHeader>
     <Field label="Player name" error={fe.name}><Input autoFocus required maxLength={80} aria-invalid={Boolean(fe.name) || undefined} value={name} className="h-10"
       onChange={e => { setName(e.target.value); if(!usernameEdited) setUsername(suggestUsername(e.target.value)); }} /></Field>

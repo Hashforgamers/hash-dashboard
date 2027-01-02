@@ -584,7 +584,7 @@ function SetupCard({ vendorId, status, onChanged }: { vendorId: string; status: 
 
 function statusPill(c: AdCampaign) {
   if (c.review === "DISAPPROVED") return { text: "Rejected", cls: "bg-red-500/15 text-red-300 ring-red-400/20" };
-  if (c.review === "PENDING_REVIEW" || c.effective_status === "IN_PROCESS") return { text: "In review", cls: "bg-sky-500/15 text-sky-300 ring-sky-400/20" };
+  if (c.review === "PENDING_REVIEW" || c.effective_status === "IN_PROCESS") return { text: "In review", cls: "bg-blue-500/15 text-blue-300 ring-blue-400/20" };
   if (c.effective_status === "WITH_ISSUES" || c.review === "WITH_ISSUES") return { text: "Needs attention", cls: "bg-amber-500/15 text-amber-300 ring-amber-300/20" };
   if (c.stop_time && Date.parse(c.stop_time) < Date.now()) return { text: "Ended", cls: "bg-white/[0.06] text-muted-foreground ring-white/10" };
   if (c.status === "ACTIVE") return { text: "Active", cls: "bg-emerald-500/15 text-emerald-300 ring-emerald-300/20" };

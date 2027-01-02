@@ -289,7 +289,7 @@ export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOp
           <X className="mr-1 h-3.5 w-3.5" />{over ? "Close" : "Disconnect"}</Button>
         <MonitorSmartphone className="ml-1 h-4 w-4" />
         <span className="font-semibold">{pc.console_name}</span>
-        <span className={cn("rounded-full px-2 py-0.5 text-xs", connected ? "bg-emerald-500/20 text-emerald-300" : over ? "bg-red-500/20 text-red-300" : "bg-sky-500/20 text-sky-300")}>
+        <span className={cn("rounded-full px-2 py-0.5 text-xs", connected ? "bg-emerald-500/20 text-emerald-300" : over ? "bg-red-500/20 text-red-300" : "bg-blue-500/20 text-blue-300")}>
           {!connected && !over && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}{message}
         </span>
         <span className="text-xs text-white/50">{opts.mode === "control" ? (opts.unlockPc ? "Full access" : "Remote control") : opts.mode === "view" ? "Watching" : "Send files"}</span>
@@ -391,7 +391,7 @@ export function RemoteDesktopView({ pc, opts, onClose }: { pc: Pc; opts: StartOp
                   <div className="flex justify-between gap-2 text-xs"><span className="truncate">{t.name}</span>
                     <span className={cn(t.status === "saved" && "text-emerald-300", t.status === "failed" && "text-red-300")}>
                       {t.status === "sending" ? `${Math.floor((100 * t.sent) / Math.max(1, t.size))}%` : t.status === "saved" ? "Saved" : t.status}</span></div>
-                  <div className="mt-1 h-1 overflow-hidden rounded bg-white/10"><div className="h-full bg-sky-400" style={{ width: `${(100 * t.sent) / Math.max(1, t.size)}%` }} /></div>
+                  <div className="mt-1 h-1 overflow-hidden rounded bg-white/10"><div className="h-full bg-blue-400" style={{ width: `${(100 * t.sent) / Math.max(1, t.size)}%` }} /></div>
                   <p className="mt-1 truncate text-[11px] text-white/50">{t.path || t.message || formatBytes(t.size)}</p>
                   {opts.unlockPc && connected && t.status === "saved" && folderOnPc(t.path) && (
                     <Button size="sm" variant="secondary" className="mt-1.5 h-6 text-xs" onClick={() => openFolder(folderOnPc(t.path)!)}>

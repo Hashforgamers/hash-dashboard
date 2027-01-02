@@ -95,7 +95,7 @@ export function Sponsors({ rows, upload, onChange, onBlur, invalid }: {
       {rows.map((s, i) => (
         <div key={i} className="space-y-2 rounded-lg border border-border bg-card/40 p-2.5">
           <div className="flex items-center gap-2">
-            <label title="Choose a logo" className="flex h-[34px] w-16 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-dashed border-border bg-white/90 text-[11px] font-medium text-neutral-700 focus-within:ring-2 focus-within:ring-primary/60">
+            <label title="Choose a logo" className="flex h-[34px] w-16 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-dashed border-border bg-white/90 text-[11px] font-medium text-zinc-700 focus-within:ring-2 focus-within:ring-primary/60">
               {busy === i ? "…" : s.logo
                 // eslint-disable-next-line @next/next/no-img-element
                 ? <img src={s.logo} alt="" className="max-h-full max-w-full object-contain p-0.5" /> : "Logo"}
